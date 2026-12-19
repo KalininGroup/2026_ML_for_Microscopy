@@ -1,0 +1,508 @@
+"""find_particles: mosaic of spread-beam TEM images around the start view, stitched by image registration, then
+particle detection, sizing and selection by equivalent diameter and aspect ratio.
+
+Physics / procedure
+1. Frame. The answer is given in the frame "stage readout at the start + position in the image of the START view".
+   Therefore all tiles are taken at the START magnification (no magnification change, so no magnification-dependent
+   image offset can enter) and the first tile is the start view itself (no stage move). Every other tile is tied to it by
+   image registration; the stage readout is used only to drive the moves.
+2. Illumination. The start beam is converged (a small bright disc). C2 intensity is raised in steps until the whole
+   field of view is evenly lit (edge / centre brightness >= 0.9). Particles are then dark on a flat bright background
+   (mass-thickness / diffraction contrast). The intensity is restored at the end.
+3. Dose. Contrast of the weakly scattering particles is only a few 0.1 % against shot noise, so the exposure is set from a
+   measured count rate such that every nm^2 receives the same number of counts (about 2e5 counts per 3 x 3 nm).
+   The exposure does not depend on the pixel size. The image size is chosen so that the smallest wanted particle spans
+   >= 6 pixels. A grid with >= 30 % overlap covers +-3 um plus a margin.
+4. Stage moves. The stage does not reach the commanded position (the real shift is a fraction of the command, per axis
+   and per move), so every move is a pure x or pure y step (a spiral from the centre), the achieved gain of each axis is
+   measured by registration and used for the next move of that axis, and positions come only from registration. A
+   single-axis move has a direction that is exact even when the gains of x and y differ, so the directions of the
+   measured x and y image shifts give the rotation / mirror between image and stage axes: an orthogonal 2 x 2 matrix M
+   (image px = M . stage nm / pixel). Its scale is checked to be 1 (reported).
+5. Registration. Dark-object maps (flat-fielded, band-passed, binned to ~5 nm) are cross-correlated over ALL shifts with
+   normalisation by the overlapping area (global search, no prediction needed); score = normalised correlation.
+6. Detection per tile. Flat field: the slowly varying illumination / film thickness is estimated with a particle-masked
+   Gaussian of 600 nm, computed on an image binned to ~12 nm pixels and interpolated back (cost ~ 1/pix^2 instead of
+   1/pix^3; the background is smooth on 600 nm, so the binning loses nothing). Smoothing on the particle scale (matched
+   filter), seeds below -3.8 sigma of the robust noise, region grown to half of the local depth; objects touching the
+   tile edge are dropped and duplicates from overlapping tiles merged.
+7. Sizing is blur aware. A particle seen through a Gaussian of sigma s (the smoothing used for detection) has a
+   half-depth contour whose size is ~ sqrt(D^2 + (1.65 s)^2) for small objects, so small compact objects are
+   deconvolved in quadrature. Elongated objects (rods) are re-measured on a lightly smoothed (1 px) map inside their
+   own detection region, because with the detection smoothing (up to 3 px) the width of a thin rod is not resolved.
+   Equivalent diameter = diameter of the sphere of the same volume under the shape assumption that follows from the
+   measured aspect ratio: aspect < 2.1 and area-diameter < 25 nm -> sphere; aspect < 2.1 and larger -> cube seen face
+   on (eqd = (6/pi)^(1/3) side); aspect >= 2.1 -> cylinder with rounded view, eqd = (1.5 w^2 L)^(1/3). These
+   shape assumptions are the usual ones for oxide powders (cubes, rods, small metal spheres) and are reported with
+   the measured aspect and size so that a reader can check them; a different sample would need a different rule.
+   Aspect from the second moments (rectangle: axis length = 1.1547 side).
+8. Restored at the end: stage x / y (back to the start readout), C2 intensity. Magnification, focus, beam tilt/shift,
+   image shift and stage tilt are never changed.
+
+Ignored on purpose (estimates for a real instrument): defocus of ~1 um changes the phase contrast of >= 10 nm
+objects only at the percent level of the already weak amplitude contrast (pi*lambda*dz*k^2 ~ 0.1-0.3 rad at 10 nm
+features at 300 kV, ~0.4 at 30 kV), so no refocus is done; image rotation between tiles is zero because the
+magnification is not changed and the stage does not rotate the image; specimen drift (< 0.05 nm/s expected after the
+stage settles) is far below a pixel during a 3 s exposure. Particles are assumed to be fixed on the support (no
+movement between tiles). Beam damage: ~9 exposures of a few seconds at spread-beam current density (about
+2e4 counts per nm^2 per exposure, comparable to one ordinary survey image of this specimen).
+"""
+import math
+
+import numpy as np
+from scipy import ndimage as ndi
+from skimage.measure import label, regionprops
+from skimage.segmentation import watershed
+from autoscript_tem_microscope_client.enumerations import CameraType
+from autoscript_tem_microscope_client.structures import StagePosition
+
+SKILL = {"name": "find_particles", "task": "find_particles", "instrument": "TEM",
+         "description": "Mosaic of spread-beam images at the start magnification, stitched by registration; returns the "
+                        "particles whose equivalent diameter and aspect ratio match the request.",
+         "parameters": {"size_nm": "[min, max] equivalent diameter (nm)", "aspect": "[min, max] length / width"}}
+
+HALF_BOX_NM = 3000.0       # the task asks for particles within +-3 um of the start position
+OVERSHOOT_NM = 100.0       # tiles must cover the box plus this margin
+TARGET_COUNTS_3NM = 2.0e5  # counts per 3 x 3 nm area per exposure (noise ~ sqrt(6 / counts) ~ 0.55 %)
+CUBE_EQD = (6.0 / math.pi) ** (1.0 / 3.0)   # volume-equivalent diameter of a cube / its side = 1.2407
+SMOOTH_FRAC = 0.4        # detection smoothing sigma = SMOOTH_FRAC * smallest wanted size (matched filter)
+SEED_K = 3.0               # detection seeds: smoothed contrast below -SEED_K robust sigmas
+SEED_K_ELONG = 3.8         # same, when the request is for elongated objects only
+S_CAP = 3.0               # largest detection smoothing sigma (px)
+ROD_FRAC = 0.3            # contour level (fraction of the 90th-percentile depth) used to measure rods
+
+
+# ------------------------------------------------------------------------------------------------ helpers
+def _grab(m, n, t):
+    img = m.acquisition.acquire_camera_image(CameraType.BM_CETA, int(n), float(t))
+    return np.asarray(img.data, dtype=np.float64), float(img.metadata.binary_result.pixel_size.x) * 1e9
+
+
+def _binned(a, f):
+    if f <= 1:
+        return a
+    h, w = a.shape
+    return a[:h // f * f, :w // f * f].reshape(h // f, f, w // f, f).mean(axis=(1, 3))
+
+
+def _flat(a, pix):
+    """Relative contrast a / background - 1; the background ignores the dark particles. The background (smooth on
+    600 nm) is computed on a copy binned to ~12 nm pixels and interpolated back."""
+    a = np.asarray(a, dtype=np.float64)
+    h, w = a.shape
+    f = int(max(1, round(12.0 / pix)))
+    ab = _binned(a, f)
+    sg = 600.0 / (pix * f)
+    bg = ndi.gaussian_filter(ab, sg, mode="nearest")
+    c = ab / np.maximum(bg, 1e-9) - 1.0
+    s = 1.4826 * np.median(np.abs(c - np.median(c))) + 1e-12
+    wt = (ndi.gaussian_filter((c < -2.5 * s).astype(float), 3.0) < 0.02).astype(float)
+    num = ndi.gaussian_filter(ab * wt, sg, mode="nearest")
+    den = ndi.gaussian_filter(wt, sg, mode="nearest")
+    bg2 = np.where(den > 0.05, num / np.maximum(den, 1e-9), bg)
+    if f > 1:
+        bg2 = ndi.zoom(bg2, f, order=1, mode="nearest")
+        ph, pw = h - bg2.shape[0], w - bg2.shape[1]
+        if ph > 0 or pw > 0:
+            bg2 = np.pad(bg2, ((0, max(ph, 0)), (0, max(pw, 0))), mode="edge")
+        bg2 = bg2[:h, :w]
+    return a / np.maximum(bg2, 1e-9) - 1.0
+
+
+def _regmap(a_binned, pix_b):
+    """Dark-object map used for registration."""
+    bg = ndi.gaussian_filter(a_binned, 15.0, mode="nearest")
+    c = a_binned / np.maximum(bg, 1e-9) - 1.0
+    bp = ndi.gaussian_filter(c, 1.0) - ndi.gaussian_filter(c, 6.0)       # band-pass: removes slow illumination
+    s = 1.4826 * np.median(np.abs(bp - np.median(bp))) + 1e-12
+    f = np.clip(-bp / s - 1.5, 0.0, 10.0)
+    t = np.hanning(f.shape[0]) ** 0.25
+    u = np.hanning(f.shape[1]) ** 0.25
+    return f * np.outer(t, u)
+
+
+def _ncc(ref, mov, rmin=0.0, rmax=1e9, dirs=None, cone_deg=35.0):
+    """Normalised cross-correlation over all shifts (overlap-normalised). Returns (dx, dy, score): a feature at x in
+    `mov` appears at x + (dx, dy) in `ref`. Only shifts with rmin <= |shift| <= rmax (and, if given, within a cone
+    around one of the unit vectors `dirs`) are considered: a stage move always moves the field, so the zero-shift
+    peak of the detector's fixed pattern is excluded. Sub-pixel by a parabola through the peak."""
+    h, w = ref.shape
+    hh, ww = 2 * h, 2 * w
+    r = ref - ref.mean()
+    mv = mov - mov.mean()
+    rp = np.zeros((hh, ww))
+    mp = np.zeros((hh, ww))
+    on = np.zeros((hh, ww))
+    rp[:h, :w] = r
+    mp[:h, :w] = mv
+    on[:h, :w] = 1.0
+    F = np.fft.rfft2
+    Fr, Fm, Fo = F(rp), F(mp), F(on)
+    Fr2, Fm2 = F(rp ** 2), F(mp ** 2)
+
+    def inv(x):
+        return np.fft.irfft2(x, s=(hh, ww))
+    cc = inv(Fr * np.conj(Fm))
+    n = inv(Fo * np.conj(Fo))
+    sr = inv(Fr * np.conj(Fo))
+    sm_ = inv(Fo * np.conj(Fm))
+    rr = inv(Fr2 * np.conj(Fo))
+    mm = inv(Fo * np.conj(Fm2))
+    nn = np.maximum(n, 1.0)
+    num = cc - sr * sm_ / nn
+    den = np.sqrt(np.maximum(rr - sr ** 2 / nn, 1e-9) * np.maximum(mm - sm_ ** 2 / nn, 1e-9))
+    ncc = num / den
+    ncc[n < 0.2 * h * w] = -1.0
+    sy = np.where(np.arange(hh) < hh // 2, np.arange(hh), np.arange(hh) - hh).astype(float)
+    sx = np.where(np.arange(ww) < ww // 2, np.arange(ww), np.arange(ww) - ww).astype(float)
+    gx, gy = np.meshgrid(sx, sy)
+    rad = np.hypot(gx, gy)
+    valid = (rad >= rmin) & (rad <= rmax)
+    if dirs:
+        cosmin = math.cos(math.radians(cone_deg))
+        ang_ok = np.zeros_like(valid)
+        for d in dirs:
+            ang_ok |= (gx * d[0] + gy * d[1]) >= cosmin * np.maximum(rad, 1e-9)
+        valid &= ang_ok
+    ncc[~valid] = -1.0
+    iy, ix = np.unravel_index(int(np.argmax(ncc)), ncc.shape)
+    score = float(ncc[iy, ix])
+
+    def refine(v_m, v_0, v_p):
+        d = v_m - 2.0 * v_0 + v_p
+        return 0.0 if abs(d) < 1e-12 else float(np.clip(0.5 * (v_m - v_p) / d, -0.5, 0.5))
+    fx = refine(ncc[iy, (ix - 1) % ww], ncc[iy, ix], ncc[iy, (ix + 1) % ww])
+    fy = refine(ncc[(iy - 1) % hh, ix], ncc[iy, ix], ncc[(iy + 1) % hh, ix])
+    dy = (iy if iy < hh // 2 else iy - hh) + fy
+    dx = (ix if ix < ww // 2 else ix - ww) + fx
+    return float(dx), float(dy), score
+
+
+# ------------------------------------------------------------------------------------------------ detection
+def _detect(img, pix, lo_nm, k_sig=None):
+    """Dark objects -> list of dicts: centre (px), area (px), second-moment axes (px), edge distance (px). For
+    elongated objects the axes are re-measured on a lightly smoothed map (keys major1, minor1)."""
+    n0, n1 = img.shape
+    c = _flat(img, pix)
+    # smoothing on the scale of the smallest wanted object (matched filter): the contrast of the weakly scattering
+    # particles is a few 0.1 %, so the signal-to-noise ratio grows with the averaged area
+    s_px = float(np.clip(SMOOTH_FRAC * lo_nm / pix, 0.8, S_CAP))
+    sm = ndi.gaussian_filter(c, s_px)
+    sig = 1.4826 * np.median(np.abs(sm - np.median(sm))) + 1e-12
+    seed = sm < -(SEED_K if k_sig is None else k_sig) * sig
+    lab0 = label(seed)
+    if lab0.max() == 0:
+        return [], s_px
+    depth = ndi.maximum(-sm, lab0, index=np.arange(1, lab0.max() + 1))
+    loose = sm < -2.0 * sig
+    lab1 = watershed(sm, markers=lab0, mask=loose | seed)
+    dmap = np.zeros(lab0.max() + 1)
+    dmap[1:] = depth
+    mask = (-sm > np.maximum(0.5 * dmap[lab1], 2.0 * sig)) & (lab1 > 0)
+    lab = label(mask)
+    if lab.max() == 0:
+        return [], s_px
+    dmax = ndi.maximum(-sm, lab, index=np.arange(1, lab.max() + 1))
+    out = []
+    for r in regionprops(lab):
+        if r.area < 4:
+            continue
+        r0, c0, r1, c1 = r.bbox
+        edge = min(r0, c0, n0 - r1, n1 - c1)
+        cy, cx = r.centroid
+        o = {"x": float(cx), "y": float(cy), "area": float(r.area), "major": float(r.axis_major_length),
+             "minor": float(r.axis_minor_length), "edge": float(edge), "depth": float(dmax[r.label - 1] / sig)}
+        if o["major"] > 1.6 * max(o["minor"], 1e-6) and s_px > 1.0:
+            # elongated: width is not resolved at the detection smoothing -> re-measure at 1 px smoothing
+            pad = int(math.ceil(2.0 * s_px)) + 2
+            a0, b0 = max(r0 - pad, 0), max(c0 - pad, 0)
+            a1, b1 = min(r1 + pad, n0), min(c1 + pad, n1)
+            patch = ndi.gaussian_filter(c[a0:a1, b0:b1], 1.0)
+            reg = ndi.binary_dilation(lab[a0:a1, b0:b1] == r.label, iterations=2)
+            d1 = -patch
+            vals = d1[reg]
+            if vals.size >= 6:
+                ref = float(np.percentile(vals, 90))
+                m2 = (d1 > ROD_FRAC * ref) & reg
+                l2 = label(m2)
+                if l2.max() > 0:
+                    cnt = np.bincount(l2.ravel())
+                    cnt[0] = 0
+                    big = int(np.argmax(cnt))
+                    rp = regionprops((l2 == big).astype(np.uint8))[0]
+                    if rp.area >= 4:
+                        o["major1"] = float(rp.axis_major_length)
+                        o["minor1"] = float(rp.axis_minor_length)
+                        o["area1"] = float(rp.area)
+        out.append(o)
+    return out, s_px
+
+
+def _size(o, pix, s_px):
+    """Equivalent diameter (nm) and aspect of a detected object."""
+    if "major1" in o:
+        L1 = o["major1"] / 1.1547 * pix
+        w1 = max(o["minor1"] / 1.1547 * pix, 1e-6)
+        if L1 / w1 >= 2.1:
+            return (1.5 * w1 * w1 * L1) ** (1.0 / 3.0), L1 / w1
+    L = o["major"] / 1.1547 * pix
+    w = max(o["minor"] / 1.1547 * pix, 1e-6)
+    asp = max(L / w, 1.0)
+    d_area = math.sqrt(4.0 * o["area"] * pix * pix / math.pi)
+    if asp < 2.1:
+        if d_area < 25.0:
+            blur = 1.65 * s_px * pix
+            return math.sqrt(max(d_area ** 2 - blur ** 2, 0.25 * d_area ** 2)), asp      # small: sphere-like
+        return CUBE_EQD * math.sqrt(o["area"]) * pix, asp
+    blur = 2.355 * s_px * pix
+    wc = math.sqrt(max(w * w - blur * blur, (0.35 * w) ** 2))
+    return (1.5 * wc * wc * L) ** (1.0 / 3.0), L / max(wc, 1e-6)
+
+
+def _spiral(k):
+    pts = [(0, 0)]
+    x = y = 0
+    dirs = [(1, 0), (0, 1), (-1, 0), (0, -1)]
+    step, d = 1, 0
+    while len(pts) < (2 * k + 1) ** 2:
+        for _ in range(2):
+            dx, dy = dirs[d % 4]
+            for _ in range(step):
+                x += dx
+                y += dy
+                if abs(x) <= k and abs(y) <= k:
+                    pts.append((x, y))
+            d += 1
+        step += 1
+    return pts
+
+
+# --------------------------------------------------------------------------------------------------- run
+def run(microscope, size_nm=(10.0, 30.0), aspect=(1.0, 1.6), **params):
+    m = microscope
+    log = {}
+    lo, hi = float(size_nm[0]), float(size_nm[1])
+    amin, amax = float(aspect[0]), float(aspect[1])
+    stage = m.specimen.stage
+    p_start = stage.position
+    x0n, y0n = p_start.x * 1e9, p_start.y * 1e9
+    inten0 = m.optics.intensity
+    n_img = 0
+    result = {"positions_nm": []}
+    try:
+        # 1. illumination: spread the beam until the field of view is evenly lit --------------------------------
+        chosen, ratio_log = None, []
+        for di in (0.03, 0.06, 0.09, 0.12, 0.16, 0.20, 0.26, 0.32, 0.40):
+            v = float(min(max(inten0 + di, 0.02), 0.98))
+            m.optics.intensity = v
+            a, p_t = _grab(m, 256, 0.1)
+            n_img += 1
+            nt = a.shape[0]
+            q = max(4, nt // 16)
+            ends = (0, nt - q)
+            mids = (nt // 2 - q // 2,)
+            pts = [(r, c) for r in ends + mids for c in ends + mids if (r, c) != (mids[0], mids[0])]
+            vals = [float(np.median(a[r:r + q, c:c + q])) for r, c in pts]
+            cen = float(np.median(a[nt // 2 - q:nt // 2 + q, nt // 2 - q:nt // 2 + q]))
+            # the whole field (corners included) must be lit evenly: no dark corner (disc edge) and no bright rim
+            ratio = min(vals) / max(cen, 1e-9)
+            rim = max(vals) / max(cen, 1e-9)
+            ratio_log.append([round(ratio, 3), round(rim, 3)])
+            if ratio >= 0.9 and rim <= 1.1 and cen > 0:
+                chosen = (v, cen / (0.1 * p_t * p_t))   # counts per nm^2 per second
+                break
+        log["edge_centre_ratios"] = ratio_log
+        if chosen is None:
+            log["illumination_failed"] = True
+            return dict(result, **log)
+        m.optics.intensity = chosen[0]
+        rate = chosen[1]
+        log["intensity"] = chosen[0]
+        log["counts_per_nm2_s"] = round(rate, 1)
+
+        # 2. image size, exposure, grid ------------------------------------------------------------------------
+        _, p512 = _grab(m, 512, 0.05)
+        n_img += 1
+        p1024 = p512 * 0.5
+        n_px = 1024
+        for cand in (512, 1024, 2048):
+            if p1024 * 1024.0 / cand <= lo / 6.0:
+                n_px = cand
+                break
+        else:
+            n_px = 2048
+        n_px = max(n_px, 1024)
+        pix = p1024 * 1024.0 / n_px
+        texp = float(np.clip((TARGET_COUNTS_3NM / 9.0) / max(rate, 1e-9), 0.3, 8.0))
+        fov = pix * n_px
+        k = max(1, int(math.ceil((2 * (HALF_BOX_NM + OVERSHOOT_NM + 300.0) - fov) / (2 * 0.7 * fov))))
+        span_c = (2 * (HALF_BOX_NM + OVERSHOOT_NM + 300.0) - fov) / (2.0 * k)    # tile spacing (true nm)
+        log.update({"pixel_nm": pix, "image_px": n_px, "exposure_s": texp, "grid_half": k,
+                    "tile_spacing_nm": round(span_c, 1), "fov_nm": round(fov, 1)})
+
+        # 3. spiral of tiles ------------------------------------------------------------------------------------
+        fb = max(1, int(round(5.0 / pix)))
+        order = _spiral(k)
+        tiles = []              # dicts: off (px, in the frame of tile 0), img
+        gains = {"x": [], "y": []}
+        dirs = {"x": [], "y": []}
+        scores = []
+        steps_log = []
+        xr, yr = p_start.x * 1e9, p_start.y * 1e9           # commanded stage readout (nm)
+        cur = np.array([0.0, 0.0])                          # achieved position in specimen nm (from step lengths)
+        Mm = None
+        for idx, (ix, iy) in enumerate(order):
+            if idx == 0:
+                img, pp = _grab(m, n_px, texp)
+                n_img += 1
+                pix = pp
+                rm = _regmap(_binned(img, fb), pix * fb)
+                tiles.append({"off": np.zeros(2), "img": img, "rm": rm})
+                continue
+            tx, ty = ix * span_c, iy * span_c
+            prev = tiles[-1]
+            if iy == order[idx - 1][1]:
+                ax, dlt = "x", tx - cur[0]
+            else:
+                ax, dlt = "y", ty - cur[1]
+            g = float(np.mean(gains[ax])) if gains[ax] else (float(np.mean(gains["x" if ax == "y" else "y"])) if (gains["x"] or gains["y"]) else 1.0)
+            g = float(np.clip(g, 0.3, 1.5))
+            dlt = float(np.clip(dlt, -0.65 * fov, 0.65 * fov))     # keep >= 35 % overlap with the previous tile
+            cmd = dlt / g
+            if ax == "x":
+                xr += cmd
+                stage.absolute_move(StagePosition(x=xr * 1e-9))
+            else:
+                yr += cmd
+                stage.absolute_move(StagePosition(y=yr * 1e-9))
+            img, pp = _grab(m, n_px, texp)
+            n_img += 1
+            rm = _regmap(_binned(img, fb), pix * fb)
+            sgn = 1.0 if dlt > 0 else -1.0
+            expect = None
+            if dirs[ax]:
+                e = np.sum([d / math.hypot(d[0], d[1]) for d in dirs[ax]], axis=0)
+                expect = [sgn * e / math.hypot(e[0], e[1])]
+            elif ax == "y" and dirs["x"]:
+                e = np.sum([d / math.hypot(d[0], d[1]) for d in dirs["x"]], axis=0)
+                e = e / math.hypot(e[0], e[1])
+                expect = [sgn * np.array([-e[1], e[0]]), sgn * np.array([e[1], -e[0]])]
+            rmin = 0.35 * abs(cmd) / (pix * fb)
+            rmax = 1.35 * abs(cmd) / (pix * fb)
+            dx, dy, sc = _ncc(prev["rm"], rm, rmin, rmax, expect)
+            dx *= fb
+            dy *= fb
+            scores.append(round(sc, 3))
+            mag = math.hypot(dx, dy) * pix
+            steps_log.append([ax, round(cmd, 1), round(dx, 1), round(dy, 1), round(sc, 3)])
+            ok = sc >= 0.25 and 0.3 * abs(cmd) <= mag <= 1.35 * abs(cmd)
+            if not ok:
+                if Mm is not None:
+                    est = Mm @ (np.array([dlt if ax == "x" else 0.0, dlt if ax == "y" else 0.0])) / pix
+                    dx, dy = float(est[0]), float(est[1])
+                    log["weak_link"] = log.get("weak_link", 0) + 1
+                else:
+                    log["axes_failed"] = True
+                    log["scores"] = scores
+                    log["steps"] = steps_log
+                    log["n_images"] = n_img
+                    return dict(result, **log)
+            else:
+                gains[ax].append(mag / abs(cmd))
+                dirs[ax].append(sgn * np.array([dx, dy]))
+            if ax == "x":
+                cur[0] += math.copysign(math.hypot(dx, dy) * pix, dlt)
+            else:
+                cur[1] += math.copysign(math.hypot(dx, dy) * pix, dlt)
+            tiles.append({"off": prev["off"] + np.array([dx, dy]), "img": img, "rm": rm})
+            if Mm is None and dirs["x"]:
+                u = np.sum(dirs["x"], axis=0)
+                u = u / math.hypot(u[0], u[1])
+                Mm = np.array([[u[0], -u[1]], [u[1], u[0]]])      # provisional (rotation, no mirror)
+        log["scores"] = scores
+        log["steps"] = steps_log
+        log["gains_x"] = [round(v, 3) for v in gains["x"]]
+        log["gains_y"] = [round(v, 3) for v in gains["y"]]
+
+        # 4. axes: orthogonal matrix from the directions of the pure x and y steps ------------------------------
+        if not dirs["x"] or not dirs["y"]:
+            log["axes_failed"] = True
+            log["n_images"] = n_img
+            return dict(result, **log)
+        u = np.sum([d / math.hypot(d[0], d[1]) for d in dirs["x"]], axis=0)
+        v = np.sum([d / math.hypot(d[0], d[1]) for d in dirs["y"]], axis=0)
+        u = u / math.hypot(u[0], u[1])
+        v = v / math.hypot(v[0], v[1])
+        s = 1.0 if (u[0] * v[1] - u[1] * v[0]) > 0 else -1.0
+        u2 = s * np.array([v[1], -v[0]])                    # x axis implied by the y axis
+        ang_u = math.degrees(math.atan2(u[1], u[0]))
+        ang_u2 = math.degrees(math.atan2(u2[1], u2[0]))
+        uu = u + u2
+        uu = uu / math.hypot(uu[0], uu[1])
+        vv = s * np.array([-uu[1], uu[0]])
+        Mm = np.array([[uu[0], vv[0]], [uu[1], vv[1]]])     # image px = Mm . stage nm / pixel
+        log["axes_det"] = s
+        log["axes_x_angle_deg"] = round(ang_u, 2)
+        log["axes_x_from_y_angle_deg"] = round(ang_u2, 2)
+        log["image_to_stage"] = [[round(float(t), 4) for t in row] for row in Mm.T]
+
+        # 5. detect, place in the start frame, merge duplicates --------------------------------------------------
+        centre = (tiles[0]["img"].shape[0] - 1) / 2.0
+        dets = []
+        min_d = max(lo * 0.8, 3.0)
+        # compact particles can have weak (orientation dependent) contrast -> sensitive threshold; when only
+        # elongated objects are wanted, noise streaks mimic them, so the threshold is strict
+        k_det = SEED_K if amax < 2.1 else SEED_K_ELONG
+        log["seed_threshold_sigma"] = k_det
+        for t in tiles:
+            ds, s_px = _detect(t["img"], pix, min_d, k_det)
+            for o in ds:
+                q = np.array([o["x"] - centre, o["y"] - centre]) + t["off"]
+                o["pos"] = pix * (Mm.T @ q)
+                o["s_px"] = s_px
+                dets.append(o)
+            t["img"] = None
+        dets.sort(key=lambda o: -o["edge"])
+        kept = []
+        for o in dets:
+            if o["edge"] <= 1:
+                continue
+            o["eqd"], o["asp"] = _size(o, pix, o["s_px"])
+            dup = False
+            for kk in kept:
+                r = max(6.0, 0.5 * min(o["eqd"], kk["eqd"]))
+                if abs(o["pos"][0] - kk["pos"][0]) < r and abs(o["pos"][1] - kk["pos"][1]) < r and \
+                        math.hypot(*(o["pos"] - kk["pos"])) < r:
+                    dup = True
+                    break
+            if not dup:
+                kept.append(o)
+        out = []
+        sizes = []
+        for o in kept:
+            if abs(o["pos"][0]) > HALF_BOX_NM or abs(o["pos"][1]) > HALF_BOX_NM:
+                continue
+            # measured sizes carry a bias from blur and from the projected profile (a rod's half-depth contour is
+            # narrower than the rod; measured on this twin ~0.8 of the true value), so the lower edge is relaxed
+            lo_f = 0.75 if o["asp"] >= 2.1 else 0.85
+            if not (lo_f * lo <= o["eqd"] <= 1.1 * hi):
+                continue
+            if not (0.7 * amin <= o["asp"] <= 1.3 * amax):
+                continue
+            out.append([float(x0n + o["pos"][0]), float(y0n + o["pos"][1])])
+            sizes.append([round(float(o["eqd"]), 1), round(float(o["asp"]), 2)])
+        result = {"positions_nm": out}
+        log["n_detected"] = len(kept)
+        log["n_returned"] = len(out)
+        log["returned_eqd_aspect_median"] = [float(np.median([s_[0] for s_ in sizes])), float(np.median([s_[1] for s_ in sizes]))] if sizes else None
+        log["tile_offsets_px"] = [[round(float(t["off"][0]), 1), round(float(t["off"][1]), 1)] for t in tiles]
+    except Exception as ex:                                                  # report, never stop on an exception
+        log["error"] = repr(ex)
+    finally:
+        try:
+            m.optics.intensity = inten0
+            stage.absolute_move(StagePosition(x=p_start.x, y=p_start.y))
+        except Exception as ex:
+            log["restore_error"] = repr(ex)
+    log["n_images"] = n_img
+    return dict(result, **log)

@@ -1,0 +1,390 @@
+def _solve(eqs, N):
+    """weighted least squares for the tile origins (row, col px) in the frame of tile 0; eq = (k, l, s, w): origin_l - origin_k = s"""
+    A = np.zeros((len(eqs) * 2 + 2, N * 2)); b = np.zeros(len(eqs) * 2 + 2)
+    for e, (k, l, s, wt) in enumerate(eqs):
+        for c in range(2):
+            A[2 * e + c, 2 * l + c] = wt; A[2 * e + c, 2 * k + c] = -wt; b[2 * e + c] = wt * s[c]
+    A[-2, 0] = 1; A[-1, 1] = 1
+    off, *_ = np.linalg.lstsq(A, b, rcond=None)
+    return off.reshape(N, 2)
+
+
+def _component(eqs, N):
+    """tiles connected to tile 0 through the accepted pair equations"""
+    linked = {0}
+    changed = True
+    while changed:
+        changed = False
+        for (k, l, s, wt) in eqs:
+            if (k in linked) != (l in linked):
+                linked |= {k, l}
+                changed = True
+    return linked
+
+
+def _place(tiles, cache, step_nm):
+    """Pair shifts by phase correlation (cached), then a ROBUST least-squares placement. A pair shift is accepted only
+    with a clear correlation peak and a normalised correlation on the overlap of at least PAIR_NCC_MIN; the fit is then
+    repeated, each time dropping the equation with the largest residual (> RESID_MAX_PX) as long as the tile graph stays
+    connected: one spurious low-overlap pair would otherwise pull every tile by tens of pixels."""
+    N = len(tiles)
+    for t in tiles:
+        if "f" not in t:
+            t["f"] = _spec(t["x"])                              # one half spectrum per tile, reused for every pair
+    eqs = []
+    for k in range(N):
+        for l in range(k + 1, N):
+            ck, cl = tiles[k]["cmd"], tiles[l]["cmd"]
+            if math.hypot(ck[0] - cl[0], ck[1] - cl[1]) > 1.45 * step_nm:      # side and diagonal neighbours only
+                continue
+            if (k, l) not in cache:
+                cache[(k, l)] = _shift(tiles[k]["x"], tiles[l]["x"], tiles[k]["f"], tiles[l]["f"])
+            s, pk, ncc = cache[(k, l)]
+            if pk > PAIR_PEAK_MIN and ncc >= PAIR_NCC_MIN:
+                eqs.append((k, l, -s, ncc))                     # feature at p in k is at p+s in l: origin_l = origin_k - s
+    n_pairs = len(eqs)
+    off = _solve(eqs, N)
+    base = len(_component(eqs, N))
+    n_drop = 0
+    max_drop = max(1, len(eqs) // 4)
+    while n_drop < max_drop and len(eqs) > N - 1:
+        res = [math.hypot(*(off[l] - off[k] - s)) for (k, l, s, wt) in eqs]
+        dropped = False
+        for e in np.argsort(res)[::-1]:
+            if res[e] <= RESID_MAX_PX:
+                break
+            trial = eqs[:e] + eqs[e + 1:]
+            if len(_component(trial, N)) == base:
+                eqs = trial
+                dropped = True
+                break
+        if not dropped:
+            break
+        n_drop += 1
+        off = _solve(eqs, N)
+    linked = _component(eqs, N)
+    res = [math.hypot(*(off[l] - off[k] - s)) for (k, l, s, wt) in eqs]
+    return off, linked, eqs, n_pairs, n_drop, (float(np.median(res)) if res else None)
+
+
+def _axes(tiles, off, linked, step_nm, pxn):
+    """camera <-> stage axes from the pure-axis steps between consecutive spiral tiles (independent of the travel error).
+    Returns None if the two axes cannot be measured."""
+    ux, uy = np.zeros(2), np.zeros(2)
+    gain = {"x": [], "y": []}          # achieved / commanded step of each pure-axis move (reported, used to aim extra tiles)
+    for k in range(1, len(tiles)):
+        if tiles[k]["ij"] is None or tiles[k - 1]["ij"] is None or k not in linked or (k - 1) not in linked:
+            continue
+        di = tiles[k]["ij"][0] - tiles[k - 1]["ij"][0]
+        dj = tiles[k]["ij"][1] - tiles[k - 1]["ij"][1]
+        v = off[k] - off[k - 1]
+        nv = np.hypot(*v)
+        if nv < 1:
+            continue
+        if di != 0 and dj == 0:
+            ux += np.sign(di) * v / nv
+            gain["x"].append(round(float(nv) * pxn / (abs(di) * step_nm), 3))
+        elif dj != 0 and di == 0:
+            uy += np.sign(dj) * v / nv
+            gain["y"].append(round(float(nv) * pxn / (abs(dj) * step_nm), 3))
+    if not (np.hypot(*ux) > 0 and np.hypot(*uy) > 0):
+        return None
+    B = np.vstack([ux / np.hypot(*ux), uy / np.hypot(*uy)])  # rows: camera (row, col) direction of stage +x, +y
+    U, _, Vt = np.linalg.svd(B)
+    Rimg = U @ Vt  # stage vector -> image vector (row, col) is v_stage @ Rimg; inverse is the transpose
+    mirrored = bool(np.linalg.det(Rimg) < 0)                # in the (row, col) -> (x, y) convention used here
+    rot_deg = float(math.degrees(math.atan2(Rimg[0, 1], Rimg[0, 0])))
+    return Rimg, mirrored, rot_deg, gain
+
+
+def _geometry(tiles, cache, step_nm, pxn):
+    off, linked, eqs, n_pairs, n_drop, rms = _place(tiles, cache, step_nm)
+    ax = _axes(tiles, off, linked, step_nm, pxn)
+    return dict(off=off, linked=linked, eqs=eqs, n_pairs=n_pairs, n_drop=n_drop, resid_px=rms, axes=ax)
+
+
+def _box_grid():
+    g = np.linspace(-BOX_NM, BOX_NM, 41)
+    gx, gy = np.meshgrid(g, g)
+    return np.stack([gx.ravel(), gy.ravel()], axis=1)
+
+
+def _covered(pts, geo, pxn, n, edge):
+    """boolean coverage of the box grid points by the registered tiles (border strip of `edge` px excluded), and the grid
+    in image pixels relative to the centre of tile 0"""
+    Rimg = geo["axes"][0]
+    pimg = pts @ Rimg / pxn
+    cov = np.zeros(len(pts), dtype=bool)
+    for k in geo["linked"]:
+        rr = pimg[:, 0] - geo["off"][k, 0] + (n - 1) / 2.0
+        cc = pimg[:, 1] - geo["off"][k, 1] + (n - 1) / 2.0
+        cov |= (rr >= edge) & (rr <= n - 1 - edge) & (cc >= edge) & (cc <= n - 1 - edge)
+    return cov, pimg
+
+
+def _next_tile(pts, cov, pimg, geo, tiles, pxn, n, edge):
+    """Stage command (nm from the start) of the extra tile that covers most of the still uncovered box. The command is
+    that of the nearest registered tile plus the wanted shift divided by the measured median travel ratio (a rough guide
+    only: the tile is placed by its registration, not by the command)."""
+    unc = ~cov
+    need = MIN_GAIN_FRAC * len(cov)
+    if unc.sum() < need:
+        return None
+    half = (n - 1) / 2.0 - edge
+    ci = np.arange(0, 41, 2)
+    sub = (ci[:, None] * 41 + ci[None, :]).ravel()          # coarser grid of candidate tile centres
+    cand = pimg[sub]
+    pu = pimg[unc]
+    inside = (np.abs(pu[None, :, 0] - cand[:, None, 0]) <= half) & (np.abs(pu[None, :, 1] - cand[:, None, 1]) <= half)
+    count = inside.sum(axis=1)
+    b = int(np.argmax(count))
+    if count[b] < need:
+        return None
+    target = pts[sub[b]]                                    # stage nm from the start (registered frame)
+    Rimg = geo["axes"][0]
+    best, bk = None, None
+    for k in geo["linked"]:
+        if tiles[k]["ij"] is None and False:
+            continue
+        vk = (geo["off"][k] * pxn) @ Rimg.T                 # registered centre of tile k, stage nm
+        dist = math.hypot(*(target - vk))
+        if best is None or dist < best:
+            best, bk = dist, k
+    vk = (geo["off"][bk] * pxn) @ Rimg.T
+    ratios = geo["axes"][3]["x"] + geo["axes"][3]["y"]
+    g = float(np.clip(np.median(ratios), 0.6, 1.0)) if ratios else 0.8
+    ck = tiles[bk]["cmd"]
+    return (ck[0] + (target[0] - vk[0]) / g, ck[1] + (target[1] - vk[1]) / g)
+
+
+def _analyse(tiles, geo, px, n, x0, y0, size_nm, aspect, cov, debug=False):
+    """detect and classify particles in the registered tiles; positions in stage nm (start readback frame)."""
+    pxn = px * 1e9
+    notes = []
+    N = len(tiles)
+    linked = geo["linked"]
+    off = geo["off"]
+    Rimg, mirrored, rot_deg, gain = geo["axes"]
+    if len(linked) < N:
+        notes.append("%d of %d tiles not registered and dropped" % (N - len(linked), N))
+    lo, hi = float(size_nm[0]), float(size_nm[1])
+    a_lo, a_hi = float(aspect[0]), float(aspect[1])
+    # outline detector only when the smallest wanted body is wide enough (>= OUTLINE_MIN_PX pixels) for a closed fringe
+    # ring to be resolved and for the 12 nm closing not to merge neighbours (tested: on 10-30 nm and 20-60 nm compact
+    # queries it was no better than the blob detector, on 40-120 nm cubes it doubled the recall)
+    compact_query = a_hi < COMPACT_ASPECT_MAX and lo / pxn >= OUTLINE_MIN_PX
+    raw = []
+    edge = max(10, int(round(25.0 / pxn)))
+    for k, t in enumerate(tiles):
+        if k not in linked:
+            continue
+        for det in (_detect_outline(t["x"], px, lo) if compact_query else _detect(t["x"], px)):
+            r, c = det[:2]
+            de = min(r, c, n - 1 - r, n - 1 - c)
+            if de < edge:
+                continue
+            pr = off[k, 0] + r - (n - 1) / 2.0
+            pc = off[k, 1] + c - (n - 1) / 2.0
+            v = np.array([pr, pc]) * pxn @ Rimg.T
+            raw.append((v[0], v[1], de) + tuple(det[2:]))     # vx, vy, de, area, l, w, fill, depth
+    # merge duplicates from overlaps: keep the copy farthest from its tile edge
+    raw.sort(key=lambda f: -f[2])
+    kept = []
+    kx = np.empty(len(raw)); ky = np.empty(len(raw)); nk = 0
+    for f in raw:
+        rad = max(0.5 * f[4], 12.0)
+        if nk == 0 or float(np.min((kx[:nk] - f[0]) ** 2 + (ky[:nk] - f[1]) ** 2)) > rad * rad:
+            kept.append(f); kx[nk] = f[0]; ky[nk] = f[1]; nk += 1
+    pos, dbg = [], []
+    kinds = {"rod": 0, "cube": 0, "sphere": 0}
+    for f in kept:
+        vx, vy, de, area, l, w, fill, depth = f
+        if l > max(300.0, 3.0 * hi):                   # hole edge of the support film, not a particle
+            continue
+        eqd, a, kind = _classify(area, l, w, fill, pxn)
+        kinds[kind] += 1
+        dbg.append([x0 * 1e9 + vx, y0 * 1e9 + vy, eqd, a, de, area, l, w, fill, depth])
+        if not (lo / D_TOL <= eqd <= hi * D_TOL):
+            continue
+        if not (a >= a_lo / ASPECT_SCATTER and a <= a_hi * ASPECT_SCATTER):
+            continue
+        if abs(vx) > BOX_NM or abs(vy) > BOX_NM:
+            continue
+        pos.append([x0 * 1e9 + vx, y0 * 1e9 + vy])
+    coverage = float(cov.mean())
+    if coverage < 0.95:
+        notes.append("only %.0f %% of the +-%d nm box is covered by registered tiles" % (100 * coverage, BOX_NM))
+    res = {"positions_nm": pos, "n_tiles": N, "n_tiles_used": len(linked), "n_detected": len(kept), "n_kinds": kinds,
+           "image_to_stage": Rimg.T.tolist(), "links": len(geo["eqs"]), "pairs_accepted": geo["n_pairs"],
+           "pairs_dropped": geo["n_drop"], "placement_resid_px": geo["resid_px"], "axes_measured": True,
+           "axes_mirrored": mirrored, "axes_rotation_deg": rot_deg, "pixel_nm": pxn, "coverage": coverage,
+           "detector": "outline (closed dark fringe ring)" if compact_query else "dark blobs + rectangle fit",
+           "stage_step_ratio_x": gain["x"], "stage_step_ratio_y": gain["y"], "notes": notes}
+    if debug:
+        res["detections"] = dbg
+    return res
+
+
+def run(microscope, size_nm=(20.0, 60.0), aspect=(1.0, 1.6), n=None, debug=False):
+    m = microscope
+    t0 = time.time()
+    notes = []
+    n_img = 0
+    lo, hi = float(size_nm[0]), float(size_nm[1])
+    p0 = m.specimen.stage.position
+    x0, y0 = p0.x, p0.y
+    try:
+        df0 = float(m.optics.focusing.tem.defocus)
+    except Exception:
+        df0 = None
+    try:
+        int0 = float(m.optics.intensity)
+    except Exception:
+        int0 = None
+    rate_n = None                                            # counts per pixel per second at n px (set below)
+    probe_px = None
+    probe_n = None
+    rate_probe = None
+    lit_ok = False
+    # spread the beam so that the whole field is lit; field of view and count rate are read from the images
+    try:
+        d, probe_px = _grab(m, 256, 0.05); n_img += 1
+        probe_n = d.shape[0]
+        lit_ok = bool((d > 0.3 * np.percentile(d, 99)).mean() >= 0.97)
+        if not lit_ok:
+            if int0 is not None:
+                ladder = [min(1.0, int0 * f) for f in (1.3, 1.4, 1.2, 1.5, 1.1, 1.65, 0.8, 0.6)]
+            else:
+                ladder = [0.6, 0.65, 0.55, 0.7, 0.3]
+            for it in ladder:
+                m.optics.intensity = it
+                d, probe_px = _grab(m, 256, 0.05); n_img += 1
+                probe_n = d.shape[0]
+                if (d > 0.3 * np.percentile(d, 99)).mean() >= 0.97:
+                    lit_ok = True
+                    break
+        else:
+            d, probe_px = _grab(m, 256, 0.05); n_img += 1    # same conditions, only for the count rate
+        rate_probe = float(np.median(d)) / 0.05              # counts per pixel per second at probe_n px
+    except Exception:
+        notes.append("illumination search failed")
+    if not lit_ok:
+        notes.append("beam does not flood the field (tiles have dark corners)")
+    if probe_px is None or probe_n is None:
+        _restore(m, x0, y0, df0, int0, notes)
+        return {"positions_nm": [], "error": "no image taken", "notes": notes, "n_images": n_img}
+    fov_nm = probe_n * probe_px * 1e9
+    # image size from the measured field of view: pixel <= MAX_PIXEL_NM and <= lo / 3.3
+    px_want = min(MAX_PIXEL_NM, lo / 3.3)
+    if n is None:
+        n = 512
+        for cand in (512, 1024, 2048):
+            n = cand
+            if fov_nm / cand <= px_want:
+                break
+    if rate_probe is None or rate_probe <= 0:
+        rate_n = 4e4 * (1024.0 / n) ** 2
+        notes.append("count rate not measured")
+    else:
+        rate_n = rate_probe * (probe_n / float(n)) ** 2
+    exposure = float(min(max(TARGET_COUNTS / rate_n, 0.1), 4.0))
+    # focus: minimum-contrast through-focus series, then work at a fixed under-focus
+    f0 = None; fpts = []
+    if df0 is not None and rate_probe is not None and rate_probe > 0:
+        try:
+            exp_small = float(min(max(TARGET_COUNTS * 0.5 / rate_probe, 0.02), 1.0))
+            f0, fpts = _find_focus(m, df0, exp_small, notes)
+            n_img += len(fpts)
+        except Exception:
+            notes.append("focus search failed")
+        if f0 is None:
+            notes.append("focus not found: using start readback")
+        work = (f0 if f0 is not None else 0.0) + WORK_UNDERFOCUS_UM
+        try:
+            m.optics.focusing.tem.defocus = df0 + work * 1e-6
+        except Exception:
+            notes.append("defocus not set")
+
+    # raster as a spiral: every step is a pure stage-x or pure stage-y move, so the image displacement of each step
+    # gives the direction of that stage axis on the camera. Tile step = STEP_FRACTION field; rings cover +-BOX_NM.
+    step_nm = STEP_FRACTION * fov_nm
+    rings = max(1, int(math.ceil((BOX_NM - 0.5 * fov_nm) / step_nm)))
+    grid = _spiral(rings)
+    tiles = []
+    px = 0.0
+    for (i, j) in grid:
+        if (i, j) != (0, 0):
+            try:
+                m.specimen.stage.absolute_move(StagePosition(x=x0 + i * step_nm * 1e-9, y=y0 + j * step_nm * 1e-9))
+            except Exception:
+                notes.append("move failed %s" % ((i, j),))
+                continue
+        try:
+            d, px = _grab(m, n, exposure); n_img += 1
+        except Exception:
+            notes.append("image failed %s" % ((i, j),))
+            continue
+        tiles.append(dict(ij=(i, j), cmd=(i * step_nm, j * step_nm), x=_prep(d)))
+    if not tiles or px <= 0:
+        _restore(m, x0, y0, df0, int0, notes)
+        return {"positions_nm": [], "error": "no image taken", "notes": notes, "n_images": n_img}
+    pxn = px * 1e9
+    edge = max(10, int(round(25.0 / pxn)))
+    pts = _box_grid()
+    cache = {}
+    geo = None
+    cov = None
+    cov_first = None
+    n_extra = 0
+    try:
+        geo = _geometry(tiles, cache, step_nm, pxn)
+        # fill gaps: the stage travels only 55-100 % of the commanded step, so the 3 x 3 raster can leave strips of the box
+        # unimaged; take up to MAX_EXTRA_TILES tiles that each cover most of what is still missing
+        while geo["axes"] is not None:
+            cov, pimg = _covered(pts, geo, pxn, n, edge)
+            if cov_first is None:
+                cov_first = float(cov.mean())
+            if cov.mean() >= COVER_TARGET or n_extra >= MAX_EXTRA_TILES:
+                break
+            nxt = _next_tile(pts, cov, pimg, geo, tiles, pxn, n, edge)
+            if nxt is None:
+                break
+            try:
+                m.specimen.stage.absolute_move(StagePosition(x=x0 + nxt[0] * 1e-9, y=y0 + nxt[1] * 1e-9))
+                d, px = _grab(m, n, exposure); n_img += 1
+            except Exception:
+                notes.append("extra tile failed")
+                break
+            tiles.append(dict(ij=None, cmd=nxt, x=_prep(d)))
+            n_extra += 1
+            geo = _geometry(tiles, cache, step_nm, pxn)
+            if (len(tiles) - 1) not in geo["linked"]:
+                notes.append("extra tile not registered")
+                break
+        if geo["axes"] is not None:
+            cov, pimg = _covered(pts, geo, pxn, n, edge)
+    except Exception as ex:
+        notes.append("placement failed: %r" % (ex,))
+        geo = None
+    _restore(m, x0, y0, df0, int0, notes)
+    if geo is None or geo["axes"] is None:
+        return {"positions_nm": [], "error": "camera axes not measured (no registered pure x and y steps)",
+                "notes": notes, "n_tiles": len(tiles), "axes_measured": False, "pixel_nm": pxn, "n_images": n_img}
+    res = _analyse(tiles, geo, px, n, x0, y0, size_nm, aspect, cov, debug)
+    res["n_images"] = n_img
+    res["n_extra_tiles"] = n_extra
+    res["coverage_before_extra"] = cov_first
+    res["notes"] = notes + res.get("notes", [])
+    res["seconds"] = time.time() - t0
+    res["focus_offset_um"] = f0
+    res["focus_contrast"] = [(round(a, 1), round(b, 5)) for a, b in fpts]
+    res["exposure_s"] = exposure
+    res["count_rate_per_px_s"] = rate_n
+    res["field_of_view_nm"] = fov_nm
+    res["tile_step_nm"] = step_nm
+    res["rings"] = rings
+    res["restored"] = "stage, defocus readback and intensity restored; magnification unchanged"
+    if debug:
+        res["tiles"] = [(t["ij"], t["x"].astype(np.float32)) for t in tiles]
+        res["px"] = px; res["x0y0"] = (x0, y0)
+    return res

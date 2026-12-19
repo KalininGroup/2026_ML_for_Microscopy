@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Real-time detection of AFM tip degradation — Challenge 3.10 research brief</title>
+<link rel="stylesheet" href="report.css">
+</head>
+<body>
+
+<!-- ============================================================ PAGE 1 -->
+<section class="page" id="p1">
+
+  <div class="masthead"><div class="a"></div><div class="b"></div></div>
+
+  <div class="kicker">
+    <span>Microscopy Hackathon 3 &nbsp;·&nbsp; Challenge 3.10</span>
+    <span class="team"><b>MoteForge</b> &nbsp;·&nbsp; Peter Zhou, Houxi Zhou</span>
+  </div>
+
+  <h1>Real-time detection of AFM tip degradation</h1>
+
+  <p class="subtitle">A strictly causal, NumPy/SciPy-only online detector that alarms on the damaged line, classifies the damage, and reconstructs tip radius and surface.</p>
+
+  <div class="answer">
+    <div class="bar"></div>
+    <p>One scan line can tell you the probe is failing: on 40 degraded validation scans the detector alarms a median of <b>1 line</b> after onset, versus <b>184 lines</b> for the official baseline.</p>
+  </div>
+
+  <div class="stats">
+    <div class="stat">
+      <div class="stat-num">1.0<span class="u">line</span></div>
+      <div class="stat-label">median latency</div>
+      <div class="stat-note">official baseline 184 lines</div>
+    </div>
+    <div class="stat">
+      <div class="stat-num">31<span class="of">/40</span></div>
+      <div class="stat-label">valid detections</div>
+      <div class="stat-note">of 40 degraded · baseline 16/40</div>
+    </div>
+    <div class="stat">
+      <div class="stat-num">0.639</div>
+      <div class="stat-label">five-class macro-F1</div>
+      <div class="stat-note">official baseline 0.251</div>
+    </div>
+    <div class="stat">
+      <div class="stat-num">2<span class="of">/10</span></div>
+      <div class="stat-label">clean false alarms</div>
+      <div class="stat-note">pooled 2/40 = 5.0% · baseline 1/10</div>
+    </div>
+  </div>
+
+  <div class="sec">The question &amp; what we did<span class="rule"></span></div>
+  <p class="lead">An AFM tip can blunt, fracture, double, or pick up debris mid-scan, corrupting the lines that follow. The task is strictly online: at scan line <i>y</i> only rows 0…<i>y</i> are visible, so the detector must alarm as soon as possible after onset, name the damage, and reconstruct tip radius and surface. Our detector combines four lightweight evidence streams — tip morphology, row-to-row step physics, a row-sequence network, and a double-tip correlator — into one calibrated probability; it classifies the damage at the alarm line and reconstructs radius and surface after the scan, using only NumPy, SciPy and the standard library.</p>
+
+  <figure>
+    <img src="figures/fig2_hero_val029.png" alt="Real validation scan val_029: the trace fractures at line 185; our detector alarms at line 185, the official baseline at line 256">
+    <figcaption><span class="fn">Figure 1</span>Validation scan <b>val_029</b>, replayed as the detector sees it. The trace fractures at line 185 and the row mean jumps +3.7 nm (right). Our detector alarms at line 185; the official baseline at line 256, 71 lines later. Curves are the saved outputs scored by the official harness.</figcaption>
+  </figure>
+
+  <figure>
+    <img src="figures/fig1_method.png" alt="Method: four causal evidence streams feed a shared exceedance map, a calibrated probability, a damage classifier and reconstruction">
+    <figcaption><span class="fn">Figure 2</span><b>Method.</b> Four causal streams — morphology, step physics, row sequence, double-tip correlation — feed one exceedance map into <i>p</i><sub>deg</sub>(<i>y</i>). Alarm: the first line with <i>p</i><sub>deg</sub> ≥ τ = 0.1994. A classifier names the damage; radius and surface are reconstructed after the scan. <i>p</i><sub>deg</sub> = 0 before line 103.</figcaption>
+  </figure>
+
+</section>
+
+<!-- ============================================================ PAGE 2 -->
+<section class="page" id="p2">
+
+  <div class="masthead"><div class="a"></div><div class="b"></div></div>
+
+  <div class="kicker">
+    <span>Microscopy Hackathon 3 &nbsp;·&nbsp; Challenge 3.10</span>
+    <span class="team"><b>MoteForge</b> &nbsp;·&nbsp; Peter Zhou, Houxi Zhou</span>
+  </div>
+
+  <h2 class="page-title">Results and limitations</h2>
+
+  <figure>
+    <img src="figures/fig3_results.png" alt="Validation results: valid detections 16 to 31, median latency 184 to 1 line, macro-F1 0.251 to 0.639; per-class F1 clean 0.67, blunting 0.74, fracture 0.67, double tip 0.42, debris 0.71">
+    <figcaption><span class="fn">Figure 3</span><b>Validation results</b> (50 scans: 40 degraded, 10 clean). <b>(a)</b> Valid detections, median latency (log scale), and five-class macro-F1 for the official baseline and our detector. <b>(b)</b> Per-class F1: clean 0.67, blunting 0.74, fracture 0.67, double tip 0.42, debris 0.71 (10 scans per class; valid counts below).</figcaption>
+  </figure>
+
+  <div class="tbl-wrap">
+    <div class="tbl-cap"><span class="fn">Table 1</span><b>Validation (rows 1–3) and fresh holdout (row 4); radius n = 20/32, surface n = 34/64 (validation/holdout); latency in lines, error in nm.</b></div>
+    <table class="res">
+      <thead>
+        <tr>
+          <th>System <span class="no-up">(τ)</span></th><th>Valid/prem/miss</th><th>Median</th><th>Mean</th><th>Macro-F1</th><th>Radius nm</th><th>Surface nm</th><th>Clean FA</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="r-base"><td class="sys"><span class="nm">Official baseline</span><span class="tau">τ 0.5000</span></td><td>16/1/23</td><td>184.0</td><td>283.2</td><td>0.251</td><td>12.07</td><td>3.64</td><td>1/10</td></tr>
+        <tr class="r-earlier"><td class="sys"><span class="nm">Our earlier detector</span><span class="tau">τ 0.9752</span></td><td>26/2/12</td><td>168.5</td><td>200.25</td><td>0.610</td><td>6.00</td><td>3.19</td><td>1/10</td></tr>
+        <tr class="r-ours"><td class="sys"><span class="nm">Our detector</span><span class="tau">τ 0.1994</span></td><td>31/3/6</td><td>1.0</td><td>106.7</td><td>0.639</td><td>5.66</td><td>3.23</td><td>2/10</td></tr>
+        <tr class="r-hold"><td class="sys"><span class="nm">Our detector · fresh holdout</span><span class="tau">τ 0.1994 · n=80</span></td><td>59/0/5</td><td>1.0</td><td>70.6</td><td>0.675</td><td>4.86</td><td>3.67</td><td>4/16</td></tr>
+      </tbody>
+    </table>
+    <p class="tbl-note"><b>Protocol.</b> Official harness, validation split (50 scans: 40 degraded, 10 clean; missed/premature charged 1024 − <i>y</i><sub>0</sub>) for rows 1–3; row 4: fresh 80-scan synthetic holdout (64/16), causality audit 80/80. τ: 0.5000 official; 0.9752 earlier; 0.1994 ours (40 pooled clean).</p>
+  </div>
+
+  <figure>
+    <img src="figures/fig4_recon_failure.png" alt="Reconstruction and failure: radius val_021 RMSE 0.89 nm, surface val_040 RMSE 1.48 nm, clean false alarms val_001 at line 168 and val_024 at line 273">
+    <figcaption><span class="fn">Figure 4</span><b>Reconstruction and honest failure.</b> <b>(a)</b> Tip radius on val_021 (blunting): RMSE 0.89 nm vs 1.46 nm for the baseline. <b>(b)</b> Surface on val_040: RMSE 1.48 nm, r = 0.998. <b>(c)</b> The two clean validation scans that false-alarm: val_001 at line 168, val_024 at line 273 (2/10 clean; pooled 2/40 = 5.0%).</figcaption>
+  </figure>
+
+  <div class="sec">Limitations<span class="rule"></span></div>
+  <div class="lims">
+    <ul>
+      <li><b>False alarms:</b> 2/10 clean validation scans (pooled 2/40 = 5.0%); 4/16 on the fresh holdout.</li>
+      <li><b>Double tip</b> is the weak class: F1 0.42 (4/10 correct, 3 missed, 3 called fracture).</li>
+      <li><b>Transfer</b> to non-analytic sources is weak: 4/9 correct vs 28/41 analytic-surface scans.</li>
+      <li><b>Train-split scores are in-sample</b> (macro-F1 0.85); validation and holdout are the honest estimates.</li>
+      <li><b>Compute:</b> about 44 s per scan on CPU — faster than real-time per line, but slow end to end.</li>
+    </ul>
+  </div>
+
+  <div class="footer">
+    <p><b>Data.</b> Organizers' Challenge 3.10 package (SimuScan, analytic surfaces, official baseline); afMLevel scans CC BY 4.0 (<span class="nw">Heath-AFM-Lab</span>).</p>
+    <p><b>Reproducibility.</b> NumPy/SciPy-only, deterministic and causal (80/80 holdout causality audits). Source, scripts and tables regenerate this PDF.</p>
+    <p><b>AI-assistance disclosure.</b> Research, code, figures and writing were produced by the team with AI coding agents; the team is responsible for all content. No synthesized audio or imagery; the separate video uses SeedAudio 1.5.</p>
+  </div>
+
+</section>
+
+</body>
+</html>

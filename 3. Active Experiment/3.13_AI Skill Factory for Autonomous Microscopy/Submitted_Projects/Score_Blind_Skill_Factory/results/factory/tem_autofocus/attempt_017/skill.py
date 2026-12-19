@@ -1,0 +1,229 @@
+"""TEM autofocus by beam-tilt induced image shift (self-calibrating, usually 4 images).
+
+Physics: tilting the illumination by theta displaces the image of a defocused object by df * theta (parallax), so
+images at +theta and -theta are shifted by s = 2 * theta * df * w, where w (pixels per metre, unknown rotation and
+sign) is the deflector/camera calibration. Even-order aberrations cancel in the +/- difference; the remaining odd
+terms (Cs theta^3) add only a few nm. A small tilt keeps the shift inside the field at micrometre defocus, a large
+tilt gives fine resolution (several pixels per 50 nm) near focus.
+
+Procedure (deflector and lens writes cost ~1 s each on the twin, images 4-8 s, so both are kept few):
+1. coarse pair A (tilt as found) and B (-t1) at the start focus f0 -> s0 = w t1 df0, |df0| ~ |s0| pixel / t1;
+2. trial step to f1 = f0 -/+ |df0|. The direction is guessed from the skewness of the smoothed image (particles
+   look dark-dominated under focus, bright-dominated over focus). First fine image C(-t2) at f1: its shift
+   against B is w (t1 df0 - t2 df1) = s0 if f1 is at focus, s0 (t1 - 2 t2)/t1 if the step went the wrong way
+   (df1 = 2 df0). This verifies the guess without an extra image (low-pass correlation, as the focus differs);
+3. towards focus: D(+t2) completes the symmetric fine pair at f1 (4 images in all). Away: a fine pair on the
+   other side of f0 (5 images). If the cross check is inconclusive, D is taken anyway and accepted if its
+   shift is small. The known focus step between the coarse and the fine pair calibrates w in situ (secant on
+   s / tilt difference); the fine pair gives the remaining defocus, and a Newton step with a fresh fine pair
+   follows only if that correction is still large. With t1 = t2 the image C needs no deflector write and the
+   wrong-way case shows up as c = -s0 (same size, opposite sign), so 4 images and 5 writes suffice. The fine pair must be symmetric: unequal tilts are biased by
+   the even-order tilt terms (~3 px at -8/+25 mrad); for the coarse pair that bias only perturbs the
+   calibration of w by a few per cent, which hardly matters for the small final correction.
+An empty view (a hole: the two coarse images do not correlate) makes the stage step onto the film.
+"""
+import numpy as np
+from autoscript_tem_microscope_client.enumerations import CameraType
+from autoscript_tem_microscope_client.structures import Point, StagePosition
+from scipy import ndimage as ndi
+from skimage.registration import phase_cross_correlation
+
+SKILL = {"name": "tem_autofocus", "task": "tem_autofocus", "instrument": "TEM",
+         "description": "Focus the objective lens in TEM imaging by the beam-tilt image-shift method: coarse and "
+                        "fine +/- beam-tilt pairs, response calibrated in situ by a known focus step.",
+         "parameters": {"tilt_coarse_rad": 0.015, "tilt_fine_rad": 0.015, "size": 512, "exposure_s": 0.5,
+                        "redo_m": 200e-9, "skew_hint": 1.5}}
+
+
+class _Scope:
+    """Remembers the last written tilt and focus to skip redundant writes; counts images."""
+
+    def __init__(self, m, size, exposure):
+        self.m, self.size, self.exposure = m, size, exposure
+        self.d = m.optics.deflectors
+        self.f = m.optics.focusing.tem
+        try:
+            t = self.d.beam_tilt
+            self.t0 = (float(t.x), float(t.y))
+        except Exception:
+            self.t0 = (0.0, 0.0)
+        self.tilt = self.t0
+        self.focus = float(self.f.defocus)
+        self.px = None
+        self.n = 0
+
+    def set_tilt(self, theta):
+        t = (self.t0[0] + theta, self.t0[1])
+        if t != self.tilt:
+            self.d.beam_tilt = Point(t[0], t[1])
+            self.tilt = t
+
+    def set_focus(self, z):
+        z = float(z)
+        if z != self.focus:
+            self.f.defocus = z
+            self.focus = z
+
+    def grab(self, theta):
+        self.set_tilt(theta)
+        im = self.m.acquisition.acquire_camera_image(CameraType.BM_CETA, self.size, self.exposure)
+        self.n += 1
+        if self.px is None:
+            try:
+                self.px = float(im.metadata.binary_result.pixel_size.x)
+            except Exception:
+                self.px = None
+        return np.asarray(im.data, dtype=float)
+
+
+def _win(a):
+    a = a - a.mean()
+    return a * np.outer(np.hanning(a.shape[0]), np.hanning(a.shape[1]))
+
+
+def _shift(ref, mov):
+    """Position of the features in `ref` minus their position in `mov` (pixels, row/col)."""
+    sh, _, _ = phase_cross_correlation(_win(ref), _win(mov), upsample_factor=40)
+    return np.asarray(sh, dtype=float)
+
+
+def _shift_lowpass(ref, mov):
+    """Shift between images at very different focus: compare only the low-frequency (mass/amplitude) contrast."""
+    r, m = ndi.gaussian_filter(ref, 2.5), ndi.gaussian_filter(mov, 2.5)
+    sh, _, _ = phase_cross_correlation(_win(r), _win(m), upsample_factor=4, normalization=None)
+    return np.asarray(sh, dtype=float)
+
+
+def _match(ref, mov, sh):
+    """Correlation coefficient of the two images after removing the measured shift (overlap region only):
+    ~0 when the view is empty (a hole: shot noise only), 0.3-0.9 on carbon film or particles."""
+    dy, dx = int(round(sh[0])), int(round(sh[1]))
+    h, w = ref.shape
+    if abs(dy) > h // 2 or abs(dx) > w // 2:
+        return 0.0
+    r = ref[max(dy, 0):h + min(dy, 0), max(dx, 0):w + min(dx, 0)]
+    m = mov[max(-dy, 0):h + min(-dy, 0), max(-dx, 0):w + min(-dx, 0)]
+    r, m = ndi.gaussian_filter(r, 1.0), ndi.gaussian_filter(m, 1.0)
+    r, m = r - r.mean(), m - m.mean()
+    den = float(np.sqrt((r * r).sum() * (m * m).sum()))
+    return float((r * m).sum()) / den if den > 0 else 0.0
+
+
+def _skew(a):
+    a = a - a.mean()
+    v = float((a * a).mean())
+    return float((a ** 3).mean()) / v ** 1.5 if v > 0 else 0.0
+
+
+def _coarse_pair(sc, t1, stage, trace):
+    """Coarse pair A (tilt as found, no deflector write), B(-t1). If the two images do not match (empty view), retry once in place (a frame taken
+    while the stage settles can be blank), then step the stage until the view shows film or particles."""
+    steps = [(0.0, 0.0), (1.0e-6, 0), (-2.0e-6, 0), (1.0e-6, 1.0e-6), (0, -2.0e-6), (1.5e-6, 1.0e-6), (-3.0e-6, 0)]
+    for k in range(len(steps) + 1):
+        A = sc.grab(0.0)
+        B = sc.grab(-t1)
+        s0 = _shift(A, B)
+        q = _match(A, B, s0)
+        trace.append({"match": round(q, 3)})
+        if q > 0.15 or stage is None or k == len(steps):
+            return A, B, s0
+        if steps[k] != (0.0, 0.0):
+            p = stage.position
+            stage.absolute_move(StagePosition(x=p.x + steps[k][0], y=p.y + steps[k][1]))
+
+
+def run(microscope, tilt_coarse_rad=0.015, tilt_fine_rad=0.015, size=512, exposure_s=0.5, redo_m=200e-9,
+        skew_hint=1.5):
+    t1, t2 = float(tilt_coarse_rad), float(tilt_fine_rad)
+    sc = _Scope(microscope, size, exposure_s)
+    f0 = sc.focus
+    best = f0
+    trace = []
+    try:
+        try:
+            stage = microscope.specimen.stage
+        except Exception:
+            stage = None
+        A, B, s0 = _coarse_pair(sc, t1, stage, trace)
+        g0 = s0 / t1                                     # = w * df0  (pixels per rad)
+        px = sc.px or 1e-9
+        mag = max(float(np.hypot(*s0)) * px / t1, 30e-9)
+        # Which side of focus? Hint from the image itself: under focus the (smoothed) image of particles is
+        # dominated by dark blobs (negative skewness), over focus by bright ones. Only a hint for the direction
+        # of the trial step; the cross check below verifies it, so a wrong or missing hint costs one image.
+        k = _skew(ndi.gaussian_filter(0.5 * (A + B), 2.0))
+        sgn = 1.0 if k < -skew_hint else -1.0          # +1: step up (start was under focus)
+        f1 = f0 + sgn * mag
+        sc.set_focus(f1)
+        C = sc.grab(-t2)                                 # first image of the fine pair at f1
+        # shift of C against B: w (t1 df0 - t2 df1) = s0 if f1 is at focus, s0 (t1 - 2 t2) / t1 if the trial
+        # step went the wrong way (df1 = 2 df0). Low-pass correlation: the two images differ in focus.
+        c = _shift_lowpass(C, B)
+        c_in, c_out = s0, s0 * (t1 - 2 * t2) / t1
+        e_in, e_out = float(np.hypot(*(c - c_in))), float(np.hypot(*(c - c_out)))
+        side = 0
+        if float(np.hypot(*s0)) > 4:
+            if e_in < 0.25 * float(np.hypot(*c_in)) + 2 and e_in < e_out:
+                side = 1
+            elif e_out < 0.2 * float(np.hypot(*c_out)) + 2 and e_out < e_in:
+                side = -1
+        trace.append({"skew": round(k, 2), "s0": s0.round(2).tolist(), "cross": c.round(2).tolist(), "side": side})
+        ff, s1 = None, None
+        if side >= 0:
+            D = sc.grab(+t2)
+            s1 = _shift(D, C)
+            # plausible only if f1 is near focus (|df1| < 400 nm by the nominal scale)
+            if side == 0 and float(np.hypot(*s1)) * px / (2 * t2) > 400e-9:
+                s1 = None
+            else:
+                ff = f1
+            trace.append({"fine_at_f1": None if s1 is None else s1.round(2).tolist()})
+        if ff is None:                                   # the trial step went away from focus
+            ff = f0 - sgn * mag
+            sc.set_focus(ff)
+            D = sc.grab(sc.tilt[0] - sc.t0[0])           # keep the current tilt for the first image
+            E = sc.grab(-(sc.tilt[0] - sc.t0[0]))
+            s1 = _shift(E, D) * (1 if sc.tilt[0] > sc.t0[0] else -1)
+        g1 = s1 / (2 * t2)
+        # secant calibration of w from the coarse and fine pair (both normalised to s / 2t = w * df)
+        w = (g1 - g0) / (ff - f0)
+        ww = float(w @ w)
+        if not ww > 0:
+            raise RuntimeError("no response to the focus step")
+        df = float(g1 @ w) / ww
+        trace.append({"s_fine": s1.round(2).tolist(), "df_nm": round(df * 1e9, 1)})
+        cur = ff - df
+        best = cur
+        sc.set_focus(cur)
+        prev_g, prev_f = g1, ff
+        sgn = 1 if sc.tilt[0] > sc.t0[0] else -1
+        for _ in range(3):
+            if abs(df) < redo_m:
+                break
+            P = sc.grab(sgn * t2)
+            Q = sc.grab(-sgn * t2)
+            s = _shift(P, Q) * sgn
+            g = s / (2 * t2)
+            if abs(cur - prev_f) > 30e-9:
+                w2 = (g - prev_g) / (cur - prev_f)
+                if 0.25 * ww < float(w2 @ w2) < 4 * ww:
+                    w, ww = w2, float(w2 @ w2)
+            df = float(g @ w) / ww
+            trace.append({"s": s.round(2).tolist(), "df_nm": round(df * 1e9, 1)})
+            prev_g, prev_f = g, cur
+            cur = cur - df
+            best = cur
+            sc.set_focus(cur)
+            sgn = -sgn
+    except Exception as e:
+        trace.append({"error": repr(e)[:200]})
+    finally:
+        try:
+            sc.set_tilt(0.0)
+        except Exception:
+            pass
+    try:
+        sc.set_focus(best)
+    except Exception:
+        pass
+    return {"defocus_m": float(best), "images": sc.n, "trace": trace}

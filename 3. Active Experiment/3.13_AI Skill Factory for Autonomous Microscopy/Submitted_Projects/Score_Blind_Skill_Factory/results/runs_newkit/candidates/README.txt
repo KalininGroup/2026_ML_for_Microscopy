@@ -1,0 +1,10 @@
+# 2026-12-17 23:58:53 新キット（MLM3 2286959, EDMORE aaf8d5f）で候補を試す。速いツイン、seed 501〜505
+c2_attempt004_image_only <- results/factory/center_c2_aperture/attempt_004/skill.py (task center_c2_aperture, slot 20)
+c2_1217_try1 <- results/factory_runs/1217-231456_c2/round1/center_c2_aperture/try1/skill.py (task center_c2_aperture, slot 22)
+c2_1217_try2 <- results/factory_runs/1217-231456_c2/round1/center_c2_aperture/try2/skill.py (task center_c2_aperture, slot 24)
+fp_attempt001 <- results/factory/find_particles/attempt_001/skill.py (task find_particles, slot 26)
+fp_attempt003 <- results/factory/find_particles/attempt_003/skill.py (task find_particles, slot 28)
+fp_1217_try1 <- results/factory_runs/1217-231516_particles/round1/find_particles/try1/skill.py (task find_particles, slot 30)
+fp_1217_try2 <- results/factory_runs/1217-231516_particles/round1/find_particles/try2/skill.py (task find_particles, slot 32)
+c2_attempt001_image_only <- results/factory/center_c2_aperture/attempt_001/skill.py (task center_c2_aperture, slot 34)
+c2_attempt002_image_only <- results/factory/center_c2_aperture/attempt_002/skill.py (task center_c2_aperture, slot 36)

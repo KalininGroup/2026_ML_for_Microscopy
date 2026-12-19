@@ -1,0 +1,93 @@
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=1.7cm,top=1.5cm,bottom=1.1cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,graphicx,booktabs,xcolor,enumitem,caption}
+\usepackage[hidelinks]{hyperref}
+\definecolor{accent}{HTML}{A31515}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\setlist{nosep,leftmargin=1.2em}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\section}[1]{\par\medskip{\large\bfseries\color{accent}#1}\par\smallskip}
+\newcommand{\todo}[1]{\colorbox{yellow}{\textbf{#1}}}
+\pagestyle{plain}
+\begin{document}
+{\LARGE\bfseries Building with atoms: learn the beam, then plan}\par\smallskip
+{\small Challenge 3.18 (AtomFab Gym, G.~Lorenz) \quad Team: UCMerced-Team \quad Code: \href{https://github.com/teolima99/UCMerced-Team-microscopy-hackathon-3/tree/main/challenges/c3_18_atomic_fabrication}{GitHub folder}}\par
+\medskip
+\textbf{In one sentence:} when the simulator's structure is known (the chances depend only on the kind of site and the exposure), 18 counts learned from the agent's own shots suffice to plan as well as the kit's planner: 94.2\,\% exact builds after 1536 shots (mean of 20 trainings) against its 94.3\,\%; the best possible is 95.1\,\%. The kit's Q learner (53 to 55\,\%) is not given this structure, so it is not a like-for-like rival. The open problem is a real beam, whose chances depend on position and drift. The beam probabilities are synthetic; nothing here was tested on a real microscope.
+
+\section{The problem}
+A focused electron beam can make a silicon atom in graphene swap places with a neighbouring carbon atom. Repeating this, one can build small patterns, atom by atom. Each shot may also send the atom to the wrong neighbour (a \emph{stray}), or damage the lattice, which ends the attempt. The task: an agent that learns to build a chosen pattern with few failures and little \emph{exposure} (the electron dose spent, counted in the kit's exposure units: 1 to 3 per shot). Data: AtomFab Gym, the organisers' simulator; its beam probabilities are synthetic.
+
+\section{What we did}
+\begin{enumerate}
+\item \textbf{The best possible result.} For a small pattern we compute the perfect strategy exactly, over every arrangement of the atoms and every remaining budget. Every agent is measured against it.
+\item \textbf{Our agent.} It does not know the probabilities. It counts what each exposure did (exchange, stray, damage or nothing) on ordinary and on \emph{sensitive} sites (a separate kind of site in the kit, red crosses in Figure~\ref{fig:star}): 18 numbers in all. It plans with these counts. While learning, it plans with a random draw from what it believes, so that it also tries what it is unsure about.
+\item \textbf{Our own target.} A star of four silicon atoms. Its three arms close the way to the centre, so the order of the moves matters.
+\end{enumerate}
+The usual route in reinforcement learning (learning by trial and reward) learns the value of every arrangement by trial. That needs many shots, which are expensive on a real microscope; learning a few probabilities and planning with them needs far fewer.
+
+\section{Results}
+\textbf{The kit's three-atom pattern}, 2000 attempts with the same starts for all. Learning agents: mean of 20 trainings (lowest to highest). ``Q learner'' is the kit's learning agent, which learns a value for each arrangement and action; the kit has two rewards for it.
+
+\begin{center}\small
+\begin{tabular}{lrlrr}
+\toprule
+Controller & Shots to learn & Exact builds & Ended by damage & Mean exposure (units)\\
+\midrule
+Best possible (knows the beam) & -- & \textbf{0.951} & 0.049 & 6.1\\
+\textbf{Ours} & 1536 & \textbf{0.942} (0.915--0.951) & 0.057 & 6.7\\
+Ours & 48 & 0.905 (0.780--0.952) & 0.093 & 7.3\\
+Kit's Q learner, environment's reward & 1536 & 0.527 (0.346--0.652) & 0.222 & 11.2\\
+Kit's Q learner, notebook's reward & 1536 & 0.551 (0.374--0.641) & 0.205 & 11.0\\
+Kit's Q learner, environment's reward & 30\,000 & 0.859 (0.623--0.913) & 0.090 & 8.2\\
+Kit's Q learner, notebook's reward & 30\,000 & 0.866 (0.608--0.920) & 0.091 & 7.9\\
+Kit's planner (knows the beam) & -- & 0.943 & 0.058 & 6.3\\
+Kit's greedy & -- & 0.727 & 0.200 & 6.7\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{itemize}
+\item \textbf{The kit's learning agent depends strongly on the training.} After 30\,000 shots most trainings reach about 0.89, but three of 20 with each reward stay between 0.61 and 0.76. The two rewards do equally well within this spread.
+\item \textbf{Five failures in a hundred cannot be avoided} on the three-atom pattern: that is the beam's damage under perfect play.
+\item \textbf{Sixteen attempts cannot rank controllers.} On the kit's 16 attempts greedy looks best; on 2000 it is the worst of its three.
+\item \textbf{Which reward works?} Tested with the kit's Q learner on the three-atom pattern, 1536 shots. Paying only for the finished build gives 0.15; paying each step towards the target gives 0.45; the notebook's seven-term reward 0.54 (five trainings each, so differences below about 0.1 mean little). An extra penalty for damage does not clearly help, because damage already ends the attempt.
+\item \textbf{Sparing the beam and building well do not conflict here:} the best strategy hardly changes when exposure is made expensive.
+\end{itemize}
+
+\textbf{Our star}, in the kit's molecular dynamics environment, 200 attempts per controller (Figure~\ref{fig:star}). Our three trainings gave 82.0, 84.0 and 74.5\,\%. Ours, the best possible and the kit's planner overlap within the error; the third training is weaker.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{result.png}
+\caption{Our star target in the kit's molecular dynamics environment (AtomFab Gym simulator, synthetic beam probabilities). Top: one build by our agent in four shots. Bottom: how the 200 attempts end for each controller; black line: 95\,\% interval of the exact builds.}
+\label{fig:star}
+\end{figure}
+
+\textbf{Larger patterns} (1000 attempts): six atoms, ours 0.916 against 0.909 for the kit's planner; ten atoms, 0.901 for both. On small random patterns ours is slightly \textbf{worse} (0.826 against 0.836). No gain to claim.
+
+\section{Why we believe it}
+\begin{itemize}
+\item The reference is exact, not another heuristic: no agent can beat it except by chance. The highest single training is 0.952 against 0.951, inside the noise of 2000 attempts.
+\item All controllers are compared on the same starting positions, not those used in training.
+\item Every training, the reward comparison and the recorded output of the kit's controllers are saved with the code.
+\item The agent saved for submission was fixed before its results were seen. Reloaded from the saved files, its 200 attempts replay identically. The kit's own check replays all 1000 recorded attempts of the answer file identically (6 min on CPU).
+\end{itemize}
+
+\section{Limits and open questions}
+\begin{itemize}
+\item \textbf{The 94\,\% holds only in the simulator.} There the chances depend only on the kind of site and the exposure. On a real microscope the outcome may also depend on where exactly the beam lands near the atom; our agent does not know this position. We did not test it.
+\item \textbf{Our agent is told more than the kit's Q learner:} which sites are sensitive, and which outcomes exist. Part of the gain comes from this knowledge.
+\item \textbf{The probabilities are synthetic and never change.} A real beam drifts and the lattice changes. What was learned yesterday may be wrong today. We did not test this: the first question is how the agent does if damage doubles after training.
+\item \textbf{1536 shots are not always enough:} the three trainings on the star gave 82.0, 84.0 and 74.5\,\%.
+\item \textbf{200 attempts leave $\pm$5\,\%} on the star, so a ranking among the best three is not possible.
+\item \textbf{On some patterns there is nothing to win:} on the kit's second target all controllers reach 0.941.
+\item The three-atom scores come from the fast simulator; on 16 attempts per controller the two simulators gave identical results. The Q learner with 30\,000 shots was trained in the fast one.
+\end{itemize}
+\textbf{Question for an expert:} how far from the aimed point does a real beam land, and how much does this change the chances?
+
+\section{Sources and credits}
+AtomFab Gym and its starter notebook, G.~Lorenz (MIT licence), \url{https://github.com/glorenz1/atomfab-gym}. The idea ``learn what the beam does, then plan'' is not new: Schwarzer et al.\ (\href{https://doi.org/10.1002/admi.202400998}{doi:10.1002/admi.202400998}) did it with one atom on a \textbf{real} microscope. We add several atoms whose order matters, damage inside the plan, and an exact reference. Effect of the reward in simulated graphene: Vasudevan et al.\ 2021 (\href{https://arxiv.org/abs/2104.11635}{arXiv:2104.11635}).
+ {\scriptsize\textit{Use of AI:} the code, the analyses and this text were written with an AI coding assistant (Claude Opus 5.5, Anthropic), directed by the team; the team set the goals, reviewed the results and approved this write-up.}
+\end{document}

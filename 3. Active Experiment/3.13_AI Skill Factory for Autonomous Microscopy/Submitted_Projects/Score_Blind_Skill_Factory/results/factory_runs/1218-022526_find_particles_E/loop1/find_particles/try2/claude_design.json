@@ -1,0 +1,111 @@
+{
+ "subtype": "success",
+ "duration_ms": 36480,
+ "duration_api_ms": 31417,
+ "is_error": false,
+ "num_turns": 12,
+ "session_id": "93181f3b-d93f-4bb4-84ea-b9e68f29dfa7",
+ "stop_reason": "end_turn",
+ "total_cost_usd": 0.15205550000000004,
+ "usage": {
+  "input_tokens": 16,
+  "cache_creation_input_tokens": 34000,
+  "cache_read_input_tokens": 198435,
+  "output_tokens": 4718,
+  "output_tokens_details": {
+   "thinking_tokens": 812
+  },
+  "server_tool_use": {
+   "web_search_requests": 0,
+   "web_fetch_requests": 0
+  },
+  "service_tier": "standard",
+  "cache_creation": {
+   "ephemeral_1h_input_tokens": 0,
+   "ephemeral_5m_input_tokens": 34000
+  },
+  "inference_geo": "global",
+  "iterations": [
+   {
+    "input_tokens": 2,
+    "output_tokens": 600,
+    "cache_read_input_tokens": 34766,
+    "cache_creation_input_tokens": 2337,
+    "cache_creation": {
+     "ephemeral_5m_input_tokens": 2337,
+     "ephemeral_1h_input_tokens": 0
+    },
+    "type": "message"
+   }
+  ],
+  "speed": "standard",
+  "fallback_credit": null
+ },
+ "result": "I wrote `try2/skill.py` and it passes the guard (`ok: no rule violations`). I did not run it on the twin, so it has no score yet.\n\nIt is the best version so far (`try0`, 3 of 3 passed, score 0.93) with one change: it now puts the instrument back the way it found it. That version set defocus to -3 µm, changed the intensity and set the magnification, and never restored any of them. The side-effect check flagged defocus in all 3 seeds (for example 608 → 2400 nm), and `factory/constraints.md` rule 4 requires restoring these. The reviewer could therefore reject it even with a perfect score.\n\n- **Restore:** `run` reads the starting magnification, defocus and intensity before changing anything. A `finally` block puts them back and returns the stage to its start position. The returned dict includes a `restored` field for each of these and a note that beam shift and tilt were never touched.\n- **Failure handling:** if acquisition or analysis raises an exception, the restore still runs and the skill returns an empty `positions_nm` list with an `error` field.\n- **Detection and stitching:** the 3×3 raster at 20 kx, the tile registration and the particle classification are exactly as in `try0`.\n\nThe factory loop's own scoring will show whether the restore costs anything. Its extra settings calls should add very little time. I did not touch speed this round; fewer images is the next step once the pass rate holds at 100%.\n\nSummary: Kept the best version (`try0`, 3/3 passed) and added a `finally` block that restores magnification, defocus, intensity and stage and reports what was restored, to fix the unrestored-defocus side effect that violated the \"restore adjustments\" constraint.",
+ "structured_output": null,
+ "model_usage": {
+  "claude-sonnet-5-5": {
+   "inputTokens": 16,
+   "outputTokens": 4718,
+   "cacheReadInputTokens": 198435,
+   "cacheCreationInputTokens": 34000,
+   "webSearchRequests": 0,
+   "costUSD": 0.15205550000000004,
+   "contextWindow": 1000000,
+   "maxOutputTokens": 128000,
+   "thinkingTokens": 812,
+   "cacheCreationEphemeral5mInputTokens": 34000,
+   "cacheCreationEphemeral1hInputTokens": 0,
+   "canonicalModel": "claude-sonnet-5-5",
+   "provider": "firstParty",
+   "costBasis": "list"
+  }
+ },
+ "permission_denials": [
+  {
+   "tool_name": "Bash",
+   "tool_use_id": "toolu_01TXzY41QYQQTeUcxg6nSxu6",
+   "tool_input": {
+    "command": ".venv/bin/python -c \"\nbase='results/factory_runs/1218-022526_find_particles_E/loop1/find_particles/'\ns=open(base+'try0/skill.py').read()\na=s.index('    m = microscope\\n    t0')\nb=s.index('    res[\\\"seconds\\\"]')\nnew='''    m = microscope\n    t0 = time.time()\n    p0 = m.specimen.stage.position\n    x0, y0 = p0.x, p0.y\n    saved = {}\n    for key, getter in (('mag', lambda: m.optics.magnification.value),\n                        ('defocus', lambda: m.optics.focusing.tem.defocus),\n                        ('intensity', lambda: m.optics.intensity)):\n        try:\n            saved[key] = getter()\n        except Exception:\n            pass\n    res = {}\n    try:\n        res = _acquire_and_analyse(m, x0, y0, size_nm, aspect, step_nm, n, exposure, defocus_um, mag, debug)\n    finally:\n        # restore everything that was changed (magnification, defocus, intensity, stage)\n        restored = {}\n        if 'mag' in saved:\n            try:\n                m.optics.magnification.value = saved['mag']; restored['mag'] = True\n            except Exception:\n                restored['mag'] = False\n        if 'defocus' in saved:\n            try:\n                m.optics.focusing.tem.defocus = saved['defocus']; restored['defocus'] = True\n            except Exception:\n                restored['defocus'] = False\n        if 'intensity' in saved:\n            try:\n                m.optics.intensity = saved['intensity']; restored['intensity'] = True\n            except Exception:\n                restored['intensity'] = False\n        try:\n            m.specimen.stage.absolute_move(StagePosition(x=x0, y=y0)); restored['stage'] = True\n        except Exception:\n            restored['stage'] = False\n        res['restored'] = restored\n        res['unrestored_note'] = 'beam shift/tilt were never changed'\n    res['seconds'] = time.time() - t0\n    return res\n\n\ndef _acquire_and_analyse(m, x0, y0, size_nm, aspect, step_nm, n, exposure, defocus_um, mag, debug):\n    px = None\n'''\nold=s[a:b]\n# keep body from 'try:\\n        mags' up to the analyse call\ni=old.index('    try:\\n        mags')\nbody=old[i:]\nbody=body.replace('''    try:\n        m.specimen.stage.absolute_move(StagePosition(x=x0, y=y0))\n    except Exception:\n        pass\n    res = _analyse''','''    res = _analyse''')\ntail=s[b:]\ntail=tail.replace('    res[\\\"seconds\\\"] = time.time() - t0\\n','',1)\nout=s[:a]+new+body+tail\nopen(base+'try2/skill.py','w').write(out)\n\"\n.venv/bin/python -m factory.guard results/factory_runs/1218-022526_find_particles_E/loop1/find_particles/try2/skill.py\n.venv/bin/python -c \"\ns=open('results/factory_runs/1218-022526_find_particles_E/loop1/find_particles/try2/skill.py').read()\ni=s.index('def _acquire');print(s[i:i+2600])\""
+   }
+  }
+ ],
+ "deferred_tool_use": null,
+ "errors": null,
+ "api_error_status": null,
+ "uuid": "caedb5c7-480f-47c2-baa5-801e628ca43f",
+ "terminal_reason": "completed",
+ "origin": null,
+ "user_message_uuid": null,
+ "user_message_uuids": null,
+ "agent_saw": {
+  "model": "claude-sonnet-5-5",
+  "tools": [
+   "Bash",
+   "Edit",
+   "Read",
+   "Write"
+  ],
+  "mcp_servers": [],
+  "skills": [
+   "deep-research",
+   "design-sync",
+   "dataviz",
+   "update-config",
+   "verify",
+   "debug",
+   "code-review",
+   "simplify",
+   "batch",
+   "fewer-permission-prompts",
+   "doctor",
+   "claude-approvals",
+   "loop",
+   "claude-api",
+   "workflow-authoring",
+   "run",
+   "run-skill-generator",
+   "plugin-authoring"
+  ]
+ }
+}

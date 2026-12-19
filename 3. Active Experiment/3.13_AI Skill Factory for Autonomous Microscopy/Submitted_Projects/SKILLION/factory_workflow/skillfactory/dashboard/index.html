@@ -1,0 +1,810 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skill factory · live graph</title>
+<style>
+  :root {
+    --bg: #0e1116; --bg2: #13171e; --panel: #171b23; --panel2: #1d222c; --ink: #e8eaef; --muted: #8b93a3; --faint: #5b6372;
+    --line: #262c37; --edge: #353c49;
+    --g-know: #a58bf0; --g-llm: #f0955a; --g-core: #5b9cf5; --g-check: #3cc2b0; --g-twin: #ef6a93;
+    --g-decide: #7fc85a; --g-out: #a6adbb;
+    --ok: #4cc46a; --fail: #f0605a; --busy: #f0a43c; --review: #e0b341;
+    --shadow: 0 10px 30px rgba(0,0,0,.45);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; overflow: hidden; font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif; color: var(--ink); background: var(--bg); }
+
+  /* ---------- top bar */
+  header { position: fixed; top: 0; left: 0; right: 0; height: 52px; display: flex; align-items: center; gap: 14px; padding: 0 16px;
+           background: rgba(14,17,22,.88); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); z-index: 20; }
+  header h1 { font-size: 15px; margin: 0; font-weight: 650; letter-spacing: .2px; white-space: nowrap; }
+  header h1 span { color: var(--muted); font-weight: 450; }
+  .nav { display: flex; gap: 4px; flex-shrink: 0; }
+  .nav a { color: var(--muted); text-decoration: none; padding: 5px 10px; border-radius: 7px; font-weight: 550; font-size: 12.5px; }
+  .nav a:hover, .nav a.on { background: var(--panel2); color: var(--ink); }
+  #runinfo { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  header .right { margin-left: auto; display: flex; gap: 8px; align-items: center; flex-shrink: 0; }
+  .pill { font-size: 11.5px; padding: 3px 10px; border-radius: 99px; background: var(--panel2); color: var(--muted); white-space: nowrap; }
+  .pill.live { background: rgba(76,196,106,.14); color: var(--ok); }
+  .pill.live::before { content: "● "; }
+  select, button, input[type=text] { font: inherit; font-size: 12px; color: var(--ink); background: var(--panel2); border: 1px solid var(--line); border-radius: 7px; }
+  select { padding: 4px 6px; max-width: 300px; }
+  button { padding: 4px 10px; cursor: pointer; }
+  button:hover { border-color: var(--faint); }
+  button:disabled { opacity: .4; cursor: default; }
+  button.primary { background: var(--ok); border-color: var(--ok); color: #0b1a0f; font-weight: 600; }
+  label.chk { color: var(--muted); font-size: 12px; display: flex; gap: 5px; align-items: center; white-space: nowrap; cursor: pointer; }
+
+  /* ---------- KPI strip (floats over the canvas) */
+  .kpis { position: fixed; top: 62px; left: 16px; display: flex; gap: 8px; z-index: 10; flex-wrap: wrap; right: 420px; pointer-events: none; }
+  .kpi { pointer-events: auto; background: rgba(23,27,35,.92); border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; min-width: 96px; }
+  .kpi .l { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+  .kpi .v { font-size: 17px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+  .kpi .v.small { font-size: 12.5px; padding-top: 3px; font-weight: 550; }
+
+  /* ---------- canvas */
+  #canvas { position: fixed; top: 52px; left: 0; bottom: 0; right: 400px; cursor: grab; touch-action: none;
+            background-color: var(--bg); background-image: radial-gradient(circle, #232936 1.1px, transparent 1.2px); }
+  body.drawer-closed #canvas { right: 0; }
+  body.drawer-closed .kpis { right: 16px; }
+  #canvas.panning { cursor: grabbing; }
+  #graph { width: 100%; height: 100%; display: block; user-select: none; }
+
+  .node { cursor: pointer; }
+  .node rect.box { fill: var(--panel); stroke: var(--line); stroke-width: 1.4; transition: stroke .2s, fill .2s; }
+  .node:hover rect.box, .node.sel rect.box { stroke: #4a5363; fill: #1a1f29; }
+  .node rect.accent { stroke: none; }
+  .node text.t { font-size: 19px; font-weight: 650; fill: var(--ink); }
+  .node text.s { font-size: 13.5px; fill: var(--muted); }
+  .node text.st { font-size: 13px; fill: var(--faint); font-variant-numeric: tabular-nums; }
+  .node.busy rect.box { stroke: var(--busy); stroke-width: 2.4; filter: url(#glowBusy); }
+  .node.ok rect.box { stroke: var(--ok); stroke-width: 2; }
+  .node.fail rect.box { stroke: var(--fail); stroke-width: 2; }
+  .node.flash rect.box { fill: #222936; }
+  .node.busy circle.dot { animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: .2; } }
+  .node.dragging { cursor: grabbing; }
+
+  .edge path.line { fill: none; stroke: var(--edge); stroke-width: 1.8; transition: stroke .25s, stroke-width .25s, opacity .25s; }
+  .edge path.hit { fill: none; stroke: transparent; stroke-width: 18; cursor: help; }
+  .edge text.lbl { font-size: 15px; fill: var(--muted); paint-order: stroke; stroke: var(--bg); stroke-width: 5px; stroke-linejoin: round; pointer-events: none; }
+  .edge text.lbl tspan.n { fill: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; }
+  .edge.used path.line { stroke: #4a5262; }
+  .edge.used text.lbl { fill: #c3c8d2; }
+  .edge.hot path.line { stroke-width: 3; }
+  .edge.hot text.lbl { fill: var(--ink); font-weight: 600; }
+  .edge.hover path.line { stroke: var(--ink) !important; stroke-width: 3; }
+  .edge.hover text.lbl { fill: var(--ink); }
+
+  /* focus a node: dim everything that is not connected to it */
+  svg.focus .node:not(.near) { opacity: .25; }
+  svg.focus .edge:not(.near) { opacity: .12; }
+
+  [data-vis="hidden"] { display: none; }
+  [data-vis="ghost"] { opacity: .13; }
+  .node[data-vis="review"] rect.box { stroke: var(--review); stroke-width: 2.2; stroke-dasharray: 7 5; }
+  .edge[data-vis="review"] path.line { stroke: var(--review); stroke-dasharray: 7 5; stroke-width: 2.2; }
+  .edge[data-vis="review"] text.lbl { fill: var(--review); font-weight: 600; }
+
+  /* ---------- zoom controls, legend, minimap */
+  .controls { position: absolute; left: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 6px; z-index: 5; }
+  .controls .grp { display: flex; flex-direction: column; background: rgba(23,27,35,.94); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; box-shadow: var(--shadow); }
+  .controls button { border: 0; border-radius: 0; background: transparent; width: 36px; height: 34px; font-size: 16px; padding: 0; }
+  .controls button + button { border-top: 1px solid var(--line); }
+  .controls button:hover { background: var(--panel2); }
+  .controls .zl { font-size: 10.5px; color: var(--muted); text-align: center; padding: 4px 0; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  .legend { position: absolute; left: 64px; bottom: 16px; display: flex; flex-wrap: wrap; gap: 4px 12px; max-width: 560px; padding: 8px 12px;
+            background: rgba(23,27,35,.9); border: 1px solid var(--line); border-radius: 10px; font-size: 11.5px; color: var(--muted); z-index: 5; }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
+  .legend .hint { width: 100%; color: var(--faint); font-size: 11px; }
+  #minimap { position: absolute; right: 16px; bottom: 16px; width: 220px; height: 140px; background: rgba(19,23,30,.95); border: 1px solid var(--line);
+             border-radius: 10px; z-index: 5; cursor: pointer; box-shadow: var(--shadow); }
+  #minimap rect.vp { fill: rgba(91,156,245,.1); stroke: var(--g-core); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+
+  /* ---------- tooltip */
+  #tip { position: fixed; z-index: 50; max-width: 360px; pointer-events: none; background: #1f2530; border: 1px solid #343c4a; border-radius: 10px;
+         padding: 10px 12px; box-shadow: var(--shadow); font-size: 12.5px; opacity: 0; transform: translateY(4px); transition: opacity .12s, transform .12s; }
+  #tip.on { opacity: 1; transform: none; }
+  #tip .h { font-weight: 650; font-size: 13px; margin-bottom: 4px; display: flex; gap: 6px; align-items: center; }
+  #tip .h i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+  #tip .kind { color: var(--muted); font-weight: 450; }
+  #tip .d { color: #c9ced8; }
+  #tip .m { margin-top: 7px; padding-top: 7px; border-top: 1px solid #343c4a; color: var(--muted); font-size: 11.5px; }
+  #tip .m code { color: var(--ink); background: none; padding: 0; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
+
+  /* ---------- drawer */
+  #drawer { position: fixed; top: 52px; right: 0; bottom: 0; width: 400px; background: var(--bg2); border-left: 1px solid var(--line); z-index: 15;
+            display: flex; flex-direction: column; transition: transform .2s; }
+  body.drawer-closed #drawer { transform: translateX(100%); }
+  #drawerToggle { position: absolute; left: -34px; top: 12px; width: 34px; height: 34px; border-radius: 8px 0 0 8px; border-right: 0; background: var(--bg2); font-size: 14px; }
+  .tabs { display: flex; border-bottom: 1px solid var(--line); padding: 0 8px; }
+  .tabs button { border: 0; background: none; border-radius: 0; padding: 11px 12px 9px; color: var(--muted); border-bottom: 2px solid transparent; font-weight: 550; }
+  .tabs button.on { color: var(--ink); border-bottom-color: var(--g-core); }
+  .tabs button small { color: var(--faint); font-weight: 450; margin-left: 4px; }
+  .pane { display: none; flex: 1; min-height: 0; overflow: auto; }
+  .pane.on { display: flex; flex-direction: column; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 7px 8px; white-space: nowrap; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; }
+  td.num, th.num { text-align: right; }
+  .st-ok { color: var(--ok); font-weight: 600; } .st-fail { color: var(--fail); font-weight: 600; } .st-busy { color: var(--busy); font-weight: 600; }
+  #log { font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 6px 10px; }
+  #log div { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #log .ts { color: var(--faint); }
+  #log .k { font-weight: 600; }
+  .empty { padding: 30px; text-align: center; color: var(--muted); }
+  #vallist { max-height: 46%; overflow: auto; padding: 6px 0; border-bottom: 1px solid var(--line); flex-shrink: 0; }
+  .vhead { display: flex; align-items: center; padding: 8px 14px 0; color: var(--muted); font-size: 12px; }
+  .vhead label { margin-left: auto; }
+  .vstep { display: flex; gap: 8px; padding: 4px 14px; font-size: 12.5px; cursor: pointer; align-items: baseline; }
+  .vstep:hover { background: var(--panel); }
+  .vstep.sel { background: var(--panel2); }
+  .vstep .ic { width: 16px; text-align: center; font-weight: 700; }
+  .vstep.ok .ic { color: var(--ok); } .vstep.cur .ic { color: var(--review); } .vstep.todo { color: var(--faint); } .vstep.skip { color: var(--faint); text-decoration: line-through; }
+  #valcur { padding: 12px 14px; font-size: 12.5px; }
+  #valcur h3 { margin: 0 0 6px; font-size: 13.5px; }
+  #valcur .files { color: var(--muted); font-size: 11.5px; margin: 6px 0; }
+  #valcur .row { display: flex; gap: 8px; margin-top: 8px; align-items: center; flex-wrap: wrap; }
+  #valcur input[type=text] { flex: 1; min-width: 120px; padding: 4px 8px; }
+  #vallog { max-height: 320px; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 8px;
+            font: 11px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre; margin: 8px 0 0; color: #c9ced8; }
+  code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Skill factory <span>· live graph</span></h1>
+  <nav class="nav"><a href="/" class="on">Live graph</a><a href="/history">History</a></nav>
+  <span id="runinfo">waiting for a run…</span>
+  <div class="right">
+    <select id="runsel" title="Run shown"><option value="">Follow the latest run</option></select>
+    <label class="chk"><input type="checkbox" id="showGuard" checked> AutoScript calls</label>
+    <button id="replay" title="Replays the run shown, sped up">Replay ×4</button>
+    <span class="pill" id="conn">disconnected</span>
+  </div>
+</header>
+
+<section class="kpis">
+  <div class="kpi"><div class="l">Current stage</div><div class="v small" id="k-stage">—</div></div>
+  <div class="kpi"><div class="l">LLM calls</div><div class="v" id="k-llm">0</div></div>
+  <div class="kpi"><div class="l">LLM cost (est.)</div><div class="v" id="k-usd">$0.00</div></div>
+  <div class="kpi"><div class="l">Twin time</div><div class="v" id="k-twin">0 s</div></div>
+  <div class="kpi"><div class="l">AutoScript calls</div><div class="v" id="k-as">0</div></div>
+  <div class="kpi"><div class="l">Frames</div><div class="v" id="k-img">0</div></div>
+  <div class="kpi"><div class="l">Frozen skills</div><div class="v" id="k-frozen">0 / 0</div></div>
+</section>
+
+<div id="canvas">
+  <svg id="graph" role="img" aria-label="Graph of the factory blocks">
+    <defs>
+      <filter id="glowBusy" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="0" stdDeviation="6" flood-color="#f0a43c" flood-opacity=".55"/></filter>
+    </defs>
+    <g id="view"><g id="edges"></g><g id="nodes"></g><g id="dots"></g></g>
+  </svg>
+  <div class="controls">
+    <div class="grp">
+      <button id="zin" title="Zoom in (+)">+</button>
+      <button id="zout" title="Zoom out (−)">−</button>
+      <div class="zl" id="zlevel">100%</div>
+    </div>
+    <div class="grp">
+      <button id="zfit" title="Fit the graph (F)">⤢</button>
+      <button id="zreset" title="Reset the layout (nodes back to their place)">↺</button>
+    </div>
+  </div>
+  <div class="legend" id="legend"></div>
+  <svg id="minimap"><g id="mmnodes"></g><rect class="vp" id="mmvp"/></svg>
+</div>
+
+<aside id="drawer">
+  <button id="drawerToggle" title="Show / hide the side panel">›</button>
+  <div class="tabs">
+    <button data-tab="tasks" class="on">Tasks</button>
+    <button data-tab="events">Events<small id="nev">0</small></button>
+    <button data-tab="valid">Review<small id="valprog"></small></button>
+  </div>
+  <div class="pane on" id="pane-tasks">
+    <table><thead><tr><th>task</th><th>stage</th><th class="num">it.</th><th class="num">best</th><th class="num">score</th><th class="num">holdout</th></tr></thead>
+    <tbody id="tasks"></tbody></table>
+  </div>
+  <div class="pane" id="pane-events">
+    <div id="log"><div class="empty">Run <code>python -m skillfactory demo</code></div></div>
+  </div>
+  <div class="pane" id="pane-valid">
+    <div class="vhead">Step-by-step review<label class="chk"><input type="checkbox" id="showAll"> show all blocks</label></div>
+    <div id="vallist"></div>
+    <div id="valcur"></div>
+  </div>
+</aside>
+
+<div id="tip"></div>
+
+<script>
+// ======================================================================= model
+const GROUPS = {
+  know: ["Knowledge", "--g-know"], llm: ["LLM", "--g-llm"], core: ["Loop", "--g-core"], check: ["Checks", "--g-check"],
+  twin: ["Twin / microscope", "--g-twin"], decide: ["Decision", "--g-decide"], out: ["Outputs", "--g-out"],
+};
+// World coordinates (node centres). The page is a large canvas: pan, zoom, and drag nodes around.
+const NODES = {
+  probe:        { x: 300,  y: -170, t: "Seed survey",  s: "step 1 · survey() per seed",   g: "know",
+                  d: "Step 1, before any draft: runs survey() alone on every train seed right after the bench's prepare (beam position, lit fraction, contrast, particles, lens readings) and gives Claude the table next to the ground truth." },
+  tasks:        { x: 0, y: 80,   t: "Tasks",        s: "specs + reference methods",  g: "know",
+                  d: "Definition of each challenge task: start state, goal, success criterion, parameters and reference methods." },
+  memory:       { x: 0, y: 380,  t: "Memory",       s: "lessons.md",                 g: "know",
+                  d: "Lessons learned across iterations (global and per task), fed back into every prompt." },
+  journal:      { x: 0, y: 1020, t: "Journal",      s: "cost per skill",             g: "out",
+                  d: "Cost of each task, recomputed from the events: LLM calls, tokens, $, twin seconds." },
+  prompt:       { x: 300, y: 230,  t: "Prompt",       s: "cached system + feedback",   g: "core",
+                  d: "Builds the message for Claude: cached system prompt (rules, API), task, lessons, history, last result, thumbnails." },
+  llm:          { x: 600, y: 40,   t: "Claude",       s: "Opus 5.5 · 1 call / it.",    g: "llm",
+                  d: "One LLM call per iteration. Returns an analysis, the skill code and a lesson." },
+  orchestrator: { x: 900, y: 380,  t: "Orchestrator", s: "loop per task",              g: "core",
+                  d: "Drives the loop for one task: draft → check → evaluate → decide, until the skill is frozen or the budget runs out." },
+  static_check: { x: 1200, y: 40,   t: "Static check", s: "challenge rules (free)",     g: "check",
+                  d: "Checks the code against the challenge rules without the twin: allowed imports, no twin.* / get_value, SKILL and run() present." },
+  bundler:      { x: 1540, y: 40,   t: "Bundler",      s: "skillkit inlined",           g: "check",
+                  d: "Makes the skill self-contained: `from skillkit import …` is replaced by the kit's source." },
+  feedback:     { x: 1200, y: 560,  t: "Feedback",     s: "numbers, trace, frames",     g: "core",
+                  d: "Turns an evaluation into a short summary for the loop and a detailed report for Claude." },
+  evaluator:    { x: 1800, y: 380,  t: "Evaluator",    s: "child process, seeds",       g: "check",
+                  d: "Runs the skill on a set of seeds in a separate process with a time limit; a crash never takes the factory down." },
+  metrics:      { x: 1500, y: 780,  t: "Metrics",      s: "per frame → metrics.jsonl",  g: "check",
+                  d: "Image metrics (contrast, sharpness…) for every frame the skill acquires, next to the twin's ground truth." },
+  guard:        { x: 1800, y: 780,  t: "Guard",        s: "AutoScript proxy",           g: "twin",
+                  d: "The only microscope the skill sees: traces every AutoScript call and blocks access to the twin console." },
+  twin:         { x: 2100, y: 580,  t: "TEM twin",     s: "prepare / check · :7524",    g: "twin",
+                  d: "EDMORE's digital TEM. The official bench prepares a seeded start state and judges the result with ground truth." },
+  selector:     { x: 520, y: 700,  t: "Selector",     s: "best candidate",             g: "decide",
+                  d: "Keeps the best version so far (success, then a safe margin, then speed) and decides: repair, harden, tune or freeze." },
+  optimizer:    { x: 520, y: 980, t: "Optimizer",    s: "parameters, no LLM (stub)",  g: "decide",
+                  d: "Tunes the skill's parameters without calling the LLM. Stub in v1." },
+  freezer:      { x: 1200, y: 960, t: "Freeze",       s: "val → delivery → holdout",   g: "decide",
+                  d: "Plays the best version on validation seeds (gate 80 %), delivers it, then scores it on unseen holdout seeds." },
+  skills:       { x: 1500, y: 1110, t: "out/",         s: "frozen skills, no LLM",      g: "out",
+                  d: "Self-contained skill files. The skill owner copies a winner to the repo's skills/ folder." },
+};
+const W = 236, H = 84;
+// [src, dst, label shown on the arrow, what it does (tooltip)]
+const EDGES = [
+  ["orchestrator", "probe", "survey seeds", "Step 1 of the task, once: the loop asks for a survey of every train seed before writing anything."],
+  ["probe", "evaluator", "probe skill", "Runs a probe skill that only calls survey() on each seed (no action on the microscope), right after the bench's prepare."],
+  ["probe", "orchestrator", "seed selection", "--select-seeds: train and validation seeds picked from the surveyed pools so that every start condition (beam off the field, large error...) is represented; smoke = one normal + one hard seed."],
+  ["probe", "prompt", "seed survey", "Adds the survey table to the prompt: the starting state of each seed as survey() sees it, next to the twin's ground truth."],
+  ["orchestrator", "prompt", "build prompt", "The loop asks for the next prompt: a first draft at iteration 1, a repair afterwards."],
+  ["tasks", "prompt", "task spec", "Adds the task definition: start state, goal, success criterion, parameters, reference methods, and the code of the frozen upstream skills (chain autofocus → height → C2 → find_particles → raster_count)."],
+  ["memory", "prompt", "lessons", "Adds the lessons learned so far (global ones and those of this task)."],
+  ["metrics", "prompt", "correlations", "Adds which image metric best tracks the ground truth, so Claude picks a good signal."],
+  ["prompt", "llm", "request", "Sends the prompt to Claude: cached system prompt + task + history + last result + thumbnails."],
+  ["llm", "orchestrator", "answer", "Claude's reply: analysis, skill code and a lesson. Tokens and duration are logged."],
+  ["orchestrator", "static_check", "check code", "The code extracted from the answer is checked against the challenge rules, without using the twin."],
+  ["static_check", "orchestrator", "rejected", "The code breaks a rule (forbidden import, twin.*, get_value, missing run()). Sent back for repair; no twin time spent."],
+  ["static_check", "bundler", "passed", "The code follows the rules and goes on to be bundled."],
+  ["bundler", "evaluator", "skill file", "The self-contained skill file (skillkit inlined) is handed to the evaluator."],
+  ["evaluator", "twin", "prepare seed", "The official bench puts the twin in a random start state fixed by the seed."],
+  ["twin", "evaluator", "verdict", "The bench judges the result with the twin's ground truth: success or failure, and run time."],
+  ["evaluator", "guard", "run skill", "Runs the skill in a child process, with a time limit, behind the guard."],
+  ["guard", "twin", "AutoScript call", "One microscope call or setting made by the skill, traced and forwarded to the twin."],
+  ["guard", "evaluator", "blocked", "The skill tried to reach the twin console (configuration / get_value). The call is blocked."],
+  ["guard", "metrics", "frame", "Each image the skill acquires is sent to the image metrics."],
+  ["metrics", "feedback", "frame metrics", "Per-frame metrics next to the ground truth, for the report."],
+  ["evaluator", "feedback", "report", "Results per seed: success, time, error, truth before/after, AutoScript trace, thumbnails."],
+  ["feedback", "orchestrator", "summary", "Digest of the evaluation: success rate, score and warnings."],
+  ["orchestrator", "selector", "candidate", "Offers the new version. The best one so far is kept, so a bad repair never loses a good skill."],
+  ["orchestrator", "memory", "save lesson", "Stores Claude's lesson, tagged with task, iteration and score."],
+  ["selector", "orchestrator", "repair / harden", "Not good enough yet: ask Claude for a repair. Harden: 100 % on train but the worst seed ends above 70 % of the tolerance, so Claude is asked to widen the margin (at most 2 extra calls)."],
+  ["selector", "optimizer", "tune", "Best version at 60 % or more: tune its parameters without the LLM."],
+  ["optimizer", "orchestrator", "tuned params", "Returns the tuned parameters (no change in v1: stub)."],
+  ["selector", "freezer", "freeze", "100 % on the train seeds with a safe margin (worst seed at most 70 % of the tolerance, or harden budget spent): freeze the best version."],
+  ["freezer", "evaluator", "val / holdout", "Runs the best version on validation seeds (gate 80 %), then on unseen holdout seeds."],
+  ["freezer", "skills", "deliver", "Writes the self-contained skill file to out/."],
+  ["freezer", "orchestrator", "outcome", "Final outcome of the task: frozen with its holdout score, or validation failed."],
+];
+
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const svgNS = "http://www.w3.org/2000/svg";
+const el = (tag, attrs = {}, parent) => { const e = document.createElementNS(svgNS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (parent) parent.appendChild(e); return e; };
+const esc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const gcol = id => css(GROUPS[NODES[id].g][1]);
+
+// ======================================================================= layout (saved in the browser)
+const HOME = Object.fromEntries(Object.entries(NODES).map(([k, n]) => [k, [n.x, n.y]]));
+const LAYOUT_KEY = "sf.layout.v5";
+try { const saved = JSON.parse(localStorage.getItem(LAYOUT_KEY) || "{}");
+      for (const [k, p] of Object.entries(saved)) if (NODES[k]) [NODES[k].x, NODES[k].y] = p; } catch (_) {}
+const saveLayout = () => localStorage.setItem(LAYOUT_KEY, JSON.stringify(Object.fromEntries(Object.entries(NODES).map(([k, n]) => [k, [n.x, n.y]]))));
+
+// ======================================================================= drawing
+const svg = document.getElementById("graph"), gView = document.getElementById("view");
+const gEdges = document.getElementById("edges"), gNodes = document.getElementById("nodes"), gDots = document.getElementById("dots");
+const defs = svg.querySelector("defs");
+for (const [key, color] of [["base", "#353c49"], ["used", "#4a5262"], ["hover", "#e8eaef"], ["review", css("--review")],
+                            ...Object.keys(GROUPS).map(g => [g, css(GROUPS[g][1])])]) {
+  const m = el("marker", { id: "arr-" + key, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 6, markerHeight: 6, orient: "auto-start-reverse" }, defs);
+  el("path", { d: "M0,0 L10,5 L0,10 z", fill: color }, m);
+}
+
+function clip(n, tx, ty) {          // point on the border of node n's box, towards (tx, ty)
+  const dx = tx - n.x, dy = ty - n.y, sx = (W / 2 + 6) / Math.abs(dx || 1e-9), sy = (H / 2 + 6) / Math.abs(dy || 1e-9), s = Math.min(sx, sy);
+  return [n.x + dx * s, n.y + dy * s];
+}
+const has = new Set(EDGES.map(e => e[0] + ">" + e[1]));
+const edgeEls = {}, nodeEls = {};
+
+for (const [a, b, label, desc] of EDGES) {
+  const g = el("g", { class: "edge", "data-vis": "hidden" }, gEdges);
+  const line = el("path", { class: "line", "marker-end": "url(#arr-base)" }, g);
+  const hit = el("path", { class: "hit" }, g);
+  const text = el("text", { class: "lbl", "text-anchor": "middle" }, g);
+  const t1 = el("tspan", {}, text); t1.textContent = label;
+  const t2 = el("tspan", { class: "n", dx: 5 }, text);
+  const key = a + ">" + b;
+  g.dataset.key = key;
+  edgeEls[key] = { g, line, hit, text, t2, label, desc, n: 0, last: null, timer: null, a, b };
+  hit.addEventListener("pointerenter", ev => { if (!drag) { g.classList.add("hover"); setMarker(edgeEls[key]); showTip(ev, edgeTip(edgeEls[key])); } });
+  hit.addEventListener("pointermove", ev => { if (!drag) moveTip(ev); });
+  hit.addEventListener("pointerleave", () => { g.classList.remove("hover"); setMarker(edgeEls[key]); hideTip(); });
+}
+function layoutEdges() {
+  for (const ed of Object.values(edgeEls)) {
+    const A = NODES[ed.a], B = NODES[ed.b];
+    const len = Math.hypot(B.x - A.x, B.y - A.y) || 1;
+    let off = has.has(ed.b + ">" + ed.a) ? 70 : 0;            // two-way pairs: one curve on each side
+    if (len > 900 && !off) off = 70;                           // long edges bend a little, away from the middle
+    const mx = (A.x + B.x) / 2, my = (A.y + B.y) / 2, nx = -(B.y - A.y) / len, ny = (B.x - A.x) / len;
+    const cx = mx + nx * off, cy = my + ny * off;
+    const p0 = clip(A, cx, cy), p1 = clip(B, cx, cy);
+    const d = `M${p0[0]},${p0[1]} Q${cx},${cy} ${p1[0]},${p1[1]}`;
+    ed.line.setAttribute("d", d); ed.hit.setAttribute("d", d);
+    const lx = 0.25 * p0[0] + 0.5 * cx + 0.25 * p1[0], ly = 0.25 * p0[1] + 0.5 * cy + 0.25 * p1[1];
+    const side = Math.abs(nx) > 0.6 && off ? Math.sign(nx * off) : 0;  // near-vertical two-way pair: labels on the outer sides
+    ed.text.setAttribute("text-anchor", side > 0 ? "start" : side < 0 ? "end" : "middle");
+    ed.text.setAttribute("x", lx + side * 10); ed.text.setAttribute("y", side ? ly + 5 : ly - 7);
+  }
+}
+function setMarker(ed) {
+  const g = ed.g;
+  const k = g.classList.contains("hover") ? "hover" : g.dataset.vis === "review" ? "review" : g.classList.contains("hot") ? NODES[ed.a].g : ed.n ? "used" : "base";
+  ed.line.setAttribute("marker-end", `url(#arr-${k})`);
+  ed.line.style.stroke = k === NODES[ed.a].g ? gcol(ed.a) : "";
+}
+
+for (const [id, n] of Object.entries(NODES)) {
+  const g = el("g", { class: "node", "data-vis": "hidden" }, gNodes);
+  el("rect", { class: "box", x: -W / 2, y: -H / 2, width: W, height: H, rx: 12 }, g);
+  el("rect", { class: "accent", x: -W / 2 + 8, y: -H / 2 + 10, width: 4, height: H - 20, rx: 2, fill: gcol(id) }, g);
+  const t = el("text", { class: "t", x: -W / 2 + 22, y: -H / 2 + 28 }, g); t.textContent = n.t;
+  const s = el("text", { class: "s", x: -W / 2 + 22, y: -H / 2 + 49 }, g); s.textContent = n.s;
+  const st = el("text", { class: "st", x: -W / 2 + 22, y: -H / 2 + 69 }, g);
+  const dot = el("circle", { class: "dot", cx: W / 2 - 14, cy: -H / 2 + 14, r: 4.5, fill: "#3a4252" }, g);
+  nodeEls[id] = { g, st, dot, flashT: null, state: "idle", text: "" };
+  g.addEventListener("pointerenter", ev => { if (!drag) showTip(ev, nodeTip(id)); });
+  g.addEventListener("pointermove", ev => { if (!drag) moveTip(ev); });
+  g.addEventListener("pointerleave", hideTip);
+  g.addEventListener("pointerdown", ev => startNodeDrag(ev, id));
+}
+function layoutNodes() { for (const [id, n] of Object.entries(NODES)) nodeEls[id].g.setAttribute("transform", `translate(${n.x},${n.y})`); }
+function relayout() { layoutNodes(); layoutEdges(); drawMinimap(); }
+
+document.getElementById("legend").innerHTML = Object.values(GROUPS).map(([l, v]) => `<span><i style="background:var(${v})"></i>${l}</span>`).join("") +
+  `<span><i style="border:2px solid var(--busy)"></i>busy</span><span><i style="border:2px solid var(--ok)"></i>ok</span><span><i style="border:2px solid var(--fail)"></i>failed</span>` +
+  `<span class="hint">Drag the background to move · scroll or pinch to zoom · drag a block to move it · click a block to focus · hover an arrow for details</span>`;
+
+// ======================================================================= tooltip
+const tip = document.getElementById("tip");
+function edgeTip(ed) {
+  const A = NODES[ed.a], B = NODES[ed.b];
+  let m = `<b>${ed.n}</b> message${ed.n === 1 ? "" : "s"} in this run`;
+  if (ed.last) {
+    const e = ed.last, skip = new Set(["ts", "run", "src", "dst", "kind"]);
+    const fields = Object.entries(e).filter(([k, v]) => !skip.has(k) && v !== null && v !== "").map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : v}`).join("  ");
+    m += ` · last at ${new Date(e.ts * 1000).toLocaleTimeString("en-GB")}<br><code>${esc(e.kind)}  ${esc(fields).slice(0, 260)}</code>`;
+  }
+  return `<div class="h"><i style="background:${gcol(ed.a)}"></i>${esc(A.t)} → ${esc(B.t)} <span class="kind">· ${esc(ed.label)}</span></div>
+          <div class="d">${esc(ed.desc)}</div><div class="m">${m}</div>`;
+}
+function nodeTip(id) {
+  const n = NODES[id], ne = nodeEls[id];
+  const ins = Object.values(edgeEls).filter(e => e.b === id).reduce((s, e) => s + e.n, 0), outs = Object.values(edgeEls).filter(e => e.a === id).reduce((s, e) => s + e.n, 0);
+  return `<div class="h"><i style="background:${gcol(id)}"></i>${esc(n.t)} <span class="kind">· ${esc(GROUPS[n.g][0])}</span></div>
+          <div class="d">${esc(n.d)}</div>
+          <div class="m">state <b>${esc(ne.state)}</b>${ne.text ? ` · ${esc(ne.text)}` : ""}<br>${ins} in · ${outs} out</div>`;
+}
+function showTip(ev, html) { tip.innerHTML = html; tip.classList.add("on"); moveTip(ev); }
+function moveTip(ev) {
+  const r = tip.getBoundingClientRect(); let x = ev.clientX + 16, y = ev.clientY + 16;
+  if (x + r.width > innerWidth - 8) x = ev.clientX - r.width - 16;
+  if (y + r.height > innerHeight - 8) y = ev.clientY - r.height - 16;
+  tip.style.left = x + "px"; tip.style.top = y + "px";
+}
+function hideTip() { tip.classList.remove("on"); }
+
+// ======================================================================= pan & zoom
+const canvas = document.getElementById("canvas");
+let view = { x: 0, y: 0, k: 1 };
+const ZMIN = 0.15, ZMAX = 3;
+function applyView() {
+  gView.setAttribute("transform", `translate(${view.x},${view.y}) scale(${view.k})`);
+  const s = 26 * view.k;
+  canvas.style.backgroundSize = `${s}px ${s}px`;
+  canvas.style.backgroundPosition = `${view.x}px ${view.y}px`;
+  document.getElementById("zlevel").textContent = Math.round(view.k * 100) + "%";
+  drawMinimapViewport();
+  clearTimeout(applyView.t);
+  applyView.t = setTimeout(() => localStorage.setItem(VIEW_KEY, JSON.stringify(view)), 200);
+}
+const VIEW_KEY = "sf.view.v1";
+function zoomAt(sx, sy, factor) {
+  const k = Math.min(ZMAX, Math.max(ZMIN, view.k * factor)), wx = (sx - view.x) / view.k, wy = (sy - view.y) / view.k;
+  view = { x: sx - wx * k, y: sy - wy * k, k }; applyView();
+}
+function animateTo(target, ms = 280) {
+  const from = { ...view }, t0 = performance.now();
+  (function step(now) {
+    const p = Math.min(1, (now - t0) / ms), e = 1 - Math.pow(1 - p, 3);
+    view = { x: from.x + (target.x - from.x) * e, y: from.y + (target.y - from.y) * e, k: from.k + (target.k - from.k) * e }; applyView();
+    if (p < 1) requestAnimationFrame(step);
+  })(t0);
+}
+function bounds(onlyVisible = true) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [id, n] of Object.entries(NODES)) {
+    if (onlyVisible && nodeEls[id].g.dataset.vis === "hidden") continue;
+    x0 = Math.min(x0, n.x - W / 2); y0 = Math.min(y0, n.y - H / 2); x1 = Math.max(x1, n.x + W / 2); y1 = Math.max(y1, n.y + H / 2);
+  }
+  return x0 === Infinity ? bounds(false) : { x0, y0, x1, y1 };
+}
+function fit(animate = true) {
+  const b = bounds(), r = canvas.getBoundingClientRect(), pad = 90, top = 70;      // leave room for the KPI strip
+  const k = Math.min(1.2, Math.max(ZMIN, Math.min((r.width - 2 * pad) / (b.x1 - b.x0), (r.height - pad - top - 40) / (b.y1 - b.y0))));
+  const t = { k, x: (r.width - (b.x1 - b.x0) * k) / 2 - b.x0 * k, y: top + (r.height - top - (b.y1 - b.y0) * k) / 2 - b.y0 * k };
+  animate ? animateTo(t) : (view = t, applyView());
+}
+canvas.addEventListener("wheel", ev => {
+  ev.preventDefault();
+  const r = canvas.getBoundingClientRect(), sx = ev.clientX - r.left, sy = ev.clientY - r.top;
+  if (ev.ctrlKey || ev.metaKey || ev.deltaMode === 1) {           // pinch on a trackpad, Cmd/Ctrl + wheel, or a mouse wheel
+    zoomAt(sx, sy, Math.exp(-ev.deltaY * (ev.deltaMode === 1 ? 0.05 : 0.01)));
+  } else {                                                        // two-finger scroll on a trackpad: pan
+    view.x -= ev.deltaX; view.y -= ev.deltaY; applyView();
+  }
+}, { passive: false });
+
+let drag = null;              // {type: "pan"|"node", ...}
+canvas.addEventListener("pointerdown", ev => {
+  if (drag || ev.button !== 0 || ev.target.closest(".controls, .legend, #minimap")) return;
+  drag = { type: "pan", sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y, moved: false };
+  canvas.classList.add("panning"); canvas.setPointerCapture(ev.pointerId); hideTip();
+});
+function startNodeDrag(ev, id) {
+  if (ev.button !== 0) return;
+  ev.stopPropagation();
+  const n = NODES[id];
+  drag = { type: "node", id, sx: ev.clientX, sy: ev.clientY, nx: n.x, ny: n.y, moved: false };
+  nodeEls[id].g.classList.add("dragging"); canvas.setPointerCapture(ev.pointerId); hideTip();
+}
+canvas.addEventListener("pointermove", ev => {
+  if (!drag) return;
+  const dx = ev.clientX - drag.sx, dy = ev.clientY - drag.sy;
+  if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+  if (drag.type === "pan") { view.x = drag.vx + dx; view.y = drag.vy + dy; applyView(); }
+  else { NODES[drag.id].x = drag.nx + dx / view.k; NODES[drag.id].y = drag.ny + dy / view.k; relayout(); }
+});
+canvas.addEventListener("pointerup", ev => {
+  if (!drag) return;
+  const d = drag; drag = null; canvas.classList.remove("panning");
+  if (d.type === "node") {
+    nodeEls[d.id].g.classList.remove("dragging");
+    if (d.moved) saveLayout(); else setFocus(focusId === d.id ? null : d.id);
+  } else if (!d.moved) setFocus(null);
+});
+
+// focus: click a block to highlight its connections
+let focusId = null;
+function setFocus(id) {
+  focusId = id;
+  svg.classList.toggle("focus", !!id);
+  for (const [k, n] of Object.entries(nodeEls)) { n.g.classList.toggle("sel", k === id); n.g.classList.remove("near"); }
+  for (const ed of Object.values(edgeEls)) {
+    const near = !!id && (ed.a === id || ed.b === id);
+    ed.g.classList.toggle("near", near);
+    if (near) { nodeEls[ed.a].g.classList.add("near"); nodeEls[ed.b].g.classList.add("near"); }
+  }
+  if (id) nodeEls[id].g.classList.add("near");
+}
+
+document.getElementById("zin").onclick = () => { const r = canvas.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 1.25); };
+document.getElementById("zout").onclick = () => { const r = canvas.getBoundingClientRect(); zoomAt(r.width / 2, r.height / 2, 0.8); };
+document.getElementById("zfit").onclick = () => fit();
+document.getElementById("zreset").onclick = () => {
+  for (const [k, p] of Object.entries(HOME)) [NODES[k].x, NODES[k].y] = p;
+  localStorage.removeItem(LAYOUT_KEY); relayout(); fit();
+};
+addEventListener("keydown", ev => {
+  if (ev.target.closest("input, select, textarea")) return;
+  const r = canvas.getBoundingClientRect();
+  if (ev.key === "+" || ev.key === "=") zoomAt(r.width / 2, r.height / 2, 1.25);
+  else if (ev.key === "-") zoomAt(r.width / 2, r.height / 2, 0.8);
+  else if (ev.key === "f" || ev.key === "F") fit();
+  else if (ev.key === "0") { const cx = r.width / 2, cy = r.height / 2; zoomAt(cx, cy, 1 / view.k); }
+  else if (ev.key === "Escape") setFocus(null);
+});
+addEventListener("resize", () => drawMinimapViewport());
+
+// ======================================================================= minimap
+const mm = document.getElementById("minimap"), mmNodes = document.getElementById("mmnodes"), mmVp = document.getElementById("mmvp");
+let mmBox = null;
+function drawMinimap() {
+  const b = bounds(false), pad = 120;
+  mmBox = { x: b.x0 - pad, y: b.y0 - pad, w: b.x1 - b.x0 + 2 * pad, h: b.y1 - b.y0 + 2 * pad };
+  mm.setAttribute("viewBox", `${mmBox.x} ${mmBox.y} ${mmBox.w} ${mmBox.h}`);
+  mm.setAttribute("preserveAspectRatio", "xMidYMid meet");
+  mmNodes.innerHTML = "";
+  for (const [id, n] of Object.entries(NODES)) {
+    if (nodeEls[id].g.dataset.vis === "hidden") continue;
+    el("rect", { class: "mn", x: n.x - W / 2, y: n.y - H / 2, width: W, height: H, rx: 14, fill: gcol(id), opacity: .8 }, mmNodes);
+  }
+  drawMinimapViewport();
+}
+function drawMinimapViewport() {
+  if (!mmBox) return;
+  const r = canvas.getBoundingClientRect();
+  mmVp.setAttribute("x", -view.x / view.k); mmVp.setAttribute("y", -view.y / view.k);
+  mmVp.setAttribute("width", r.width / view.k); mmVp.setAttribute("height", r.height / view.k);
+}
+function minimapGo(ev) {
+  const pt = mm.createSVGPoint(); pt.x = ev.clientX; pt.y = ev.clientY;
+  const w = pt.matrixTransform(mm.getScreenCTM().inverse()), r = canvas.getBoundingClientRect();
+  view.x = r.width / 2 - w.x * view.k; view.y = r.height / 2 - w.y * view.k; applyView();
+}
+let mmDrag = false;
+mm.addEventListener("pointerdown", ev => { ev.stopPropagation(); mmDrag = true; mm.setPointerCapture(ev.pointerId); minimapGo(ev); });
+mm.addEventListener("pointermove", ev => { if (mmDrag) minimapGo(ev); });
+mm.addEventListener("pointerup", () => { mmDrag = false; });
+
+// ======================================================================= drawer
+document.getElementById("drawerToggle").onclick = () => {
+  document.body.classList.toggle("drawer-closed");
+  document.getElementById("drawerToggle").textContent = document.body.classList.contains("drawer-closed") ? "‹" : "›";
+  setTimeout(drawMinimapViewport, 220);
+};
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".pane").forEach(p => p.classList.toggle("on", p.id === "pane-" + b.dataset.tab));
+});
+
+// ======================================================================= state
+let S;
+function reset() {
+  S = { llm: 0, usd: 0, twin: 0, as: 0, img: 0, tasks: {}, order: [], nev: 0, run: null };
+  for (const e of Object.values(edgeEls)) { e.n = 0; e.last = null; e.t2.textContent = ""; e.g.classList.remove("hot", "used"); setMarker(e); }
+  for (const n of Object.values(nodeEls)) { n.g.classList.remove("busy", "ok", "fail", "flash"); n.st.textContent = ""; n.state = "idle"; n.text = ""; n.dot.setAttribute("fill", "#3a4252"); }
+  gDots.innerHTML = ""; document.getElementById("log").innerHTML = ""; render();
+}
+const PRICE = { input: 4, output: 20, cache_read: 0.2, cache_write: 5 };   // $/MTok, claude-opus-5-5
+const fmt = (x, d = 0) => x.toLocaleString("en-GB", { minimumFractionDigits: d, maximumFractionDigits: d });
+const task = name => S.tasks[name] || (S.order.push(name), S.tasks[name] = { stage: "—", it: 0, best: null, score: null, hold: null, state: "" });
+const showGuard = () => document.getElementById("showGuard").checked;
+
+function apply(e, animate) {
+  S.nev++;
+  if (e.kind === "run_start") { const keep = S.nev; reset(); S.nev = keep; S.run = e; for (const t of e.tasks || []) task(t); }
+  if (e.kind === "run_end") S.ended = e;
+  if (e.src === "llm" && e.kind === "answer") {
+    S.llm++;
+    S.usd += ((e.input_tokens || 0) * PRICE.input + (e.output_tokens || 0) * PRICE.output + (e.cache_read_input_tokens || 0) * PRICE.cache_read + (e.cache_creation_input_tokens || 0) * PRICE.cache_write) / 1e6;
+  }
+  if (e.src === "evaluator" && e.kind === "report") S.twin += e.twin_seconds || 0;
+  if (e.src === "guard" && e.dst === "twin") S.as++;
+  if (e.src === "guard" && e.dst === "metrics") S.img++;
+  if (e.task) {
+    const t = task(e.task);
+    if (e.it) t.it = Math.max(t.it, e.it);
+    if (e.src === "orchestrator" && e.kind === "status") { t.stage = e.stage || t.stage; t.state = e.state; S.current = e.text; }
+    if (e.src === "selector" && e.kind === "status") { t.best = e.best_success; t.score = e.best_score; }
+    if (e.kind === "frozen") { t.hold = e.holdout_success; t.stage = "frozen"; t.state = "ok"; }
+    if (e.kind === "val_failed") { t.stage = "val failed"; t.state = "fail"; }
+    if (e.kind === "give_up") { t.stage = "gave up"; t.state = "fail"; }
+  }
+  if (e.kind === "status" && nodeEls[e.src]) {
+    const n = nodeEls[e.src];
+    n.g.classList.remove("busy", "ok", "fail"); if (e.state !== "idle") n.g.classList.add(e.state);
+    n.state = e.state; n.text = e.text || "";
+    n.st.textContent = n.text.slice(0, 30);
+    n.dot.setAttribute("fill", { busy: css("--busy"), ok: css("--ok"), fail: css("--fail") }[e.state] || "#3a4252");
+  }
+  const ed = e.dst && edgeEls[e.src + ">" + e.dst];
+  if (ed) {
+    ed.n++; ed.last = e; ed.t2.textContent = "×" + fmt(ed.n);
+    if (ed.n === 1) { ed.g.classList.add("used"); setMarker(ed); }
+    if (animate && ed.g.dataset.vis !== "hidden" && (e.src !== "guard" || showGuard())) pulse(ed);
+  }
+  log(e);
+}
+
+let dotsLive = 0;
+function pulse(ed) {
+  ed.g.classList.add("hot"); setMarker(ed); clearTimeout(ed.timer);
+  ed.timer = setTimeout(() => { ed.g.classList.remove("hot"); setMarker(ed); }, 900);
+  if (dotsLive > 60) return;                                     // bursts of AutoScript calls: keep the page smooth
+  const path = ed.line, L = path.getTotalLength(), color = gcol(ed.a);
+  const c = el("circle", { r: 7, fill: color, stroke: "#0e1116", "stroke-width": 2 }, gDots); dotsLive++;
+  const t0 = performance.now(), dur = Math.min(1000, 380 + L * 0.6);
+  (function step(now) {
+    const k = Math.min(1, (now - t0) / dur), p = path.getPointAtLength(L * (1 - Math.pow(1 - k, 2)));
+    c.setAttribute("cx", p.x); c.setAttribute("cy", p.y);
+    if (k < 1) requestAnimationFrame(step); else { c.remove(); dotsLive--; flash(ed.b); }
+  })(t0);
+}
+function flash(id) { const n = nodeEls[id]; if (!n) return; n.g.classList.add("flash"); clearTimeout(n.flashT); n.flashT = setTimeout(() => n.g.classList.remove("flash"), 350); }
+
+const KCOL = { status: "#5b6372", report: css("--g-check"), answer: css("--g-llm"), reject: css("--fail"), frozen: css("--ok"), deliver: css("--ok"), give_up: css("--fail"), val_failed: css("--fail") };
+function log(e) {
+  if (e.kind === "_live") return;
+  if (e.src === "guard" && !showGuard()) return;
+  const box = document.getElementById("log");
+  const d = document.createElement("div");
+  const ts = e.ts ? new Date(e.ts * 1000).toLocaleTimeString("en-GB") : "";
+  const ed = e.dst && edgeEls[e.src + ">" + e.dst];
+  const what = ed ? ed.label : e.kind;
+  const extra = ["seed", "stage", "success_rate", "path", "text", "errors"].filter(k => e[k] !== undefined && e[k] !== "").map(k => `${k}=${typeof e[k] === "object" ? JSON.stringify(e[k]) : e[k]}`).join(" ");
+  d.innerHTML = `<span class="ts">${ts}</span> ${e.task ? "<b>" + esc(e.task) + "</b> " : ""}${esc(e.src)}${e.dst ? " → " + esc(e.dst) : ""} <span class="k" style="color:${KCOL[e.kind] || "inherit"}">${esc(what)}</span> <span class="ts">${esc(extra).slice(0, 140)}</span>`;
+  d.title = ed ? ed.desc : "";
+  box.prepend(d);
+  while (box.childElementCount > 400) box.lastChild.remove();
+}
+
+function render() {
+  document.getElementById("k-llm").textContent = fmt(S.llm);
+  document.getElementById("k-usd").textContent = "$" + fmt(S.usd, 2);
+  document.getElementById("k-twin").textContent = fmt(S.twin) + " s";
+  document.getElementById("k-as").textContent = fmt(S.as);
+  document.getElementById("k-img").textContent = fmt(S.img);
+  const fz = S.order.filter(t => S.tasks[t].stage === "frozen").length;
+  document.getElementById("k-frozen").textContent = `${fz} / ${S.order.length}`;
+  document.getElementById("k-stage").textContent = S.ended ? "run finished" : (S.current || "—");
+  nodeEls.journal.st.textContent = `${S.llm} calls · $${fmt(S.usd, 2)} · ${fmt(S.twin)} s`;
+  nodeEls.skills.st.textContent = `${fz} skill(s) frozen`;
+  document.getElementById("nev").textContent = fmt(S.nev);
+  if (S.run) document.getElementById("runinfo").textContent = `run ${S.run.run} · ${S.run.fake ? "demo (fake LLM + fake twin)" : S.run.model} · ${new Date(S.run.ts * 1000).toLocaleString("en-GB")}`;
+  const pct = x => x == null ? "—" : fmt(100 * x) + " %";
+  document.getElementById("tasks").innerHTML = S.order.map(n => { const t = S.tasks[n];
+    return `<tr><td>${esc(n)}</td><td class="st-${t.state}">${esc(t.stage)}</td><td class="num">${t.it || "—"}</td><td class="num">${pct(t.best)}</td><td class="num">${t.score == null ? "—" : fmt(t.score, 3)}</td><td class="num">${pct(t.hold)}</td></tr>`; }).join("")
+    || `<tr><td colspan="6" class="empty">No task yet</td></tr>`;
+}
+
+// ======================================================================= connection
+let backlog = [], live = false, es = null, pinned = new URLSearchParams(location.search).get("run") || "", shownRun = null;
+const runLabel = r => `${r.run} · ${r.fake ? "demo" : (r.model || "real")} · ${(r.tasks || []).length} task(s)${r.ended ? "" : " · running"}`;
+async function loadRuns() {
+  try {
+    const rs = await (await fetch("/api/runs")).json(), sel = document.getElementById("runsel");
+    sel.innerHTML = `<option value="">Follow the latest run${rs.length ? " (" + rs[rs.length - 1].run + ")" : ""}</option>` +
+      rs.slice().reverse().map(r => `<option value="${r.run}">${runLabel(r)}</option>`).join("");
+    sel.value = pinned;
+  } catch (_) {}
+}
+document.getElementById("runsel").onchange = ev => { pinned = ev.target.value; history.replaceState(null, "", pinned ? "/?run=" + encodeURIComponent(pinned) : "/"); connect(); };
+setInterval(loadRuns, 5000); loadRuns();
+function connect() {
+  es && es.close(); live = false; backlog = []; shownRun = null; reset();
+  es = new EventSource("/events" + (pinned ? "?run=" + encodeURIComponent(pinned) : ""));
+  const conn = document.getElementById("conn");
+  es.onopen = () => { conn.textContent = "connected"; };
+  es.onerror = () => { conn.className = "pill"; conn.textContent = "reconnecting…"; };
+  es.onmessage = m => {
+    const e = JSON.parse(m.data);
+    if (e.kind === "_run") {
+      if (shownRun !== null && e.run !== shownRun) { backlog = []; reset(); }
+      shownRun = e.run; loadRuns(); return;
+    }
+    if (e.kind === "_live") { live = true; conn.className = "pill live"; conn.textContent = "live"; render(); return; }
+    if (!live) { backlog.push(e); apply(e, false); return; }
+    backlog.push(e); apply(e, true); scheduleRender();
+  };
+}
+let rq = false; function scheduleRender() { if (!rq) { rq = true; requestAnimationFrame(() => { rq = false; render(); }); } }
+
+document.getElementById("replay").onclick = () => {
+  if (!backlog.length) return;
+  const evs = backlog.slice(); es && es.close(); live = false; reset();
+  const conn = document.getElementById("conn"); conn.className = "pill"; conn.textContent = "replay ×4";
+  const t0 = evs[0].ts, start = performance.now(); let i = 0;
+  (function tick() {
+    const now = (performance.now() - start) / 1000 * 4 + t0;
+    while (i < evs.length && (evs[i].ts || now) <= now) apply(evs[i++], true);
+    render();
+    if (i < evs.length) setTimeout(tick, 30); else connect();
+  })();
+};
+
+// ======================================================================= step-by-step review: draw only what was validated, plus the step under review
+let V = null, selStep = null;
+function visibility() {
+  if (!V) return;
+  const showAll = document.getElementById("showAll").checked;
+  const on = new Set(), review = new Set(), eon = new Set(), ereview = new Set();
+  for (const st of V.steps) {
+    if (st.skip) continue;
+    const ok = (V.state[st.id] || {}).status === "validated", cur = st.id === V.current;
+    if (!ok && !cur) continue;
+    const N = ok ? on : review, E = ok ? eon : ereview;
+    for (const b of st.blocks) N.add(b);
+    for (const [a, b] of st.edges) { E.add(a + ">" + b); N.add(a); N.add(b); }
+  }
+  const off = showAll ? "ghost" : "hidden";
+  const known = new Set(), eknown = new Set();                   // blocks the review knows about
+  for (const st of V.steps) { for (const b of st.blocks) known.add(b); for (const [a, b] of st.edges) { eknown.add(a + ">" + b); known.add(a); known.add(b); } }
+  for (const [id, n] of Object.entries(nodeEls)) n.g.dataset.vis = on.has(id) || !known.has(id) ? "on" : review.has(id) ? "review" : off;
+  for (const [k, e] of Object.entries(edgeEls)) { e.g.dataset.vis = eon.has(k) || !eknown.has(k) ? "on" : ereview.has(k) ? "review" : off; setMarker(e); }
+  drawMinimap();
+}
+function stepState(st) {
+  if (st.skip) return "skip";
+  if ((V.state[st.id] || {}).status === "validated") return "ok";
+  return st.id === V.current ? "cur" : "todo";
+}
+function renderValidation() {
+  const done = V.steps.filter(s => stepState(s) === "ok").length, total = V.steps.filter(s => !s.skip).length;
+  document.getElementById("valprog").textContent = `${done}/${total}`;
+  if (selStep == null) selStep = V.current || V.steps[0].id;
+  const IC = { ok: "✓", cur: "●", todo: "○", skip: "–" };
+  document.getElementById("vallist").innerHTML = V.steps.map(st => { const k = stepState(st);
+    return `<div class="vstep ${k} ${st.id === selStep ? "sel" : ""}" data-id="${st.id}"><span class="ic">${IC[k]}</span><span>${st.id}. ${esc(st.title)}${k === "skip" ? " (skipped)" : ""}</span></div>`; }).join("");
+  document.querySelectorAll(".vstep").forEach(d => d.onclick = () => { selStep = +d.dataset.id; renderValidation(); loadLog(); });
+  const st = V.steps.find(s => s.id === selStep), k = stepState(st), info = V.state[st.id] || {};
+  const running = (V.running || []).includes(st.id);
+  document.getElementById("valcur").innerHTML = `
+    <h3>Step ${st.id} · ${esc(st.title)} ${k === "ok" ? `<span class="st-ok">· validated ${esc(info.at || "")}</span>` : k === "cur" ? `<span class="st-busy">· under review</span>` : ""}</h3>
+    <div>${esc(st.check)}</div>
+    <div class="files">Files: ${st.files.map(esc).join(" · ")}</div>
+    ${info.note ? `<div class="files">Note: ${esc(info.note)}</div>` : ""}
+    <div class="row">
+      <button id="vrun" ${(k === "cur" || k === "ok") && !running ? "" : "disabled"}>${running ? "Running…" : "Run the step"}</button>
+      ${k === "cur" ? `<input type="text" id="vnote" placeholder="note (optional)"><button class="primary" id="vok">Validate</button>` : ""}
+      ${k === "ok" ? `<button id="vreopen" title="Reopens this step and the later ones">Reopen</button>` : ""}
+    </div>
+    <pre id="vallog"></pre>`;
+  const post = async (action, body) => { const r = await fetch(`/api/validation/${action}/${st.id}`, { method: "POST", body: JSON.stringify(body || {}) }); return (await r.json()).message; };
+  document.getElementById("vrun").onclick = async () => { await post("run"); await loadValidation(); loadLog(); };
+  const ok = document.getElementById("vok");
+  if (ok) ok.onclick = async () => { const m = await post("ok", { note: document.getElementById("vnote").value }); selStep = null; await loadValidation(); if (!/validated/.test(m)) alert(m); };
+  const ro = document.getElementById("vreopen");
+  if (ro) ro.onclick = async () => { if (confirm(`Reopen step ${st.id} and all the later ones?`)) { await post("reopen"); selStep = st.id; await loadValidation(); } };
+  visibility();
+}
+async function loadValidation() {
+  try { V = await (await fetch("/api/validation")).json(); renderValidation(); } catch (_) {}
+}
+async function loadLog() {
+  if (selStep == null) return;
+  const t = await (await fetch(`/api/validation/log/${selStep}`)).text(), pre = document.getElementById("vallog");
+  if (!pre) return;
+  const atEnd = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 10;
+  pre.textContent = t || "Not run from the dashboard yet.";
+  if (atEnd) pre.scrollTop = pre.scrollHeight;
+}
+document.getElementById("showAll").onchange = visibility;
+setInterval(async () => {
+  try {
+    const before = JSON.stringify(V && [V.state, V.current, V.running]);
+    const nv = await (await fetch("/api/validation")).json();
+    const changed = JSON.stringify([nv.state, nv.current, nv.running]) !== before;
+    V = nv; if (changed) renderValidation();
+    if ((V.running || []).length || changed) loadLog();
+  } catch (_) {}
+}, 2000);
+
+// ======================================================================= start
+relayout();
+let savedView = null;
+try { savedView = JSON.parse(localStorage.getItem(VIEW_KEY) || "null"); } catch (_) {}
+if (savedView && savedView.k) { view = savedView; applyView(); }
+loadValidation().then(() => { loadLog(); if (!savedView) fit(false); });
+connect();
+</script>
+</body>
+</html>

@@ -1,0 +1,505 @@
+"""find_particles: locate particles of a given size / shape class within +-3 um of the start position.
+
+Physics and procedure
+- Thin oxide / metal particles on carbon give almost no contrast in focus, so the image is taken under-focused: every
+  particle is a dark body (phase + absorption contrast) with a bright Fresnel rim just OUTSIDE its edge. The dark body
+  is therefore the particle itself, and the zero crossing between the dark body and the bright rim is its edge. The rim
+  is delocalised by about (defocus x objective-aperture angle) (order 10 nm at -3 um, ~1-3 px here), which is small
+  against the particles asked for, so the dark mask is NOT thresholded wide and is not closed more than 1 px (a wide
+  closing inflates every particle and merges neighbours).
+- Focus is measured, not assumed: the start defocus is arbitrary (readback 0 says nothing). A short through-focus
+  series of small images is taken and the contrast of the flattened image is fitted by a parabola (contrast^2 =
+  a + b (df - f0)^2: a weak-phase specimen has minimum contrast at focus). The working image is taken at f0 - 3 um
+  (under-focus), the same distance from true focus on every seed. Exposure is set from the measured count rate.
+- The condenser (C2 intensity) is raised until the beam floods the whole camera field (restored at the end).
+- The +-3 um area is covered by a 3 x 3 stage raster at the start magnification. The first tile is taken without
+  moving the stage. The stage travels only ~75-105 % of the commanded distance, so tiles are placed by phase
+  correlation of their overlaps (the alias of the correlation peak is chosen by the normalised correlation on the
+  overlap), not by the stage readback.
+- The camera axes are rotated against the stage axes. The raster is a spiral of pure stage-x and pure stage-y steps,
+  so the image displacement of each step gives the camera direction of that stage axis (independent of the travel
+  error); the two directions form the image->stage matrix.
+- Particles: dark mask (smoothed deviation below -k sigma, noise sigma from the image MAD), 1 px closing, hole filling
+  (a weak cube may show only a dark ring). Each blob gets its area and its minimum-area bounding rectangle (l x w).
+  * elongated blob (l/w >= 1.8, rectangle-like): rod / cylinder, w = rectangle width, l = rectangle length,
+    volume-equivalent diameter D = (1.5 w^2 l)^(1/3), aspect = l / w. A rod tilted out of the image plane is
+    projected shorter; for randomly oriented rods the median projection factor is sqrt(3)/2 (cos of the tilt
+    uniform in [0,1]), so l is divided by it (for rods lying flat on the support the factor would be 1: a 5 %
+    bias in D, well inside the 20 % scatter of the measurement).
+  * compact blob: a filled square (rectangle fill >= 0.9) is a cube of side sqrt(area), D = (6/pi)^(1/3) side; otherwise a
+    sphere, D = sqrt(4 area / pi). The two are told apart only by the rectangle fill ratio, which is unreliable for a
+    blob of a few pixels (then the sphere formula is used).
+  * the accept window is the requested one for D and widened by 20 % in aspect (1 px of edge scatter on a 5 px wide
+    object); blobs cut by a tile border are dropped (the neighbouring tile sees them whole), duplicates from overlaps
+    are merged. Very long objects (hole edges of the support film) are dropped.
+- Pixel size follows the query: 1024 px (2.9 nm/px) for particles >= 8 nm, 2048 px (1.5 nm/px) for smaller ones,
+  so the smallest wanted particle is always at least ~3 px across (a 10 nm sphere gave the same F1 at 1.5 nm/px
+  and 2.9 nm/px, because the edge blur of ~7 nm, not the pixel, limits its size).
+- Positions = start readback + image->stage matrix x (pixel offset from the first tile's centre) x pixel size.
+  Limitation: the readback is the commanded position; the true start position differs by the stage travel error of
+  earlier moves, which no image can reveal; the first tile is taken without a move.
+- Ignored on purpose: image drift (< 0.3 nm in the ~30 s of a run, far below a pixel), Cs (the rim model above is the
+  defocus term, Cs adds < 1 nm at these small angles), noise (counts/pixel are set from the measured count rate so the
+  smoothed deviation noise is < 1 % against a particle contrast of 5-10 %).
+- Restored at the end: stage position, defocus readback and C2 intensity (the magnification is not changed).
+"""
+import math
+import time
+
+import numpy as np
+from scipy import ndimage as ndi
+from autoscript_tem_microscope_client.enumerations import CameraType
+from autoscript_tem_microscope_client.structures import StagePosition
+
+SKILL = {"name": "find_particles", "task": "find_particles", "instrument": "TEM",
+         "description": "Find particles of a given equivalent-diameter range and aspect-ratio range within +-3 um of "
+                        "the start; returns their stage positions in nm.",
+         "parameters": {"size_nm": "[min, max] volume-equivalent diameter in nm",
+                        "aspect": "[min, max] length / width"}}
+
+CAM = CameraType.BM_CETA
+CUBE_D_OVER_SIDE = (6.0 / math.pi) ** (1.0 / 3.0)     # volume-equivalent diameter of a cube / its side = 1.2407
+ROD_ELONGATION = 1.8                                  # l / w above which a blob is treated as a rod
+ROD_FILL = 0.55                                       # rectangle fill of a rod mask (ragged ends, pixelated edges)
+FORESHORTENING = math.sqrt(3.0) / 2.0                  # median projected length / true length of randomly oriented rods
+ASPECT_SCATTER = 1.2                                  # relative scatter of l / w from 1 px edge error on ~5 px
+TARGET_COUNTS = 20000.0                               # counts per pixel wanted in a tile (noise < 1 %)
+FOCUS_OFFSETS_UM = (-3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0)
+WORK_UNDERFOCUS_UM = -3.0
+
+
+def _grab(m, n, exp):
+    im = m.acquisition.acquire_camera_image(CAM, n, exp)
+    d = np.asarray(im.data, dtype=np.float64)
+    px = float(im.metadata.binary_result.pixel_size.x)
+    return d, px
+
+
+def _ncc_overlap(a, b, s):
+    """normalised correlation of a and b on their overlap for integer shift s (feature at p in a is at p+s in b)."""
+    n0, n1 = a.shape
+    i, j = int(round(s[0])), int(round(s[1]))
+    if abs(i) >= n0 - 32 or abs(j) >= n1 - 32:
+        return -1.0
+    A = a[max(0, -i):n0 - max(0, i), max(0, -j):n1 - max(0, j)]
+    B = b[max(0, i):n0 - max(0, -i), max(0, j):n1 - max(0, -j)]
+    A = A - A.mean(); B = B - B.mean()
+    return float((A * B).sum() / math.sqrt((A * A).sum() * (B * B).sum() + 1e-12))
+
+
+def _shift(a, b):
+    """displacement (drow, dcol) of image b relative to image a (feature at p in a is at p + shift in b).
+    Phase correlation; the shift is only known modulo the image size, so the aliases are tested on the overlap."""
+    fa = np.fft.fft2(a - a.mean()); fb = np.fft.fft2(b - b.mean())
+    r = fb * np.conj(fa)
+    r /= np.abs(r) + 1e-9
+    c = np.real(np.fft.ifft2(r))
+    c = ndi.gaussian_filter(c, 1.0, mode="wrap")
+    i, j = np.unravel_index(np.argmax(c), c.shape)
+    n0, n1 = c.shape
+
+    def sub(cm, c0, cp):
+        den = cm - 2 * c0 + cp
+        return 0.5 * (cm - cp) / den if den < 0 else 0.0
+    di = sub(c[(i - 1) % n0, j], c[i, j], c[(i + 1) % n0, j])
+    dj = sub(c[i, (j - 1) % n1], c[i, j], c[i, (j + 1) % n1])
+    fi, fj = i + di, j + dj
+    peak = c.max() / (c.std() + 1e-12)
+    best, bs = -2.0, np.array([0.0, 0.0])
+    for ci in (fi, fi - n0):
+        for cj in (fj, fj - n1):
+            v = _ncc_overlap(a, b, (ci, cj))
+            if v > best:
+                best, bs = v, np.array([ci, cj])
+    return bs, peak, best
+
+
+def _prep(d):
+    """normalised, flattened image for correlation / detection"""
+    bg = ndi.gaussian_filter(d, 40.0 * d.shape[0] / 1024.0)
+    return d / np.maximum(bg, 1e-9) - 1.0
+
+
+def _contrast(d):
+    """rms of the flattened image (robust: median absolute deviation based, outliers of dark particles included
+    through a plain std of the clipped image)."""
+    bg = ndi.gaussian_filter(d, 20.0 * d.shape[0] / 256.0)
+    x = d / np.maximum(bg, 1e-9) - 1.0
+    x = x[8:-8, 8:-8]
+    return float(np.std(x))
+
+
+def _rect(rr, cc):
+    """minimum-area bounding rectangle of a pixel set: (length, width, fill) in pixels, fill = area / (l w)."""
+    pts = np.vstack([rr - rr.mean(), cc - cc.mean()]).astype(np.float64)
+    best = None
+    for ang in np.arange(0.0, 90.0, 6.0):
+        t = math.radians(ang)
+        u = pts[0] * math.cos(t) + pts[1] * math.sin(t)
+        v = -pts[0] * math.sin(t) + pts[1] * math.cos(t)
+        eu, ev = u.max() - u.min() + 1.0, v.max() - v.min() + 1.0
+        if best is None or eu * ev < best[0]:
+            best = (eu * ev, eu, ev)
+    _, eu, ev = best
+    l, w = max(eu, ev), min(eu, ev)
+    return l, w, len(rr) / max(l * w, 1e-9)
+
+
+def _refine(s, rr, cc, sig, k, min_px):
+    """Edge of an elongated, strongly dark body at the 50 % crossing of its own plateau (median of the eroded core).
+    The noise threshold sits at ~1/3 of the plateau, i.e. outside the true edge of a blurred object; the 50 % level
+    does not depend on the blur for a body wider than the blur. It is NOT used for compact blobs of a few pixels
+    (spheres), whose size is comparable to the blur: there the 50 % contour shrinks the object. Weak (ring-like)
+    bodies, whose core is not dark, are left as they are."""
+    n0, n1 = s.shape
+    r0, r1 = max(rr.min() - 3, 0), min(rr.max() + 4, n0)
+    c0, c1 = max(cc.min() - 3, 0), min(cc.max() + 4, n1)
+    m = np.zeros((r1 - r0, c1 - c0), dtype=bool)
+    m[rr - r0, cc - c0] = True
+    one = ndi.generate_binary_structure(2, 1)
+    core = ndi.binary_erosion(m, structure=one, iterations=1)
+    if core.sum() < 3:
+        return [(rr, cc)]
+    sw = s[r0:r1, c0:c1]
+    plateau = float(np.median(sw[core]))
+    if plateau > -2.0 * k * sig:
+        return [(rr, cc)]
+    m2 = (sw < 0.5 * plateau) & ndi.binary_dilation(m, structure=one, iterations=1)
+    m2 = ndi.binary_fill_holes(m2)
+    l2, n2 = ndi.label(m2)
+    out = []
+    for q in range(1, n2 + 1):
+        r2, c2 = np.nonzero(l2 == q)
+        if len(r2) >= min_px:
+            out.append((r2 + r0, c2 + c0))
+    return out if out else [(rr, cc)]
+
+
+def _coarse_labels(dark, R):
+    """labels of the closing of a mask with a disk of radius R px, holes filled"""
+    yy, xx = np.mgrid[-R:R + 1, -R:R + 1]
+    disk = (yy * yy + xx * xx) <= R * R
+    pad = R + 1
+    coarse = ndi.binary_closing(np.pad(dark, pad), structure=disk)[pad:-pad, pad:-pad]
+    clab, nc = ndi.label(ndi.binary_fill_holes(coarse))
+    return clab, ndi.find_objects(clab)
+
+
+def _thin(rr, cc):
+    """True for a thin arc / line (largest inscribed radius < 1.6 px), False for a solid body"""
+    m = np.zeros((rr.max() - rr.min() + 3, cc.max() - cc.min() + 3), dtype=bool)
+    m[rr - rr.min() + 1, cc - cc.min() + 1] = True
+    return float(ndi.distance_transform_edt(m).max()) < 1.6
+
+
+def _group(members, clab):
+    groups = {}
+    for rr, cc in members:
+        groups.setdefault(int(clab[rr[0], cc[0]]), []).append((rr, cc))
+    return groups
+
+
+def _emit(out, s, rr, cc, sig, pxn):
+    l, w, fill = _rect(rr, cc)
+    depth = float(np.percentile(s[rr, cc], 10))
+    out.append((rr.mean(), cc.mean(), len(rr) * pxn * pxn, l * pxn, w * pxn, fill, depth / sig))
+
+
+def _detect(x, px, k=2.8, min_area_nm2=30.0, gap_compact_nm=14.0, gap_rod_nm=9.0, merge_fill=0.75):
+    """Particles in one tile. Returns a list of (row, col, area_nm2, l_nm, w_nm, fill, depth).
+    Dark mask -> 1 px closing -> hole filling. A body whose contrast varies (weak segments of a rod, the broken dark
+    ring of a weak cube) falls into pieces. Thin pieces (arcs of a ring) closer than gap_compact_nm are merged when
+    the merged body is compact and rectangle-like (a weak cube); pieces closer than gap_rod_nm are merged when the merged body is
+    rectangle-like (a rod with a weak segment). A wider gap is not used for elongated bodies because it would
+    merge neighbouring rods. Pieces that are not merged stay separate objects (two touching spheres are not a box).
+    Elongated solid bodies get their edge at the 50 % crossing of their own plateau (_refine)."""
+    pxn = px * 1e9
+    sg = max(0.8, 3.0 / pxn)                                  # smoothing: ~3 nm
+    s = ndi.gaussian_filter(x, sg)
+    sig = 1.4826 * float(np.median(np.abs(s - np.median(s))))
+    one = ndi.generate_binary_structure(2, 1)
+    dark = ndi.binary_closing(s < -k * sig, structure=one, iterations=1)
+    filled = ndi.binary_fill_holes(dark)
+    min_px = max(4, int(min_area_nm2 / (pxn * pxn)))
+    lab, nl = ndi.label(filled)
+    out = []
+    if nl == 0:
+        return out
+    members = []
+    for kk, sl in enumerate(ndi.find_objects(lab), start=1):
+        if sl is None:
+            continue
+        sub = lab[sl] == kk
+        if int(sub.sum()) < min_px:
+            continue
+        rr, cc = np.nonzero(sub)
+        members.append((rr + sl[0].start, cc + sl[1].start))
+    # 1) compact merge (weak cubes)
+    clab, csl = _coarse_labels(dark, max(2, int(round(gap_compact_nm / pxn))))
+    rest = []
+    for gid, mem in _group(members, clab).items():
+        if len(mem) >= 2 and gid > 0:
+            sl = csl[gid - 1]
+            rr, cc = np.nonzero(clab[sl] == gid)
+            rr = rr + sl[0].start; cc = cc + sl[1].start
+            l, w, fill = _rect(rr, cc)
+            big = max(mem, key=lambda t: len(t[0]))
+            if fill >= merge_fill and l / max(w, 1e-6) < ROD_ELONGATION and _thin(big[0], big[1]):
+                _emit(out, s, rr, cc, sig, pxn)
+                continue
+        rest.extend(mem)
+    # 2) rod merge (weak segments of one rod), then the remaining pieces one by one
+    clab, csl = _coarse_labels(dark, max(2, int(round(gap_rod_nm / pxn))))
+    for gid, mem in _group(rest, clab).items():
+        if len(mem) >= 2 and gid > 0:
+            sl = csl[gid - 1]
+            rr, cc = np.nonzero(clab[sl] == gid)
+            rr = rr + sl[0].start; cc = cc + sl[1].start
+            l, w, fill = _rect(rr, cc)
+            if fill >= merge_fill:
+                elong = l / max(w, 1e-6) >= ROD_ELONGATION and w >= 3.0
+                for r2, c2 in (_refine(s, rr, cc, sig, k, min_px) if elong else [(rr, cc)]):
+                    _emit(out, s, r2, c2, sig, pxn)
+                continue
+        for rr0, cc0 in mem:
+            l0, w0, f0 = _rect(rr0, cc0)
+            elong = l0 / max(w0, 1e-6) >= ROD_ELONGATION and f0 >= ROD_FILL and w0 >= 3.0
+            for rr, cc in (_refine(s, rr0, cc0, sig, k, min_px) if elong else [(rr0, cc0)]):
+                _emit(out, s, rr, cc, sig, pxn)
+    return out
+
+
+def _classify(area, l, w, fill, pxn):
+    """(volume-equivalent diameter nm, aspect, kind) of one blob."""
+    a = l / max(w, 1e-6)
+    npx_w = w / pxn
+    if a >= ROD_ELONGATION and fill >= ROD_FILL and npx_w >= 2.0:
+        lc = l / FORESHORTENING                       # a rod tilted out of the image plane projects shorter
+        return (1.5 * w * w * lc) ** (1.0 / 3.0), lc / max(w, 1e-6), "rod"
+    if fill >= 0.9 and npx_w >= 6.0:
+        return CUBE_D_OVER_SIDE * math.sqrt(area), a, "cube"
+    return math.sqrt(4.0 * area / math.pi), a, "sphere"
+
+
+def _find_focus(m, df0, exp_small, notes):
+    """through-focus series of small images; returns (offset of minimum contrast in um or None, list of (off, rms))"""
+    pts = []
+    for o in FOCUS_OFFSETS_UM:
+        try:
+            m.optics.focusing.tem.defocus = df0 + o * 1e-6
+            d, _ = _grab(m, 256, exp_small)
+            pts.append((o, _contrast(d)))
+        except Exception:
+            notes.append("focus image failed at %.1f" % o)
+    if len(pts) < 5:
+        return None, pts
+    o = np.array([p[0] for p in pts]); c2 = np.array([p[1] ** 2 for p in pts])
+    cf = np.polyfit(o, c2, 2)
+    if cf[0] <= 0:
+        return None, pts
+    f0 = -cf[1] / (2.0 * cf[0])
+    if abs(f0) > 6.0:
+        return None, pts
+    return float(f0), pts
+
+
+def run(microscope, size_nm=(20.0, 60.0), aspect=(1.0, 1.6), step_nm=2000.0, n=None, debug=False):
+    m = microscope
+    t0 = time.time()
+    notes = []
+    n_img = 0
+    lo, hi = float(size_nm[0]), float(size_nm[1])
+    p0 = m.specimen.stage.position
+    x0, y0 = p0.x, p0.y
+    try:
+        df0 = float(m.optics.focusing.tem.defocus)
+    except Exception:
+        df0 = None
+    try:
+        int0 = float(m.optics.intensity)
+    except Exception:
+        int0 = None
+    rate = None                                              # counts per pixel per second at 1024 px
+    # spread the beam so that the whole field is lit
+    try:
+        d, px = _grab(m, 256, 0.05); n_img += 1
+        lit = (d > 0.3 * np.percentile(d, 99)).mean()
+        if lit < 0.97:
+            for it in (0.6, 0.65, 0.55, 0.7, 0.3):
+                m.optics.intensity = it
+                d, px = _grab(m, 256, 0.05); n_img += 1
+                if (d > 0.3 * np.percentile(d, 99)).mean() > 0.97:
+                    break
+        d, px = _grab(m, 256, 0.05); n_img += 1
+        rate = float(np.median(d)) / 0.05 / 16.0
+    except Exception:
+        notes.append("illumination search failed")
+    if rate is None or rate <= 0:
+        rate = 4e4
+        notes.append("count rate not measured")
+    if n is None:
+        n = 1024 if lo >= 8.0 else 2048
+    exposure = float(min(max(TARGET_COUNTS / (rate * (1024.0 / n) ** 2), 0.1), 4.0))
+    # focus: minimum-contrast through-focus series, then work at a fixed under-focus
+    f0 = None; fpts = []
+    if df0 is not None:
+        try:
+            exp_small = float(min(max(TARGET_COUNTS * 0.5 / (rate * 16.0), 0.02), 1.0))
+            f0, fpts = _find_focus(m, df0, exp_small, notes)
+            n_img += len(fpts)
+        except Exception:
+            notes.append("focus search failed")
+        if f0 is None:
+            notes.append("focus not found: using start readback")
+        work = (f0 if f0 is not None else 0.0) + WORK_UNDERFOCUS_UM
+        try:
+            m.optics.focusing.tem.defocus = df0 + work * 1e-6
+        except Exception:
+            notes.append("defocus not set")
+
+    # 3 x 3 raster as a spiral: every step is a pure stage-x or pure stage-y move, so the image displacement
+    # of each step gives the direction of that stage axis on the camera (the travel length is not exact)
+    grid = [(0, 0), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)]
+    tiles = []
+    px = 0.0
+    for (i, j) in grid:
+        if (i, j) != (0, 0):
+            try:
+                m.specimen.stage.absolute_move(StagePosition(x=x0 + i * step_nm * 1e-9, y=y0 + j * step_nm * 1e-9))
+            except Exception:
+                notes.append("move failed %s" % ((i, j),))
+                continue
+        try:
+            d, px = _grab(m, n, exposure); n_img += 1
+        except Exception:
+            notes.append("image failed %s" % ((i, j),))
+            continue
+        tiles.append(dict(ij=(i, j), x=_prep(d)))
+    # restore the instrument
+    try:
+        m.specimen.stage.absolute_move(StagePosition(x=x0, y=y0))
+    except Exception:
+        notes.append("stage not restored")
+    try:
+        if df0 is not None:
+            m.optics.focusing.tem.defocus = df0
+    except Exception:
+        notes.append("defocus not restored")
+    try:
+        if int0 is not None:
+            m.optics.intensity = int0
+    except Exception:
+        notes.append("intensity not restored")
+    if not tiles or px <= 0:
+        return {"positions_nm": [], "error": "no image taken", "notes": notes, "n_images": n_img}
+    res = _analyse(tiles, px, n, x0, y0, size_nm, aspect, debug)
+    res["n_images"] = n_img
+    res["notes"] = notes
+    res["seconds"] = time.time() - t0
+    res["focus_offset_um"] = f0
+    res["focus_contrast"] = [(round(a, 1), round(b, 5)) for a, b in fpts]
+    res["exposure_s"] = exposure
+    res["count_rate_per_px_s_1024"] = rate
+    res["restored"] = "stage, defocus readback and intensity restored; magnification unchanged"
+    if debug:
+        res["tiles"] = [(t["ij"], t["x"].astype(np.float32)) for t in tiles]
+        res["px"] = px; res["x0y0"] = (x0, y0)
+    return res
+
+
+def _analyse(tiles, px, n, x0, y0, size_nm, aspect, debug=False):
+    """stitch the tiles, detect and classify particles; positions in stage nm."""
+    pxn = px * 1e9
+
+    # pairwise shifts between neighbours -> positions (least squares)
+    idx = {t["ij"]: k for k, t in enumerate(tiles)}
+    eqs = []
+    for k, t in enumerate(tiles):
+        i, j = t["ij"]
+        for nb in ((i + 1, j), (i, j + 1), (i + 1, j + 1), (i + 1, j - 1)):
+            if nb in idx:
+                s, pk, ncc = _shift(t["x"], tiles[idx[nb]]["x"])
+                if pk > 8 and ncc > 0.1:
+                    # feature at p in tile k is at p+s in tile nb -> origin of nb = origin of k - s
+                    eqs.append((k, idx[nb], -s, ncc))
+    N = len(tiles)
+    A = np.zeros((len(eqs) * 2 + 2, N * 2)); b = np.zeros(len(eqs) * 2 + 2)
+    for e, (k, l, s, wt) in enumerate(eqs):
+        for c in range(2):
+            A[2 * e + c, 2 * l + c] = wt; A[2 * e + c, 2 * k + c] = -wt; b[2 * e + c] = wt * s[c]
+    A[-2, 0] = 1; A[-1, 1] = 1
+    off, *_ = np.linalg.lstsq(A, b, rcond=None)
+    off = off.reshape(N, 2)  # (row, col) origin of each tile in tile-0 pixel frame
+    linked = {0}
+    for _ in range(N):
+        for (k, l, s, wt) in eqs:
+            if k in linked or l in linked:
+                linked |= {k, l}
+
+    # camera <-> stage axes from the pure-axis steps between consecutive tiles
+    ux, uy = np.zeros(2), np.zeros(2)
+    for k in range(1, N):
+        if k not in linked or (k - 1) not in linked:
+            continue
+        di = tiles[k]["ij"][0] - tiles[k - 1]["ij"][0]
+        dj = tiles[k]["ij"][1] - tiles[k - 1]["ij"][1]
+        v = off[k] - off[k - 1]
+        nv = np.hypot(*v)
+        if nv < 1:
+            continue
+        if di != 0 and dj == 0:
+            ux += np.sign(di) * v / nv
+        elif dj != 0 and di == 0:
+            uy += np.sign(dj) * v / nv
+    axes_ok = bool(np.hypot(*ux) > 0 and np.hypot(*uy) > 0)
+    if axes_ok:
+        B = np.vstack([ux / np.hypot(*ux), uy / np.hypot(*uy)])  # rows: camera (row, col) direction of stage +x, +y
+    else:
+        B = np.eye(2)
+    U, _, Vt = np.linalg.svd(B)
+    Rimg = U @ Vt  # stage vector -> image vector (row, col) is v_stage @ Rimg; inverse is the transpose
+    lo, hi = float(size_nm[0]), float(size_nm[1])
+    a_lo, a_hi = float(aspect[0]), float(aspect[1])
+    raw = []
+    edge = max(10, int(round(25.0 / pxn)))
+    for k, t in enumerate(tiles):
+        if k not in linked:
+            continue
+        for det in _detect(t["x"], px):
+            r, c = det[:2]
+            de = min(r, c, n - 1 - r, n - 1 - c)
+            if de < edge:
+                continue
+            pr = off[k, 0] + r - (n - 1) / 2.0
+            pc = off[k, 1] + c - (n - 1) / 2.0
+            v = np.array([pr, pc]) * pxn @ Rimg.T
+            raw.append((v[0], v[1], de) + tuple(det[2:]))     # vx, vy, de, area, l, w, fill, depth
+    # merge duplicates from overlaps: keep the copy farthest from its tile edge
+    raw.sort(key=lambda f: -f[2])
+    kept = []
+    for f in raw:
+        rad = max(0.5 * f[4], 12.0)
+        if all(math.hypot(f[0] - g[0], f[1] - g[1]) > rad for g in kept):
+            kept.append(f)
+    pos, dbg = [], []
+    kinds = {"rod": 0, "cube": 0, "sphere": 0}
+    for f in kept:
+        vx, vy, de, area, l, w, fill, depth = f
+        if l > max(300.0, 3.0 * hi):                   # hole edge of the support film, not a particle
+            continue
+        eqd, a, kind = _classify(area, l, w, fill, pxn)
+        kinds[kind] += 1
+        dbg.append([x0 * 1e9 + vx, y0 * 1e9 + vy, eqd, a, de, area, l, w, fill, depth])
+        if not (lo <= eqd <= hi):
+            continue
+        if not (a >= a_lo / ASPECT_SCATTER and a <= a_hi * ASPECT_SCATTER):
+            continue
+        if abs(vx) > 3000 or abs(vy) > 3000:
+            continue
+        pos.append([x0 * 1e9 + vx, y0 * 1e9 + vy])
+    res = {"positions_nm": pos, "n_tiles": len(tiles), "n_detected": len(kept), "n_kinds": kinds,
+           "image_to_stage": Rimg.T.tolist(), "links": len(eqs), "axes_measured": axes_ok,
+           "pixel_nm": pxn}
+    if debug:
+        res["detections"] = dbg
+    return res

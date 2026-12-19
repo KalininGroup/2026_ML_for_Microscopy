@@ -1,0 +1,201 @@
+"""TEM autofocus by beam-tilt induced image shift (self-calibrating, usually 4-5 images).
+
+Physics: tilting the illumination by theta displaces the image of a defocused object by df * theta (parallax), so
+images at +theta and -theta are shifted by s = 2 * theta * df * w, where w (pixels per metre, unknown rotation and
+sign) is the deflector/camera calibration. Even-order aberrations cancel in the +/- difference; the remaining odd
+terms (Cs theta^3) add only a few nm. A small tilt keeps the shift inside the field at micrometre defocus, a large
+tilt gives fine resolution (several pixels per 50 nm) near focus.
+
+Procedure:
+1. coarse pair A(+t1), B(-t1) at the start focus f0 -> s0, |df0| ~ |s0| * pixel / (2 t1) (sign still unknown);
+2. trial step to f1 = f0 - |df0| and one image C(-t1). Its shift against B is w t1 (df0 - df1) = +s0/2 if the step
+   went towards focus and -s0/2 if it went away; this settles the sign without a further image (low-pass
+   correlation, as the two images differ in focus);
+3. towards focus: one fine image D(+t2) at f1, paired with C, gives s1 = w (t1 + t2) df1. Away: a fine pair
+   (-t2, +t2) at f0 + |df0|. The known focus step between the coarse and the fine measurement calibrates w in situ
+   (secant on s / tilt), and the fine measurement gives the remaining defocus; a Newton step with a fresh fine
+   pair follows only if that correction is still large.
+If the sign cannot be confirmed (no common features), a coarse pair at f1 decides it as in the plain secant method.
+An empty view (hole: shot noise only, no pixel-to-pixel correlation) makes the stage step onto the film.
+"""
+import numpy as np
+from autoscript_tem_microscope_client.enumerations import CameraType
+from autoscript_tem_microscope_client.structures import Point, StagePosition
+from scipy import ndimage as ndi
+from skimage.registration import phase_cross_correlation
+
+SKILL = {"name": "tem_autofocus", "task": "tem_autofocus", "instrument": "TEM",
+         "description": "Focus the objective lens in TEM imaging by the beam-tilt image-shift method: coarse and "
+                        "fine +/- beam-tilt pairs, response calibrated in situ by a known focus step.",
+         "parameters": {"tilt_coarse_rad": 0.008, "tilt_fine_rad": 0.025, "size": 512, "exposure_s": 0.5,
+                        "redo_m": 80e-9}}
+
+
+class _Scope:
+    """Remembers the last written tilt and focus to skip redundant writes; counts images."""
+
+    def __init__(self, m, size, exposure):
+        self.m, self.size, self.exposure = m, size, exposure
+        self.d = m.optics.deflectors
+        self.f = m.optics.focusing.tem
+        try:
+            t = self.d.beam_tilt
+            self.t0 = (float(t.x), float(t.y))
+        except Exception:
+            self.t0 = (0.0, 0.0)
+        self.tilt = self.t0
+        self.focus = float(self.f.defocus)
+        self.px = None
+        self.n = 0
+
+    def set_tilt(self, theta):
+        t = (self.t0[0] + theta, self.t0[1])
+        if t != self.tilt:
+            self.d.beam_tilt = Point(t[0], t[1])
+            self.tilt = t
+
+    def set_focus(self, z):
+        z = float(z)
+        if z != self.focus:
+            self.f.defocus = z
+            self.focus = z
+
+    def grab(self, theta):
+        self.set_tilt(theta)
+        im = self.m.acquisition.acquire_camera_image(CameraType.BM_CETA, self.size, self.exposure)
+        self.n += 1
+        if self.px is None:
+            try:
+                self.px = float(im.metadata.binary_result.pixel_size.x)
+            except Exception:
+                self.px = None
+        return np.asarray(im.data, dtype=float)
+
+
+def _win(a):
+    a = a - a.mean()
+    return a * np.outer(np.hanning(a.shape[0]), np.hanning(a.shape[1]))
+
+
+def _shift(ref, mov):
+    """Position of the features in `ref` minus their position in `mov` (pixels, row/col)."""
+    sh, _, _ = phase_cross_correlation(_win(ref), _win(mov), upsample_factor=40)
+    return np.asarray(sh, dtype=float)
+
+
+def _shift_lowpass(ref, mov):
+    """Shift between images at very different focus: compare only the low-frequency (mass/amplitude) contrast."""
+    r, m = ndi.gaussian_filter(ref, 2.5), ndi.gaussian_filter(mov, 2.5)
+    sh, _, _ = phase_cross_correlation(_win(r), _win(m), upsample_factor=4, normalization=None)
+    return np.asarray(sh, dtype=float)
+
+
+def _textured(a):
+    """Lag-1 autocorrelation: ~0 for shot noise in an empty hole, 0.2-0.5 on carbon film or particles."""
+    a = a - a.mean()
+    v = a.var()
+    if not v > 0:
+        return False
+    r = ((a[:, :-1] * a[:, 1:]).mean() + (a[:-1] * a[1:]).mean()) / (2 * v)
+    return r > 0.06
+
+
+def _first_image(sc, theta, stage):
+    a = sc.grab(theta)
+    if stage is not None and not _textured(a):
+        for dx, dy in [(0.8e-6, 0), (-1.6e-6, 0), (0.8e-6, 0.8e-6), (0, -1.6e-6), (1.2e-6, 0.8e-6)]:
+            p = stage.position
+            stage.absolute_move(StagePosition(x=p.x + dx, y=p.y + dy))
+            a = sc.grab(theta)
+            if _textured(a):
+                break
+    return a
+
+
+def run(microscope, tilt_coarse_rad=0.008, tilt_fine_rad=0.025, size=512, exposure_s=0.5, redo_m=80e-9):
+    t1, t2 = float(tilt_coarse_rad), float(tilt_fine_rad)
+    sc = _Scope(microscope, size, exposure_s)
+    f0 = sc.focus
+    best = f0
+    trace = []
+    try:
+        try:
+            stage = microscope.specimen.stage
+        except Exception:
+            stage = None
+        A = _first_image(sc, +t1, stage)
+        B = sc.grab(-t1)
+        s0 = _shift(A, B)
+        g0 = s0 / (2 * t1)                               # = w * df0  (pixels per rad)
+        px = sc.px or 1e-9
+        mag = max(float(np.hypot(*s0)) * px / (2 * t1), 30e-9)
+        f1 = f0 - mag
+        sc.set_focus(f1)
+        C = sc.grab(-t1)
+        c = _shift_lowpass(C, B)                         # w*t1*(df0 - df1): +s0/2 towards focus, -s0/2 away
+        nh = float(np.hypot(*s0)) / 2
+        cos = float(c @ s0) / max(float(np.hypot(*c)) * 2 * nh, 1e-9)
+        ratio = float(np.hypot(*c)) / max(nh, 1e-9)
+        side = 0
+        if nh > 2 and 0.6 < ratio < 1.5 and abs(cos) > 0.85:
+            side = 1 if cos > 0 else -1
+        trace.append({"s0": s0.round(2).tolist(), "cross": c.round(2).tolist(), "side": side})
+        if side == 0:                                    # no common features: a coarse pair at f1 decides
+            E = sc.grab(+t1)
+            s1c = _shift(E, C)
+            side = 1 if float(np.hypot(*s1c)) < float(np.hypot(*s0)) else -1
+            trace.append({"s1_coarse": s1c.round(2).tolist(), "side": side})
+        if side > 0:                                     # f1 is near focus: fine image D(+t2) pairs with C(-t1)
+            ff = f1
+            D = sc.grab(+t2)
+            s1 = _shift(D, C)
+            g1 = s1 / (t1 + t2)
+        else:                                            # the step went away from focus: fine pair at f0 + |df0|
+            ff = f0 + mag
+            sc.set_focus(ff)
+            D = sc.grab(-t2)
+            E = sc.grab(+t2)
+            s1 = _shift(E, D)
+            g1 = s1 / (2 * t2)
+        # secant calibration of w from the coarse and fine pair (both normalised to s / 2t = w * df)
+        w = (g1 - g0) / (ff - f0)
+        ww = float(w @ w)
+        if not ww > 0:
+            raise RuntimeError("no response to the focus step")
+        df = float(g1 @ w) / ww
+        trace.append({"s_fine": s1.round(2).tolist(), "df_nm": round(df * 1e9, 1)})
+        cur = ff - df
+        best = cur
+        sc.set_focus(cur)
+        prev_g, prev_f = g1, ff
+        sgn = 1 if sc.tilt[0] > sc.t0[0] else -1
+        for _ in range(3):
+            if abs(df) < redo_m:
+                break
+            P = sc.grab(sgn * t2)
+            Q = sc.grab(-sgn * t2)
+            s = _shift(P, Q) * sgn
+            g = s / (2 * t2)
+            if abs(cur - prev_f) > 30e-9:
+                w2 = (g - prev_g) / (cur - prev_f)
+                if 0.25 * ww < float(w2 @ w2) < 4 * ww:
+                    w, ww = w2, float(w2 @ w2)
+            df = float(g @ w) / ww
+            trace.append({"s": s.round(2).tolist(), "df_nm": round(df * 1e9, 1)})
+            prev_g, prev_f = g, cur
+            cur = cur - df
+            best = cur
+            sc.set_focus(cur)
+            sgn = -sgn
+    except Exception as e:
+        trace.append({"error": repr(e)[:200]})
+    finally:
+        try:
+            sc.set_tilt(0.0)
+        except Exception:
+            pass
+    try:
+        sc.set_focus(best)
+    except Exception:
+        pass
+    return {"defocus_m": float(best), "images": sc.n, "trace": trace}

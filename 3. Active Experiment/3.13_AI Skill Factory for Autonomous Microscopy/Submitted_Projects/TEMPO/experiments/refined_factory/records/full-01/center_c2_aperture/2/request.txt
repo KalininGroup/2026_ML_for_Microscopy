@@ -1,0 +1,54 @@
+Write one short Python function def choose(xs, ys): for an offline TEM simulator. Return raw Python only. Both args are numeric lists. Use numeric literals up to 1e9, assignments, if, return, arithmetic except **, tuples, indexing, booleans. Only calls allowed: abs,len,range,int,float,round,sum,min,max,sorted,sqrt. No attributes, strings, imports, annotations, comprehensions, mutation, nested functions, exceptions or while. Loops only for i in range(len(xs)) or for v in xs or ys. No explanations. xs and ys contain 1 to 46 pairwise slopes of beam walk on the respective axes. Design a robust two-axis estimator resistant to gross outliers (median, optionally refine with robust residual weights). Target slopes (1600,-1200), response per micrometer (+348,-348). Return tuple of signed corrections in micrometers, each clipped to +/-9. Constant data must give exact linear correction. No loops over both axes together unless simple.
+Fix previous code:
+def choose(xs, ys):
+    sx = sorted(xs)
+    sy = sorted(ys)
+    nx = len(sx)
+    ny = len(sy)
+    if nx % 2 == 1:
+        mx = sx[nx // 2]
+    else:
+        mx = (sx[nx // 2 - 1] + sx[nx // 2]) / 2
+    if ny % 2 == 1:
+        my = sy[ny // 2]
+    else:
+        my = (sy[ny // 2 - 1] + sy[ny // 2]) / 2
+    wsum_x = 0
+    wcnt_x = 0
+    for v in xs:
+        d = v - mx
+        if d < 0:
+            d = -d
+        w = 1 / (1 + d)
+        wsum_x = wsum_x + w * v
+        wcnt_x = wcnt_x + w
+    if wcnt_x > 0:
+        rx = wsum_x / wcnt_x
+    else:
+        rx = mx
+    wsum_y = 0
+    wcnt_y = 0
+    for v in ys:
+        d = v - my
+        if d < 0:
+            d = -d
+        w = 1 / (1 + d)
+        wsum_y = wsum_y + w * v
+        wcnt_y = wcnt_y + w
+    if wcnt_y > 0:
+        ry = wsum_y / wcnt_y
+    else:
+        ry = my
+    cx = (1600 - rx) / 348
+    cy = (-1200 - ry) / 348
+    if cx > 9:
+        cx = 9
+    if cx < -9:
+        cx = -9
+    if cy > 9:
+        cy = 9
+    if cy < -9:
+        cy = -9
+    return (cx, cy)
+Failed test: ValueError: xs=[5776] ys=[2976] wanted (-9, 9) got (-9, -9)
+Divide target minus measured by NEGATIVE 348 for Y. Use plain median for exact outlier rejection.

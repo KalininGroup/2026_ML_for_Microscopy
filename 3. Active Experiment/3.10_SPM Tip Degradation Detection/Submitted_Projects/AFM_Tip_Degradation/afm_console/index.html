@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AFM scan control · Les Fortiches</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css">
+<script src="app.js" defer></script></head><body>
+<header><div class="brand"><span class="tag">LES FORTICHES · CHALLENGE 3.10</span><h1>AFM tip degradation</h1><p class="sub">Simulated acquisition · Trace and retrace</p></div><nav><button id="about" aria-haspopup="dialog">Method</button></nav></header>
+<main>
+<form id="settings" class="controls">
+<label>Surface<select name="sample"><option value="beads">Beads</option><option value="linear_fibers">Linear fibers</option><option value="circular_fibers">Circular fibers</option><option value="pores">Pores</option><option value="bacteria">Bacteria</option><option value="grating">Grating</option></select></label>
+<label>Simulated tip<select name="fault"><option value="clean">Clean</option><option value="gradual_blunting">Gradual wear</option><option value="abrupt_fracture" selected>Fracture</option><option value="double_tip">Double tip</option><option value="debris_pickup">Debris pickup</option></select></label>
+<label>Pixel size<select name="pitch"><option value="1">1 nm</option><option value="5">5 nm</option></select></label>
+<label>Seed<input name="seed" type="number" min="0" max="2147483647" value="42" required></label>
+<label class="check"><input name="auto" type="checkbox" checked> Auto rescan at 90°</label>
+<label title="Pause for review above this experimental threshold">RMS tolerance (nm)<input name="tolerance" type="number" min="0.001" max="100" step="any" value="2" required></label>
+<button class="primary" id="start">Start scan</button></form>
+<div class="workspace">
+<section class="viewer">
+<div class="bar"><strong id="status" role="status">Ready</strong><span id="count">0 / 1,024 lines</span>
+<div class="actions"><button id="pause" disabled>Pause</button><button id="stop" disabled>Stop</button><button id="export" disabled>Export NPZ</button></div></div>
+<progress id="progress" value="0" max="1024" aria-label="Lines acquired"></progress>
+<div class="maps">
+<figure><div class="title"><h2>Measured height</h2><span>0° · trace/retrace mean</span></div>
+<div class="frame"><canvas id="raw" width="512" height="512" aria-label="Acquired height map"></canvas><i class="cursor" id="rawLine" aria-hidden="true" hidden></i><span id="blank">Start a simulated scan</span></div>
+<figcaption id="rawScale">Height in nm</figcaption></figure>
+<figure><div class="title"><label for="view">Compare</label><select id="view"><option value="diagnostic">90° rescan</option><option value="surface">Reconstructed surface</option></select></div>
+<div class="frame"><canvas id="other" width="512" height="512" aria-label="Comparison height map"></canvas><i class="cursor" id="otherLine" aria-hidden="true" hidden></i><span id="waiting">Waiting for the first alert</span></div>
+<figcaption id="otherScale">Aligned to the original scan</figcaption></figure></div>
+<div class="plot">
+<div class="bar inspect" role="group" aria-label="Inspect acquired lines">
+<label for="line">Line</label><input id="line" type="number" step="1" min="0" max="0" disabled>
+<button id="prev" aria-label="Previous line" disabled>Prev</button><button id="next" aria-label="Next line" disabled>Next</button>
+<output id="reading" for="line">Score —</output>
+<div class="zoom"><button id="jumpAlert" disabled>First alert</button><button id="jumpOnset" disabled>Onset</button><button id="latest" disabled>Latest</button></div>
+</div>
+<div class="title"><h2>Degradation score</h2><span>Alert above 0.5</span></div><canvas id="signal" width="1024" height="110" aria-label="Degradation probability by scan line"></canvas><div class="axis"><span>Line 0</span><span>512</span><span>1,023</span></div></div>
+</section>
+<aside>
+<div class="metrics"><div><span>First alert · line</span><b id="alertLine">—</b></div><div><span>Latest score</span><b id="score">—</b></div></div>
+<div class="info"><h2>Tip condition</h2><dl><dt id="stage">Provisional</dt><dd id="className">—</dd><dt>Simulated tip</dt><dd id="simulated">After completion</dd><dt>Simulated onset</dt><dd id="truth">After completion</dd><dt>Delay</dt><dd id="delay">—</dd></dl></div>
+<div class="info"><h2>Perpendicular check</h2><dl><dt>Overlap RMS</dt><dd id="rms">—</dd></dl>
+<p id="decision">A 90° rescan checks the first alert. Acquisition pauses if the height difference exceeds the tolerance.</p></div>
+<div class="info"><h2>Effective tip radius</h2><canvas id="radius" width="512" height="120" aria-label="Estimated tip radius by scan line"></canvas><p id="radiusNote">Estimated after completion for wear and fracture.</p></div>
+<div class="info"><h2>Decision log</h2><ol id="events" aria-live="polite"></ol></div>
+</aside></div>
+<footer>Public AFM digital twin · 1,024 × 1,024 pixels · Zero-based lines · Experimental control rule, excluded from blind scoring.</footer>
+</main>
+<dialog id="method" aria-labelledby="methodTitle">
+<form method="dialog"><button autofocus>Close</button></form>
+<h2 id="methodTitle">AFM tip monitoring</h2>
+<h3>Detecting a change</h3>
+<p>The detector reads each simulated trace and retrace together. The first score above 0.5 triggers an alert. The predicted tip condition remains provisional until the scan ends.</p>
+<h3>Checking the alert</h3>
+<p>With automatic rescanning enabled, the simulator scans the same surface at 90°. After alignment and height offset correction, the root mean square (RMS) height difference over the overlap determines whether acquisition pauses for review.</p>
+<h3>Measuring delay</h3>
+<p>After completion, compare the first alert with the simulated onset. Their difference gives the delay in lines. The blind evaluation uses recorded scans and produces a prediction CSV without rescanning.</p>
+</dialog></body></html>

@@ -1,0 +1,152 @@
+Repair a numerical function for an offline TEM simulator task: "TEM autofocus".
+Contract: xs, ys = previous lens offsets (nm, relative to the initial setting) and image contrast (std/mean of a central patch). Return (next_offset_nm, False) to measure again or (estimated_minimum_nm, True) to finish. Allowed offsets [-3800, 3800]; hard cap 17 frames; never repeat an offset.
+Allowed syntax: numeric literals up to 1e9, assignments, if, return, arithmetic except **, tuples, indexing, booleans, loops only
+`for i in range(len(xs))` or `for v in xs/ys`. Allowed calls only: abs,len,range,int,float,round,sum,min,max,sorted,sqrt.
+No attributes, strings, imports, annotations, comprehensions, mutation, nested functions, exceptions or while.
+Return raw Python source of exactly one function `def choose(xs, ys):` and nothing else.
+
+Structured diagnosis of the previous candidate (machine generated from observed data):
+[
+ {
+  "task": "tem_autofocus",
+  "seed": null,
+  "code": "DUPLICATE_MEASUREMENT",
+  "category": "Duplicate autofocus measurement",
+  "stage": "oracle",
+  "observable_evidence": [
+   "oracle: ORACLE_DUPLICATE_OR_BUDGET: Duplicate or frame-budget error at target -2825, history [-3000.0, -2000.0, -1000.0, 0.0, 1000.0, 2000.0, 3000.0, -3300.0, -2700.0]"
+  ],
+  "likely_causes": [
+   "Planner proposed a repeated offset or exceeded the 17-frame cap"
+  ],
+  "confidence": "medium",
+  "uncertainty": "failing case is exact, but the underlying reason is inferred",
+  "suggested_repair_strategies": [
+   "Use fixed refinement centres and a bounded frame count"
+  ],
+  "recommended_additional_experiments": [
+   "Re-run the sandbox oracle on the repaired candidate"
+  ],
+  "automatic_repair_appropriate": true,
+  "automatic_repair_rationale": "model-visible failure with an exact, cheap-to-verify test",
+  "source": "factory_rule",
+  "diagnosis_id": "29834457f38f"
+ }
+]
+
+Development observations and calibration for this task and benchmark profile (numbers only):
+{"v4_failure_categories": [{"category": "Simulator initialization failure", "repair": "Check pinned environment and ports"}, {"category": "Duplicate acquisition", "repair": "Reject duplicates before updating"}, {"category": "Excessive acquisition budget", "repair": "Cap retries and count all acquisitions"}, {"category": "Insufficient image contrast", "repair": "Reject blank data and bound contrast recovery"}, {"category": "Invalid displacement", "repair": "Check units, tilt span and transverse shift"}, {"category": "Excessive correction", "repair": "Reject before moving"}, {"category": "Low-confidence registration", "repair": "Require independent evidence with bounded retry"}, {"category": "Beam clipping", "repair": "Reject truncated discs and try a wider field once"}, {"category": "Wrong correction direction", "repair": "Audit sign and coordinate transform"}, {"category": "Incorrect calibration", "repair": "Recheck geometry and gain"}, {"category": "Failure to converge", "repair": "Bound iteration and require residual evidence"}, {"category": "Runtime exception", "repair": "Restore prior settings and propagate the error"}]}
+
+Earlier attempts for this task (hash, outcome, key numbers). Do not repeat an equivalent function:
+[{"hash": "", "outcome": "parse_error", "failure": "empty reply", "clean_rate": null, "score": null}, {"hash": "d64e967a30", "outcome": "rejected_validation", "failure": "FORBIDDEN_SYNTAX: FunctionDef is not allowed", "clean_rate": null, "score": null}, {"hash": "3b4c7beaed", "outcome": "rejected_oracle", "failure": "ORACLE_DUPLICATE_OR_BUDGET: Duplicate or frame-budget error at target -2825, history [-3000.0, -2000.0, -1000.0, 0.0, 1000.0, 2000.0, 3000.0, -3300.0, -2700.0]", "clean_rate": null, "score": null}]
+
+Previous source:
+def choose(xs, ys):
+    n = len(xs)
+    coarse = [-3000,-2000,-1000,0,1000,2000,3000]
+    if n < 7:
+        return (coarse[n], False)
+
+    best_i = 0
+    best_v = ys[0]
+    for i in range(n):
+        if ys[i] < best_v:
+            best_v = ys[i]
+            best_i = i
+    coarse_best = xs[best_i]
+
+    c1 = coarse_best - 300
+    c2 = coarse_best + 300
+    c3 = coarse_best - 600
+    c4 = coarse_best + 600
+    if c1 < -3800:
+        c1 = -3800
+    if c2 > 3800:
+        c2 = 3800
+    if c3 < -3800:
+        c3 = -3800
+    if c4 > 3800:
+        c4 = 3800
+
+    if n < 11:
+        cands = [c1, c2, c3, c4]
+        idx = n - 7
+        c = cands[idx]
+        dup = False
+        for x in xs:
+            if abs(x - c) < 1:
+                dup = True
+        if not dup:
+            return (c, False)
+        return (c, False)
+
+    best11_i = 0
+    best11_v = ys[0]
+    for i in range(11):
+        if ys[i] < best11_v:
+            best11_v = ys[i]
+            best11_i = i
+    fine_best = xs[best11_i]
+
+    f1 = fine_best - 80
+    f2 = fine_best + 80
+    f3 = fine_best - 160
+    f4 = fine_best + 160
+    if f1 < -3800:
+        f1 = -3800
+    if f2 > 3800:
+        f2 = 3800
+    if f3 < -3800:
+        f3 = -3800
+    if f4 > 3800:
+        f4 = 3800
+
+    if n < 15:
+        cands = [f1, f2, f3, f4]
+        idx = n - 11
+        c = cands[idx]
+        dup = False
+        for x in xs:
+            if abs(x - c) < 1:
+                dup = True
+        if dup:
+            return (fine_best, True)
+        return (c, False)
+
+    final_i = 0
+    final_v = ys[0]
+    for i in range(len(xs)):
+        if ys[i] < final_v:
+            final_v = ys[i]
+            final_i = i
+    final_x = xs[final_i]
+
+    left_x = final_x
+    left_y = final_v
+    right_x = final_x
+    right_y = final_v
+    for i in range(len(xs)):
+        if xs[i] < final_x and xs[i] > left_x - 1000:
+            if left_x == final_x or xs[i] > left_x:
+                left_x = xs[i]
+                left_y = ys[i]
+        if xs[i] > final_x and xs[i] < right_x + 1000:
+            if right_x == final_x or xs[i] < right_x:
+                right_x = xs[i]
+                right_y = ys[i]
+
+    if left_x != final_x and right_x != final_x:
+        denom = (left_y - 2.0*final_v + right_y)
+        if denom > 0.00001 or denom < -0.00001:
+            offset = 0.5*(left_x - right_x)*(left_y - right_y)
+            offset = offset / denom
+            estimate = final_x + 0.5*offset
+            if estimate < -3800:
+                estimate = -3800
+            if estimate > 3800:
+                estimate = 3800
+            return (estimate, True)
+
+    return (final_x, True)
+
+Make the smallest change that addresses the diagnosed evidence. Do not special-case seeds or constants that only fit the evidence above.

@@ -1,0 +1,111 @@
+Design a new numerical control algorithm for simulated transmission electron microscope autofocus. Respond ONLY with Python source defining a single function choose(xs, ys). No imports, markdown or prose. xs and ys are equal length lists of previous offsets in nanometres relative to initial lens setting and measured contrast (standard deviation divided by mean of central image patch). Both start empty. Return (next_offset_nm, False) to measure a new point OR (estimated_minimum_nm, True) to finish. Make decisions from the full history. Hard cap 17 measurements, target 12-15. The true minimum is anywhere from -3000 to +3000 nm. Retain coverage. Allowed offsets [-3800,3800]. Contrast has noise and local extrema. Lower is better near focus on a thin phase specimen. Aim for <35 nm absolute error and never >=50 nm. A proven coarse grid is -3000 to +3000 in 1000 nm steps; refine around its winner with 300 and 80 nm spacing. Improve efficiency with an adaptive design. Beware edges. Never measure a duplicate. Pure Python arithmetic only. Allowed: if, for over bounded range, assignment, list/tuple literals, subscripts, comparisons, return. Calls only len, range, abs, min, max, float, int, round, sum. No attributes, lambda, comprehensions, exponentiation, strings, while, helper functions, decorators or keyword arguments. Use explicit loops to locate minima. Keep under 55 lines.
+
+Previous failure: ValueError: Duplicate or frame budget error at target -2825, history [-3000.0, -2000.0, -1000.0, 0.0, 1000.0, 2000.0, 3000.0, -3300.0, -2700.0]
+Write a fresh compact function. Freeze coarse winner via range(7) ONLY. Use offsets [-300,300,-600,600] then choose winner via range(11) ONLY. Use offsets [-80,80,-160,160]. Use best of all 15 at end. No duplicate checks needed with fixed centers. For interpolation only use equally spaced neighbors at +/-80 nm, delta=40*(leftY-rightY)/(leftY-2*bestY+rightY), otherwise use best sample directly. Keep it compact, under 40 lines. No nested functions. Previous code:
+def choose(xs, ys):
+    n = len(xs)
+    coarse = [-3000,-2000,-1000,0,1000,2000,3000]
+    if n < 7:
+        return (coarse[n], False)
+
+    best_i = 0
+    best_v = ys[0]
+    for i in range(n):
+        if ys[i] < best_v:
+            best_v = ys[i]
+            best_i = i
+    coarse_best = xs[best_i]
+
+    c1 = coarse_best - 300
+    c2 = coarse_best + 300
+    c3 = coarse_best - 600
+    c4 = coarse_best + 600
+    if c1 < -3800:
+        c1 = -3800
+    if c2 > 3800:
+        c2 = 3800
+    if c3 < -3800:
+        c3 = -3800
+    if c4 > 3800:
+        c4 = 3800
+
+    if n < 11:
+        cands = [c1, c2, c3, c4]
+        idx = n - 7
+        c = cands[idx]
+        dup = False
+        for x in xs:
+            if abs(x - c) < 1:
+                dup = True
+        if not dup:
+            return (c, False)
+        return (c, False)
+
+    best11_i = 0
+    best11_v = ys[0]
+    for i in range(11):
+        if ys[i] < best11_v:
+            best11_v = ys[i]
+            best11_i = i
+    fine_best = xs[best11_i]
+
+    f1 = fine_best - 80
+    f2 = fine_best + 80
+    f3 = fine_best - 160
+    f4 = fine_best + 160
+    if f1 < -3800:
+        f1 = -3800
+    if f2 > 3800:
+        f2 = 3800
+    if f3 < -3800:
+        f3 = -3800
+    if f4 > 3800:
+        f4 = 3800
+
+    if n < 15:
+        cands = [f1, f2, f3, f4]
+        idx = n - 11
+        c = cands[idx]
+        dup = False
+        for x in xs:
+            if abs(x - c) < 1:
+                dup = True
+        if dup:
+            return (fine_best, True)
+        return (c, False)
+
+    final_i = 0
+    final_v = ys[0]
+    for i in range(len(xs)):
+        if ys[i] < final_v:
+            final_v = ys[i]
+            final_i = i
+    final_x = xs[final_i]
+
+    left_x = final_x
+    left_y = final_v
+    right_x = final_x
+    right_y = final_v
+    for i in range(len(xs)):
+        if xs[i] < final_x and xs[i] > left_x - 1000:
+            if left_x == final_x or xs[i] > left_x:
+                left_x = xs[i]
+                left_y = ys[i]
+        if xs[i] > final_x and xs[i] < right_x + 1000:
+            if right_x == final_x or xs[i] < right_x:
+                right_x = xs[i]
+                right_y = ys[i]
+
+    if left_x != final_x and right_x != final_x:
+        denom = (left_y - 2.0*final_v + right_y)
+        if denom > 0.00001 or denom < -0.00001:
+            offset = 0.5*(left_x - right_x)*(left_y - right_y)
+            offset = offset / denom
+            estimate = final_x + 0.5*offset
+            if estimate < -3800:
+                estimate = -3800
+            if estimate > 3800:
+                estimate = 3800
+            return (estimate, True)
+
+    return (final_x, True)

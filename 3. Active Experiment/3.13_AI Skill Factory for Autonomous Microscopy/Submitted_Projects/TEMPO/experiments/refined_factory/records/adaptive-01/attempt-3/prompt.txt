@@ -1,0 +1,73 @@
+Design a new numerical control algorithm for simulated transmission electron microscope autofocus. Respond ONLY with Python source defining a single function choose(xs, ys). No imports, markdown or prose. xs and ys are equal length lists of previous offsets in nanometres relative to initial lens setting and measured contrast (standard deviation divided by mean of central image patch). Both start empty. Return (next_offset_nm, False) to measure a new point OR (estimated_minimum_nm, True) to finish. Make decisions from the full history. Hard cap 17 measurements, target 12-15. The true minimum is anywhere from -3000 to +3000 nm. Retain coverage. Allowed offsets [-3800,3800]. Contrast has noise and local extrema. Lower is better near focus on a thin phase specimen. Aim for <35 nm absolute error and never >=50 nm. A proven coarse grid is -3000 to +3000 in 1000 nm steps; refine around its winner with 300 and 80 nm spacing. Improve efficiency with an adaptive design. Beware edges. Never measure a duplicate. Pure Python arithmetic only. Allowed: if, for over bounded range, assignment, list/tuple literals, subscripts, comparisons, return. Calls only len, range, abs, min, max, float, int, round, sum. No attributes, lambda, comprehensions, exponentiation, strings, while, helper functions, decorators or keyword arguments. Use explicit loops to locate minima. Keep under 55 lines.
+
+Repair these failures: Nested helper dup violates the interface. The moving center also makes asymmetric sampling: measure four offsets +/-300,+/-600 around a FIXED coarse winner, then +/-80,+/-160 around FIXED best of first 11. Interpolate the final local minimum carefully or finish at the best sampled position. Do not declare helper functions.
+Prior draft:
+def choose(xs, ys):
+    n = len(xs)
+    coarse = [-3000,-2000,-1000,0,1000,2000,3000]
+    if n < 7:
+        return (coarse[n], False)
+
+    best_i = 0
+    best_v = ys[0]
+    for i in range(n):
+        if ys[i] < best_v:
+            best_v = ys[i]
+            best_i = i
+    best_x = xs[best_i]
+
+    def dup(cands):
+        pass
+
+    cand1 = best_x - 300
+    cand2 = best_x + 300
+    if cand1 < -3800:
+        cand1 = -3800
+    if cand2 > 3800:
+        cand2 = 3800
+
+    if n < 9:
+        for c in [cand1, cand2]:
+            used = False
+            for x in xs:
+                if abs(x - c) < 1:
+                    used = True
+            if not used:
+                return (c, False)
+        return (best_x, True)
+
+    cand3 = best_x - 80
+    cand4 = best_x + 80
+    if cand3 < -3800:
+        cand3 = -3800
+    if cand4 > 3800:
+        cand4 = 3800
+
+    if n < 11:
+        for c in [cand3, cand4]:
+            used = False
+            for x in xs:
+                if abs(x - c) < 1:
+                    used = True
+            if not used:
+                return (c, False)
+        return (best_x, True)
+
+    cand5 = best_x - 30
+    cand6 = best_x + 30
+    if cand5 < -3800:
+        cand5 = -3800
+    if cand6 > 3800:
+        cand6 = 3800
+
+    if n < 13:
+        for c in [cand5, cand6]:
+            used = False
+            for x in xs:
+                if abs(x - c) < 1:
+                    used = True
+            if not used:
+                return (c, False)
+        return (best_x, True)
+
+    return (best_x, True)

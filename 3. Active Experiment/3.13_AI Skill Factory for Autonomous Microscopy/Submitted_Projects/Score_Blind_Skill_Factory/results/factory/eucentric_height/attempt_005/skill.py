@@ -1,0 +1,167 @@
+"""Eucentric height by the stage-tilt parallax (TEM, Au on holey carbon).
+
+Physics: a specimen point at height e above the tilt axis moves sideways by e*sin(alpha) when the stage tilts
+by alpha. Two images at alpha_a and alpha_b are shifted by D = e*(sin a_b - sin a_a)/pixel along the image
+direction perpendicular to the tilt axis. The eucentric height is the Z at which D vanishes; D is linear in Z
+with a known slope magnitude 1/pixel per unit sin (pixel size is read from the image metadata, and the stage's
+read-back tilt is used, because small tilts land up to ~0.03 deg short). Only the direction and the sign of the
+slope are instrument-specific; they come from the measurements.
+The specimen (thin carbon, Au particles) is a weak phase object: in focus it shows almost no contrast, so the
+objective is defocused on purpose (-30 um) while measuring. The lens defocus does not change the geometric
+parallax (a beam-tilt-induced image shift is the same in both images of a pair and cancels).
+
+Steps (about 46 kx, beam spread to fill the field, 2 s exposure against shot noise):
+ 1. pair at +-0.1 deg at the start Z -> D1 gives |e| (to ~1 %) and the parallax direction; sign unknown.
+ 2. move Z by +|e| (guess), pair at +-1.5 deg. If the guess was right the parallax is small and measured
+    precisely -> final correction. If it was wrong the parallax is far outside the field (no correlation peak)
+    or twice the first one: go to the other side and measure once more.
+ Then tilt back to 0, objective focus, magnification and intensity back to where they were.
+"""
+import math
+import time
+
+import numpy as np
+from scipy import ndimage as ndi
+from skimage.registration import phase_cross_correlation
+from autoscript_tem_microscope_client.enumerations import CameraType
+from autoscript_tem_microscope_client.structures import StagePosition
+
+SKILL = {"name": "eucentric_height", "task": "eucentric_height", "instrument": "TEM",
+         "description": "Set the stage Z to the eucentric height from the image parallax of stage tilt pairs.",
+         "parameters": {"mag": 46000, "exposure": 2.0, "size": 512, "lens_defocus_um": -30.0,
+                        "alpha1_deg": 0.1, "alpha2_deg": 1.5, "max_pairs": 4}}
+
+Q_MIN = 15.0          # correlation peak / rms below this: the two images do not overlap
+MAX_PX = 110         # largest parallax (px of 512) still measured reliably by phase correlation
+SIG_PX = 0.2          # typical error of the sub-pixel shift (px)
+
+
+def _log(*a):
+    print(*a, flush=True)
+
+
+def _acq(m, size, exposure):
+    im = m.acquisition.acquire_camera_image(CameraType.BM_CETA, size, exposure)
+    px = float(im.metadata.binary_result.pixel_size.x)
+    return np.asarray(im.data, dtype=float), px
+
+
+def _prep(a):
+    a = a / max(float(a.mean()), 1e-9)
+    hp = ndi.gaussian_filter(a, 1.5) - ndi.gaussian_filter(a, 20)
+    return hp * np.outer(np.hanning(a.shape[0]), np.hanning(a.shape[1]))
+
+
+def _shift(a, b):
+    """Shift (rows, cols) between two images, and a peak quality (peak / rms of the correlation map)."""
+    A, B = _prep(a), _prep(b)
+    sh, _, _ = phase_cross_correlation(A, B, upsample_factor=20, normalization=None)
+    cc = np.abs(np.fft.ifft2(np.fft.fft2(A) * np.conj(np.fft.fft2(B))))
+    return np.array(sh, dtype=float), float(cc.max() / (cc.std() + 1e-12))
+
+
+def _tilt(m, a_rad):
+    m.specimen.stage.absolute_move(StagePosition(a=float(a_rad)))
+    return float(m.specimen.stage.position.a)
+
+
+class _Pairs:
+    """Tilt pairs in alternating order (saves a tilt move). Returns parallax in px per unit sin difference."""
+
+    def __init__(self, m, size, exposure):
+        self.m, self.size, self.exp, self.sign, self.px, self.n = m, size, exposure, 1.0, None, 0
+
+    def measure(self, alpha):
+        t = time.time()
+        sgn = self.sign
+        aa = _tilt(self.m, -sgn * alpha)
+        ima, px = _acq(self.m, self.size, self.exp)
+        ab = _tilt(self.m, sgn * alpha)
+        imb, _ = _acq(self.m, self.size, self.exp)
+        self.sign, self.px, self.n = -sgn, px, self.n + 2
+        if sgn > 0:
+            sh, q = _shift(ima, imb)
+            s = math.sin(ab) - math.sin(aa)
+        else:                                           # taken at (+a, -a): order as (-a, +a)
+            sh, q = _shift(imb, ima)
+            s = math.sin(aa) - math.sin(ab)
+        self.last_sin = abs(s)
+        _log(f"  pair {math.degrees(alpha):.2f}deg took {time.time()-t:.1f}s D={sh} q={q:.1f} sin={s:.5f}")
+        return sh / s, q
+
+
+def run(microscope, mag=46000, exposure=2.0, size=512, lens_defocus_um=-30.0, alpha1_deg=0.1, alpha2_deg=1.5,
+        max_pairs=4):
+    m = microscope
+    t0 = time.time()
+    o = m.optics
+    st = m.specimen.stage
+    mag0, int0, df0 = o.magnification.value, o.intensity, o.focusing.tem.defocus
+    z0 = float(st.position.z)
+    zbest = z0
+    out = {"z_start_m": z0}
+    P = None
+    try:
+        mags = list(o.magnification.available_values)
+        o.magnification.value = min(mags, key=lambda v: abs(math.log(v.nominal / mag)))
+        o.intensity = max(min(int0 + 0.4, 1.0), 0.85)    # spread the beam well past crossover: even field
+        o.focusing.tem.defocus = lens_defocus_um * 1e-6
+        P = _Pairs(m, size, exposure)
+        a2 = math.radians(alpha2_deg)
+
+        D1, q1 = P.measure(math.radians(alpha1_deg))
+        px = P.px
+        e_abs = float(np.hypot(*D1)) * px                  # |z - z_euc| at the start
+        _log(f"pair1 z={z0*1e6:.2f}um |e|={e_abs*1e6:.2f}um q={q1:.1f}")
+        if e_abs > 0.3e-6:
+            u = D1 / np.hypot(*D1)                          # parallax direction for z - z_euc of unknown sign
+            # hypothesis s: z_euc = z0 - s*e_abs, i.e. D = s*u/px * (z - z_euc)
+            z = z0 + e_abs                                  # guess: z_euc above (sign -1)
+            st.absolute_move(StagePosition(z=float(z)))
+            # tilt small enough that even a wrong guess (z - z_euc = 2|e|) keeps the parallax inside the field
+            a_safe = min(a2, math.asin(min(1.0, MAX_PX * px / (2 * 2 * e_abs))))
+            D, q = P.measure(a_safe)
+            r_right = float(np.hypot(*D)) * px              # ~0 if the guess was right
+            r_wrong = float(np.hypot(*(D * px - 2 * e_abs * u)))   # ~0 if it was wrong
+            sgn = -1.0 if r_right <= r_wrong else 1.0
+            _log(f"pair2 {math.degrees(a_safe):.3f}deg q={q:.1f} r_right={r_right*1e6:.2f}um r_wrong={r_wrong*1e6:.2f}um -> sign {sgn:+.0f}")
+            for i in range(max_pairs - 1):
+                e = float(D @ (sgn * u)) * px              # z - z_euc along the measured direction
+                perp = float(D[0] * u[1] - D[1] * u[0]) * px
+                sig = SIG_PX * px / P.last_sin               # expected error of e from this pair
+                _log(f"  z={z*1e6:.2f}um e={e*1e6:.3f}um perp={perp*1e6:.3f}um sigma={sig*1e6:.3f}um q={q:.1f}")
+                if q < Q_MIN:
+                    break                                   # no usable measurement: keep the best so far
+                zbest = z - e
+                if abs(e) < 1.5e-6 and sig < 0.1e-6:
+                    break
+                if i == max_pairs - 2:
+                    break
+                z = zbest
+                st.absolute_move(StagePosition(z=float(z)))
+                # next tilt: as large as the remaining uncertainty allows
+                unc = 0.02 * abs(e) + 5 * sig + 0.5e-6
+                D, q = P.measure(min(a2, math.asin(min(1.0, MAX_PX * px / (2 * unc)))))
+        out.update(z_euc_m=float(zbest), e_start_abs_m=e_abs)
+    except Exception as ex:                                 # keep the best estimate, never stop with an error
+        out["error"] = repr(ex).encode("ascii", "replace").decode()
+    finally:
+        try:
+            m.specimen.stage.absolute_move(StagePosition(z=float(zbest), a=0.0))
+        except Exception:
+            pass
+        try:
+            o.focusing.tem.defocus = df0
+        except Exception:
+            pass
+        try:
+            o.intensity = int0
+        except Exception:
+            pass
+        try:
+            o.magnification.value = mag0
+        except Exception:
+            pass
+    out["images"] = P.n if P else 0
+    out["seconds"] = time.time() - t0
+    return out

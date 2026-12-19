@@ -1,0 +1,141 @@
+--- 
++++ 
+@@ -3 +3,54 @@
+-Status of this version (loop 3 try 3): the scored behaviour is IDENTICAL to loop 3 try 2 (USE_EXTENT_SIZE = False).
++Change in this version (loop 4 try 3; rod / needle tasks only, round-particle tasks are untouched)
++- Physical cause (ground truth was used only offline to find it; the skill does not use it): the size of a rod comes from
++  the outline of an object only 1.5-4 px wide, taken at half of the (noise-biased) depth of its darkest pixel. The
++  estimate is therefore noisy AND biased low: on the rod task of seed 257 the estimated volume-equivalent diameter was
++  ~0.6 x the true one (offline, one seed), and 105 of the 123 wanted rods that had a candidate were rejected as "too
++  small" by the symmetric size window. Aspect ratio, in contrast, was unbiased on the median (ratio 0.97, wide scatter).
++- Fix 1 (size window, asymmetric): a candidate is accepted when its size estimate lies within NEEDLE_K_LO = 2 measured
++  one-view scatters below the wanted lower limit (a 2-sigma acceptance for a noisy estimate that is known to err low),
++  and within 1 scatter above the upper limit. The scatter is measured in the images (objects seen in >= 2 views, as
++  before), not fitted; with 0.165 it gives lower limit 0.67 x size_min.
++- Fix 2 (aspect): the measured aspect must reach the stated lower limit (before 0.8 x). A noisy ring around a round
++  object or a rim piece often has a measured aspect of 2.4-3 and made up a large part of the false list.
++- Fix 3 (persistence): a rod must be reproducible. A real rod is seen again in every overlapping tile (independent shot
++  noise) and gives several peaks along its length, whereas a shot-noise or texture peak does not repeat. A candidate
++  must have at least NEEDLE_MIN_VIEWS = 2 merged detections. Cost: a rod lying in the part of the area covered by a
++  single tile and giving a single peak is lost (included in the offline recall below).
++- Offline replay on the saved candidates of seed 257 (before the rim veto, selection only, grader matching): the old
++  rule gave P 0.33 / R 0.41 / F1 0.37; fixes 1-3 give P 0.43 / R 0.61 / F1 0.51. The rim veto (previous version) raised
++  the precision of a graded run by ~0.13 on top. These are offline numbers on ONE seed; the design numbers of earlier
++  tries read 10-20 % high against the graded runs, so no pass is claimed. If the 2-sigma side is wrong for another
++  estimator bias, the measured scatter limits it to at most 0.5 x size_min.
++- Not changed: round-particle tasks (aspect < 2): detection, size estimate and selection are as in the previous version.
++  Au 10-30 nm (aspect 1-1.6) remains below the detection limit of the amplitude contrast at an acceptable dose (six
++  tries, F1 ~ 0.02): the skill returns what passes its threshold and says so in `note`.
++
++Change in the previous version (loop 4 try 2): support-film edges (rims of the holes) no longer produce particle candidates.
++- Cause (physical; ground truth was used only offline to find it, the skill does not use it): the specimen is a thin
++  support film with round holes 1-2.4 um across. A hole is ~0.2 % brighter than the film (large-scale step, measured:
++  step ~6 x the noise of a 48 nm smoothed image), and its edge carries a thin dark line of film thickness steps and
++  Fresnel fringes. The matched filter finds a chain of dark "particles" along every edge, and a long thin dark line
++  also passes the rod test (aspect >= 3) with a rod-like volume. On the rod task of seed 257 about 150 of the 382
++  returned positions lay on hole edges and only 5-8 of them matched a wanted rod (a normal match rate is 38 %),
++  i.e. ~40 % of the list was false and nothing was wanted there. (Earlier attempts masked every large-scale
++  brightness step plus dropped weak peaks; that covered 13 % of the frame and removed real cubes, so it was dropped.
++  This version only uses long, connected, narrow edge structures.)
++- Procedure (`_rim_distance`, per tile, image only): smooth the tile with sigma = 48 nm, take the gradient magnitude
++  g, threshold at RIM_K x the median of g of that tile (the median is the local texture / shot-noise level, a Rayleigh
++  scale: 3.5 x median = ~4 sigma of the gradient noise, so the threshold follows the dose and the specimen), keep
++  only connected structures whose skeleton is longer than 800 nm (a hole edge is micrometres long; a particle, a
++  rod <= 0.7 um or a cluster is compact), and drop candidates closer than RIM_LIM_NM to such a structure. Without a
++  hole in the tile the mask is empty. It is applied to the rod (needle) path; for round particles it is switched by
++  RIM_ROUND (see the return value `rim_applied`). The fraction of the tile masked and the number of dropped
++  candidates are reported (`rim_mask_fraction`, `n_rim_dropped`).
++- Cost of a wrong veto: a wanted particle sitting exactly on a hole edge is lost (5-8 of ~140 matches on seed 257, 4 %).
++- Measured end to end on the twin (one run per seed, same code otherwise): seed 257 (rods 20-60 nm, 15000x): returned
++  382 -> 226, matched 137 -> 132 of 286, F1 0.41 -> 0.52 (precision 0.36 -> 0.58, recall 0.48 -> 0.46). Seed 439
++  (rods 40-120 nm, 11000x): 43 returned, 9 matched of 39 (F1 0.22, the earlier runs of the unchanged code gave 0.18-0.24:
++  no visible change, the rim is not the main false-positive class there). So the rod task is NOT solved: the recall
++  (~0.45) and the noisy width / length of a 3-4 px wide rod remain the limit. No claim that rods pass F1 >= 0.6.
++- Round particles: the same veto applied offline to the returned list of seed 7 (20-60 nm, aspect 1-1.6) flagged 36 of
++  399, 23 of them matched (64 % vs 71 % overall), so it would cost matches there; RIM_ROUND stays False.
++- Everything else (calibration, tiling, registration, detection, size / aspect selection) is unchanged.
++
++Status of the previous version (loop 3 try 3): the scored behaviour is IDENTICAL to loop 3 try 2 (USE_EXTENT_SIZE = False).
+@@ -147 +200 @@
+-from skimage import feature, measure, transform
++from skimage import feature, measure, morphology, transform
+@@ -174,0 +228,7 @@
++RIM_SIGMA_NM = 48.0         # smoothing of the large-scale brightness for the support-edge (hole rim) finder
++RIM_K = 3.5                 # edge pixels: gradient > RIM_K x median gradient of the tile (~4 sigma of its noise)
++RIM_LEN_NM = 800.0          # an edge is a connected structure with a skeleton at least this long
++RIM_LIM_NM = 30.0           # candidates closer than this to an edge structure are dropped
++RIM_ROUND = False          # also apply the edge veto to round-particle tasks
++NEEDLE_K_LO = 2.0            # rods: accept a size estimate down to (1 - K x measured scatter) x size_min
++NEEDLE_MIN_VIEWS = 2        # rods: a candidate needs this many merged detections (persistence test)
+@@ -241,0 +302,29 @@
++
++
++def _rim_distance(img, px_nm):
++    """Distance (nm) of every pixel to the nearest support-film edge (hole rim) of one tile; also the masked fraction.
++    Edge = long connected structure of the gradient magnitude of the 48 nm smoothed image (see the docstring)."""
++    s = ndi.gaussian_filter(np.asarray(img, dtype=float), RIM_SIGMA_NM / px_nm, mode="nearest")
++    s = s / max(float(s.mean()), 1e-9)
++    gy, gx = np.gradient(s)
++    g = np.hypot(gx, gy)
++    g[:5, :] = 0.0
++    g[-5:, :] = 0.0
++    g[:, :5] = 0.0
++    g[:, -5:] = 0.0
++    base = float(np.median(g[5:-5, 5:-5])) + 1e-15
++    lab, n = ndi.label(g > RIM_K * base, structure=np.ones((3, 3), dtype=bool))
++    out = np.zeros(g.shape, dtype=bool)
++    len_px = RIM_LEN_NM / px_nm
++    if n > 0:
++        counts = np.bincount(lab.ravel(), minlength=n + 1)
++        boxes = ndi.find_objects(lab)
++        for li in range(1, n + 1):
++            if counts[li] < len_px or boxes[li - 1] is None:       # the skeleton cannot be longer than the pixel count
++                continue
++            comp = lab[boxes[li - 1]] == li
++            if float(morphology.skeletonize(comp).sum()) >= len_px:
++                out[boxes[li - 1]] |= comp
++    if not out.any():
++        return np.full(g.shape, 1e9), 0.0
++    return ndi.distance_transform_edt(~out) * px_nm, float(out.mean())
+@@ -838,0 +928,3 @@
++    use_rim = bool(needles or RIM_ROUND)
++    n_rim = 0
++    rim_fr = []
+@@ -842,0 +935,8 @@
++        rim_d = None
++        if use_rim:
++            try:
++                rim_d, fr = _rim_distance(t["raw"], pxw)
++                rim_fr.append(float(fr))
++            except Exception as ex:                          # never stop: no veto for this tile, say so
++                info["rim_error"] = repr(ex)
++                rim_d = None
+@@ -845,0 +946,6 @@
++            if rim_d is not None:
++                rr_i = int(np.clip(round(d["row"]), 0, nt - 1))
++                cc_i = int(np.clip(round(d["col"]), 0, nt - 1))
++                if rim_d[rr_i, cc_i] <= RIM_LIM_NM:
++                    n_rim += 1
++                    continue
+@@ -851,0 +958,3 @@
++    info["rim_applied"] = use_rim
++    info["n_rim_dropped"] = int(n_rim)
++    info["rim_mask_fraction"] = rim_fr
+@@ -866 +975 @@
+-        tol_lo, tol_hi = 1.0 - widen, 1.0 + widen
++        tol_lo, tol_hi = max(1.0 - NEEDLE_K_LO * widen, 0.5), 1.0 + widen
+@@ -872,0 +982 @@
++    n_single = 0
+@@ -879 +989,4 @@
+-            if d["weak"] or d["aspect"] < 0.8 * a_lo:
++            if d["weak"] or d["aspect"] < a_lo:
++                continue
++            if d["n_views"] < NEEDLE_MIN_VIEWS:
++                n_single += 1
+@@ -886,0 +1000,6 @@
++    info["needle_min_views"] = NEEDLE_MIN_VIEWS if needles else None
++    info["n_rejected_single_view"] = int(n_single)
++    info["note"] = ("positions are the candidates passing the matched-filter threshold, the size window and the "
++                    "aspect window; particles of 10-30 nm are below the detection limit of the amplitude "
++                    "contrast at this dose, so for such tasks the list has little evidence behind it"
++                    if hi <= 30.0 and not needles else "see docstring")

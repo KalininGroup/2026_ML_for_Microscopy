@@ -1,0 +1,103 @@
+% TEMPO one-page summary. Build: pdflatex TEMPO-Summary.tex (from the paper/ folder; uses ../docs/figures/*.jpg)
+\documentclass[9pt,twocolumn]{extarticle}
+\usepackage[a4paper,left=0.52in,right=0.52in,top=0.42in,bottom=0.40in,columnsep=0.22in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{tgpagella,tgheros}
+\usepackage[scale=0.92]{tgcursor}
+\usepackage{microtype,booktabs,tabularx,array,enumitem,tikz,xcolor,graphicx}
+\usetikzlibrary{arrows.meta,positioning,fit}
+\usepackage[hidelinks]{hyperref}
+\setlength{\parindent}{0pt}\setlength{\parskip}{2.2pt}
+\pagestyle{empty}
+\setlist{nosep,leftmargin=9pt}
+\definecolor{tl}{HTML}{0B5C63}
+\definecolor{am}{HTML}{9A5B00}
+\definecolor{gr}{HTML}{5A6470}
+\newcommand{\sect}[1]{\vspace{3.2pt}{\sffamily\bfseries\small\color{tl}#1}\par\vspace{0.2pt}}
+\newcommand{\cd}[1]{{\ttfamily #1}}
+\begin{document}
+\fontsize{9.35}{11.25}\selectfont
+\twocolumn[{\centering
+{\sffamily\bfseries\LARGE\color{tl} TEMPO}\\[2pt]
+{\sffamily\bfseries\large An AI Skill Factory for Autonomous Electron Microscopy}\\[4pt]
+{\normalsize Akshat Mittal, Vivek Manik Warkad and Arnav Goel}\\[1pt]
+{\small Department of Materials Science and Engineering, Indian Institute of Technology Kanpur, India}\\[2pt]
+{\footnotesize\color{gr} 3rd Machine Learning for Microscopy Hackathon, Challenge 3.13. All results are development measurements on the EDMORE TEM simulator.}\par\vspace{7pt}}]
+
+\sect{1\quad Motivation}
+A TEM records an image in a second. Choosing the next measurement, and noticing when the last one cannot be trusted, is what takes an operator's time. Challenge 3.13 asks for a tool in which a language model develops microscope procedures that afterwards run with no model at all. We built TEMPO around one rule: the model may propose, but only measurements on the twin decide what is kept.
+
+\sect{2\quad Factory architecture}
+\begin{center}\vspace{-2pt}
+\begin{tikzpicture}[font=\sffamily\fontsize{6.3}{7.1}\selectfont,node distance=4.2mm and 3.7mm,>={Stealth[length=1.6mm]},
+ d/.style={draw=tl,rounded corners=1.2pt,minimum height=8.0mm,minimum width=13.2mm,align=center,fill=tl!6,inner sep=1pt},
+ m/.style={draw=am,rounded corners=1.2pt,minimum height=8.0mm,minimum width=13.2mm,align=center,fill=am!10,inner sep=1pt,line width=0.6pt},
+ h/.style={draw=black!55,rounded corners=1.2pt,minimum height=8.0mm,minimum width=13.2mm,align=center,fill=black!5,inner sep=1pt}]
+\node[d](s){task spec,\\limits};
+\node[m,right=of s](g){LLM proposes\\numbers};
+\node[d,right=of g](v){allow-list,\\oracle};
+\node[h,right=of v](t){official grader\\on the twin};
+\node[d,right=of t](p){promote /\\regress};
+\node[d,below=of t](dg){failure\\diagnosis};
+\node[m,below=of v](r){LLM targeted\\repair};
+\node[d,below=of p](x){export\\\cd{skills/*.py}};
+\node[d,below=of g](mem){experiment\\memory};
+\draw[->](s)--(g);\draw[->](g)--(v);\draw[->](v)--(t);
+\draw[->](t)--node[above,font=\sffamily\fontsize{5.4}{6}\selectfont,inner sep=1pt]{pass}(p);
+\draw[->](t)--node[right,font=\sffamily\fontsize{5.4}{6}\selectfont,inner sep=1.5pt]{fail}(dg);
+\draw[->](dg)--(r);\draw[->](r)--(v);\draw[->](p)--(x);\draw[->,densely dashed](mem)--(g);\draw[->,densely dashed](r)--(mem);
+\end{tikzpicture}\\[1pt]
+{\sffamily\fontsize{6.4}{7.2}\selectfont\color{gr} Schematic. Amber: model calls. Teal: deterministic factory code. Grey: unmodified official grader. Dashed: logged history fed to later prompts.}
+\end{center}\vspace{-3pt}
+The model writes a pure numeric function \cd{choose(xs, ys)} or picks a setting from a bounded set. The source is parsed, checked against a syntax allow-list, de-duplicated by behaviour, and run on known-answer cases in a restricted child process. Survivors are placed in acquisition code that we wrote (AutoScript calls, travel limits, rollback) and scored by the official grader. Failures are classified by rules over the measured fields, and the classification goes into the next prompt. Promotion, regression checks, stopping and the cost cap are deterministic. Every candidate keeps its prompt, reply, tokens, twin seconds and parent.
+
+\sect{3\quad A recorded repair}
+Our height controller measures the image shift between two tilted frames. On development seed 6 the specimen was near focus, the correlation peak was unreliable, and the controller refused to move: the error stayed at \textbf{0.5425\,\textmu m} (limit 0.5). The factory sent the three numerical outcomes and the allowed settings to \cd{claude-sonnet-5} (369 tokens in, 8 out). It answered \cd{[5,-6]}: retry once at 5\,mrad tilt and $-6$\,\textmu m defocus before any stage move. Re-run on the same seeds: \textbf{0.0089\,\textmu m} on seed 6, passes 2/3 $\rightarrow$ 3/3, task score 0.653 $\rightarrow$ 0.978. The promotion rule, not the model, accepted it. This was a three-seed pilot, the model chose two integers from sets we defined, and it is separate from the final controller.
+
+\sect{4\quad What the model wrote}
+In the first phase, 14 API calls generated numeric kernels for all five tasks. Four of five first drafts failed (one empty reply, three oracle mismatches) and were repaired with feedback that included hints from us. We then engineered the final controllers and the particle detector ourselves, with the factory running and logging the candidates. \textbf{None of the five shipped files contains model-written code.} Replayed through the current factory on the current public benchmark (17 Dec, recorded replies, live twin), the model-written autofocus kernel was rejected three times before reaching the twin and passed 3/3 on the fourth attempt (score 0.981); the height kernel passed 3/3 at once (0.979).
+
+\newpage
+\sect{5\quad Five standalone skills and results}
+{\setlength{\tabcolsep}{2.6pt}\renewcommand{\arraystretch}{1.12}\footnotesize
+\begin{tabularx}{\columnwidth}{@{}>{\raggedright\arraybackslash}X r r l l@{}}\toprule
+Skill and method & calls & tokens & hist.$^{a}$ & public$^{b}$\\\midrule
+Autofocus: contrast minimum, 13--14 frames & 4 & 10\,840 & 18/18 & 60/60\\
+Eucentric height: tilt-pair parallax & 2 & 1\,147 & 18/18 & 60/60\\
+C2 aperture: null of the intensity walk & 3 & 4\,062 & 18/18 & 60/60\\
+Particles: segmentation with contour closing & 4 & 2\,681 & 18/18 & n.m.$^{c}$\\
+Raster count: two registered fields & 2 & 2\,506 & 18/18 & 60/60\\\midrule
+Total & 15 & 21\,236 & 90/90 & \\\bottomrule
+\end{tabularx}}\\[1.5pt]
+{\fontsize{6.6}{7.6}\selectfont\color{gr} $^{a}$Release V5, MLM3 \cd{d6834ac}, six sessions. $^{b}$Release V5.1-public, MLM3 \cd{2286959} / EDMORE \cd{aaf8d5f}, 17 Dec, all development seeds 1--60. $^{c}$Not measured: the 4096-px survey needs more memory than our 4\,GB test machine. Calls and tokens are the recorded model usage per task; estimated cost \$0.13 in total at \$2/\$10 per million tokens.}
+
+\vspace{2pt}
+\begin{minipage}[t]{0.47\columnwidth}\vspace{0pt}
+\includegraphics[width=0.485\linewidth]{../docs/figures/twin_autofocus_before.jpg}\hfill
+\includegraphics[width=0.485\linewidth]{../docs/figures/twin_autofocus_after.jpg}\\[1pt]
+{\fontsize{6.4}{7.2}\selectfont\color{gr} Simulated frames from the twin (seed 2): true defocus $-2536$\,nm at the start, $-3.5$\,nm after the autofocus skill.}
+\end{minipage}\hfill
+\begin{minipage}[t]{0.49\columnwidth}\vspace{0pt}
+\begin{tikzpicture}[x=24mm,y=3.5mm,font=\sffamily\fontsize{6.2}{6.8}\selectfont]
+\foreach \y/\lab/\a/\b/\ta/\tb in {6.2/mean F1/0.7921/0.8955/0.792/0.896,3.4/min F1/0.5556/0.7750/0.556/0.775,0.6/pass rate/0.9306/1.0/{67/72}/{72/72}}{
+ \node[anchor=west,inner sep=0] at (0,\y+1.55) {\lab};
+ \fill[black!28] (0,\y+0.5) rectangle (\a,\y+1.05); \node[anchor=west,inner sep=1pt] at (\a,\y+0.78) {\ta};
+ \fill[tl] (0,\y-0.2) rectangle (\b,\y+0.35); \node[anchor=west,inner sep=1pt] at (\b,\y+0.08) {\textbf{\tb}};}
+\draw[am,densely dashed] (0.6,2.9)--(0.6,8.0);
+\node[am,anchor=south west,inner sep=0.5pt] at (0.61,8.0) {limit 0.6};
+\end{tikzpicture}\\[0pt]
+{\fontsize{6.4}{7.2}\selectfont\color{gr} Particle detector on 72 matched surveys: grey V4, teal V5.}
+\end{minipage}
+
+\vspace{3pt}
+Release V5 scored a mean of \textbf{0.979852} over six five-task sessions (score = success rate$/(1+t/300\,$s$)$). On the four schedules shared with V4 it scored 0.979498 against 0.979848, so the new detector buys margin, not score: mean F1 rose from 0.7921 to 0.8955 and the worst survey from 0.556 to 0.775, while recall of small round particles fell from 96.6\,\% to 88.7\,\%.
+
+\sect{6\quad Benchmark compatibility}
+On 16 Dec the grader began the C2 task with the beam on the condenser lens axis. A centred aperture then shows no intensity walk; on the earlier twin it showed $(1600,-1200)$\,nm per unit. Our V5 file stopped 5.7\,\textmu m off centre every time (\textbf{0/9}). The factory diagnosed a biased fixed point, measured the centred-aperture walk on both twins and changed one constant: \textbf{60/60} on the public benchmark, 0/9 on the old one. We tested whether a STEM Ronchigram could remove the dependence. It missed by 0.09--0.19 against a limit of 0.01, so we ship the file that matches the public grader and keep the other as a one-file rollback.
+
+\sect{7\quad What was hard, and limitations}
+Near focus, weak phase contrast made tilt-pair correlation ambiguous. Broken particle contours changed area and elongation together, so one filter fix was never enough. A constant that was correct for one simulator revision was wrong for the next. Limits of this work: simulator only; reused development seeds (1--60), no unseen test; twin-specific calibration constants; particle detection unmeasured on the public benchmark; the model's role is confined to numeric kernels and bounded settings; no live model call has been made through the current factory code, and the one-shot versus feedback comparison is implemented but not run.
+
+\sect{8\quad Reproducibility and disclosure}
+\cd{./FINAL\_VERIFY.sh} recomputes every number here from raw logs without a key or simulator; \cd{./run.sh} replays the repair. Benchmark commits and package versions are pinned. Claude models were used inside the factory (all calls logged) and as coding and writing assistants; assistant usage outside the factory was not logged.
+\end{document}

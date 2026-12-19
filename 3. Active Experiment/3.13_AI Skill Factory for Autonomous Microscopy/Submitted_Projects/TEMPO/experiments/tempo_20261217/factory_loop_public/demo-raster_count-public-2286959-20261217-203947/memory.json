@@ -1,0 +1,130 @@
+{
+  "schema": "parallax-factory-memory/1",
+  "candidates": [
+    {
+      "task": "raster_count",
+      "algorithm_version": "demo-replayed-model-live-twin",
+      "candidate_id": "raster_count-c001",
+      "parent_id": null,
+      "source_hash": "1ae830217450a4dab5c62d4e7c2320312c8b6f35fe73266b482d5e84a5c2dd38",
+      "canonical_hash": "59b89e5fffbcad509e00276c96fe3ca7d1921210b705d30b6dc03b060d894a46",
+      "iteration": 1,
+      "model_id": "claude-sonnet-5",
+      "prompt": "Write one short Python function def choose(xs, ys): for an offline TEM simulator. Return raw Python only. Both args are numeric lists. Use numeric literals up to 1e9, assignments, if, return, arithmetic except **, tuples, indexing, booleans. Only calls allowed: abs,len,range,int,float,round,sum,min,max,sorted,sqrt. No attributes, strings, imports, annotations, comprehensions, mutation, nested functions, exceptions or while. Loops only for i in range(len(xs)) or for v in xs or ys. No explanations. Decide whether to count a component. xs=[row_start,row_stop,col_start,col_stop] exclusive stops. ys=[square_image_side_pixels,nm_per_pixel,roi_width_nm,roi_height_nm,cos_angle,sin_angle]. Return bool. Reject image boundary contact, spans <4 or >=50, elongation >=2.4. Convert exact box center relative to image center (pixels indexed 0..side-1) to nm, transform column x and row y to stage (cos*x+sin*y,sin*x-cos*y), require strictly inside centered ROI.",
+      "input_tokens": 396,
+      "output_tokens": 537,
+      "estimated_cost_usd": 0.006162,
+      "measured_cost_usd": null,
+      "simulator_time_s": 0.0,
+      "camera_acquisitions": null,
+      "success_rate": null,
+      "clean_success_rate": null,
+      "official_score": null,
+      "failure_reason": "ORACLE_MISMATCH: xs=[10, 30, 20, 40] ys=[100, 1, 40, 60, 1, 0] wanted False got True",
+      "acceptance": "rejected",
+      "human_intervention": "none (no human edits to this candidate)",
+      "status": "rejected_oracle",
+      "evidence_kind": "replayed",
+      "authorship": "llm-generated kernel inside human-written adapter",
+      "diagnoses": [
+        {
+          "task": "raster_count",
+          "seed": null,
+          "code": "ORACLE_MISMATCH",
+          "category": "Kernel disagrees with known-answer cases",
+          "stage": "oracle",
+          "observable_evidence": [
+            "oracle: ORACLE_MISMATCH: xs=[10, 30, 20, 40] ys=[100, 1, 40, 60, 1, 0] wanted False got True"
+          ],
+          "likely_causes": [
+            "Logic, sign, unit or boundary error in the numeric rule (the failing case is quoted in the evidence)"
+          ],
+          "confidence": "medium",
+          "uncertainty": "failing case is exact, but the underlying reason is inferred",
+          "suggested_repair_strategies": [
+            "Quote the failing case and expected value in the repair prompt"
+          ],
+          "recommended_additional_experiments": [
+            "Re-run the sandbox oracle on the repaired candidate"
+          ],
+          "automatic_repair_appropriate": true,
+          "automatic_repair_rationale": "model-visible failure with an exact, cheap-to-verify test",
+          "source": "factory_rule",
+          "diagnosis_id": "01d914def5ae"
+        }
+      ],
+      "source": "def choose(xs, ys):\n    row_start = xs[0]\n    row_stop = xs[1]\n    col_start = xs[2]\n    col_stop = xs[3]\n    side = ys[0]\n    nm_per_pixel = ys[1]\n    roi_w = ys[2]\n    roi_h = ys[3]\n    cos_a = ys[4]\n    sin_a = ys[5]\n    if row_start <= 0 or col_start <= 0 or row_stop >= side or col_stop >= side:\n        return False\n    row_span = row_stop - row_start\n    col_span = col_stop - col_start\n    if row_span < 4 or col_span < 4 or row_span >= 50 or col_span >= 50:\n        return False\n    big = max(row_span, col_span)\n    small = min(row_span, col_span)\n    if big >= 2.4 * small:\n        return False\n    center_row = (row_start + row_stop) / 2.0\n    center_col = (col_start + col_stop) / 2.0\n    img_center = (side - 1) / 2.0\n    y_px = center_row - img_center\n    x_px = center_col - img_center\n    x_nm = x_px * nm_per_pixel\n    y_nm = y_px * nm_per_pixel\n    sx = cos_a * x_nm + sin_a * y_nm\n    sy = sin_a * x_nm - cos_a * y_nm\n    half_w = roi_w / 2.0\n    half_h = roi_h / 2.0\n    if sx <= -half_w or sx >= half_w or sy <= -half_h or sy >= half_h:\n        return False\n    return True",
+      "notes": "kind=generate; stop_reason=end_turn",
+      "created": null,
+      "sandbox_time_s": 0.02,
+      "evaluation_wall_s": null,
+      "behaviour_hash": null,
+      "profile": "public-2286959",
+      "proposal": null,
+      "llm_hypotheses": null
+    },
+    {
+      "task": "raster_count",
+      "algorithm_version": "demo-replayed-model-live-twin",
+      "candidate_id": "raster_count-c002",
+      "parent_id": "raster_count-c001",
+      "source_hash": "a923cf80d3dce086d84dd891f782d02aa2b7f3ceec3a38b8fcd658d6d291fc30",
+      "canonical_hash": "4bc0490a9a65b33c2a8dc3619fb2732a1adcafdb1b212aec2c61173e65230b0d",
+      "iteration": 2,
+      "model_id": "claude-sonnet-5",
+      "prompt": "Repair a numerical function for an offline TEM simulator task: \"Raster particle counting\".\nContract: xs=[row_start,row_stop,col_start,col_stop]; ys=[side_px,nm_per_px,roi_w_nm,roi_h_nm,cos,sin]. Return bool: count this connected component.\nAllowed syntax: numeric literals up to 1e9, assignments, if, return, arithmetic except **, tuples, indexing, booleans, loops only\n`for i in range(len(xs))` or `for v in xs/ys`. Allowed calls only: abs,len,range,int,float,round,sum,min,max,sorted,sqrt.\nNo attributes, strings, imports, annotations, comprehensions, mutation, nested functions, exceptions or while.\nReturn raw Python source of exactly one function `def choose(xs, ys):` and nothing else.\n\nStructured diagnosis of the previous candidate (machine generated from observed data):\n[\n {\n  \"task\": \"raster_count\",\n  \"seed\": null,\n  \"code\": \"ORACLE_MISMATCH\",\n  \"category\": \"Kernel disagrees with known-answer cases\",\n  \"stage\": \"oracle\",\n  \"observable_evidence\": [\n   \"oracle: ORACLE_MISMATCH: xs=[10, 30, 20, 40] ys=[100, 1, 40, 60, 1, 0] wanted False got True\"\n  ],\n  \"likely_causes\": [\n   \"Logic, sign, unit or boundary error in the numeric rule (the failing case is quoted in the evidence)\"\n  ],\n  \"confidence\": \"medium\",\n  \"uncertainty\": \"failing case is exact, but the underlying reason is inferred\",\n  \"suggested_repair_strategies\": [\n   \"Quote the failing case and expected value in the repair prompt\"\n  ],\n  \"recommended_additional_experiments\": [\n   \"Re-run the sandbox oracle on the repaired candidate\"\n  ],\n  \"automatic_repair_appropriate\": true,\n  \"automatic_repair_rationale\": \"model-visible failure with an exact, cheap-to-verify test\",\n  \"source\": \"factory_rule\",\n  \"diagnosis_id\": \"01d914def5ae\"\n }\n]\n\nDevelopment observations and calibration for this task and benchmark profile (numbers only):\n{\"v4_failure_categories\": [{\"category\": \"Simulator initialization failure\", \"repair\": \"Check pinned environment and ports\"}, {\"category\": \"Duplicate acquisition\", \"repair\": \"Reject duplicates before updating\"}, {\"category\": \"Excessive acquisition budget\", \"repair\": \"Cap retries and count all acquisitions\"}, {\"category\": \"Insufficient image contrast\", \"repair\": \"Reject blank data and bound contrast recovery\"}, {\"category\": \"Invalid displacement\", \"repair\": \"Check units, tilt span and transverse shift\"}, {\"category\": \"Excessive correction\", \"repair\": \"Reject before moving\"}, {\"category\": \"Low-confidence registration\", \"repair\": \"Require independent evidence with bounded retry\"}, {\"category\": \"Beam clipping\", \"repair\": \"Reject truncated discs and try a wider field once\"}, {\"category\": \"Wrong correction direction\", \"repair\": \"Audit sign and coordinate transform\"}, {\"category\": \"Incorrect calibration\", \"repair\": \"Recheck geometry and gain\"}, {\"category\": \"Failure to converge\", \"repair\": \"Bound iteration and require residual evidence\"}, {\"category\": \"Runtime exception\", \"repair\": \"Restore prior settings and propagate the error\"}]}\n\nEarlier attempts for this task (hash, outcome, key numbers). Do not repeat an equivalent function:\n[{\"hash\": \"59b89e5fff\", \"outcome\": \"rejected_oracle\", \"failure\": \"ORACLE_MISMATCH: xs=[10, 30, 20, 40] ys=[100, 1, 40, 60, 1, 0] wanted False got True\", \"clean_rate\": null, \"score\": null}]\n\nPrevious source:\ndef choose(xs, ys):\n    row_start = xs[0]\n    row_stop = xs[1]\n    col_start = xs[2]\n    col_stop = xs[3]\n    side = ys[0]\n    nm_per_pixel = ys[1]\n    roi_w = ys[2]\n    roi_h = ys[3]\n    cos_a = ys[4]\n    sin_a = ys[5]\n    if row_start <= 0 or col_start <= 0 or row_stop >= side or col_stop >= side:\n        return False\n    row_span = row_stop - row_start\n    col_span = col_stop - col_start\n    if row_span < 4 or col_span < 4 or row_span >= 50 or col_span >= 50:\n        return False\n    big = max(row_span, col_span)\n    small = min(row_span, col_span)\n    if big >= 2.4 * small:\n        return False\n    center_row = (row_start + row_stop) / 2.0\n    center_col = (col_start + col_stop) / 2.0\n    img_center = (side - 1) / 2.0\n    y_px = center_row - img_center\n    x_px = center_col - img_center\n    x_nm = x_px * nm_per_pixel\n    y_nm = y_px * nm_per_pixel\n    sx = cos_a * x_nm + sin_a * y_nm\n    sy = sin_a * x_nm - cos_a * y_nm\n    half_w = roi_w / 2.0\n    half_h = roi_h / 2.0\n    if sx <= -half_w or sx >= half_w or sy <= -half_h or sy >= half_h:\n        return False\n    return True\n\nMake the smallest change that addresses the diagnosed evidence. Do not special-case seeds or constants that only fit the evidence above.\n",
+      "input_tokens": 1030,
+      "output_tokens": 543,
+      "estimated_cost_usd": 0.00749,
+      "measured_cost_usd": null,
+      "simulator_time_s": null,
+      "camera_acquisitions": null,
+      "success_rate": null,
+      "clean_success_rate": null,
+      "official_score": null,
+      "failure_reason": "SIM_INIT_FAILURE: grader produced no result.json (rc=1): ent/tem_microscope_client.py\", line 244, in _perform_call\n    call_response = self.__endpoint.perform_call(call_request)\n  File \"<repo>/upstream/.venv/lib/python3.13/site-packages/autoscript_core/orc/engines.py\", line 184, in perform_call\n    raise api_exception\nautoscript_core.common.ApiException: Cannot perform a call because the client is not running.\n | twin: ['20:39:52 tem_twin.engine: Alignment level: slight (rotation centre 0.31 mrad off, beam 517 nm per unit of intensity)', '20:39:52 tem_twin.handlers: fluorescent screen lifted for the BM-Ceta acquisition']",
+      "acceptance": "not_evaluated",
+      "human_intervention": "none (no human edits to this candidate)",
+      "status": "simulator_unavailable",
+      "evidence_kind": "replayed",
+      "authorship": "llm-generated kernel inside human-written adapter",
+      "diagnoses": [
+        {
+          "task": "raster_count",
+          "seed": null,
+          "code": "SIM_INIT_FAILURE",
+          "category": "Simulator initialization failure",
+          "stage": "simulation",
+          "observable_evidence": [
+            "grader produced no result.json (rc=1): ent/tem_microscope_client.py\", line 244, in _perform_call\n    call_response = self.__endpoint.perform_call(call_request)\n  File \"<repo>/upstream/.venv/lib/python3.13/site-packages/autoscript_core/orc/engines.py\", line 184, in perform_call\n    raise api_exception\nautoscript_core.common.ApiException: Cannot perform a c"
+          ],
+          "likely_causes": [
+            "Twin not started, busy port, missing wheel, or pinned environment mismatch"
+          ],
+          "confidence": "medium",
+          "uncertainty": "message text only",
+          "suggested_repair_strategies": [
+            "Fix the environment; do not call the model"
+          ],
+          "recommended_additional_experiments": [
+            "`python -m factory doctor`",
+            "start a dedicated twin on a free port and repeat"
+          ],
+          "automatic_repair_appropriate": false,
+          "automatic_repair_rationale": "environment problem, not a candidate problem",
+          "source": "v4_classifier+factory_rule",
+          "diagnosis_id": "cfb0715c276d"
+        }
+      ],
+      "source": "def choose(xs, ys):\n    row_start = xs[0]\n    row_stop = xs[1]\n    col_start = xs[2]\n    col_stop = xs[3]\n    side = ys[0]\n    nm_per_pixel = ys[1]\n    roi_w = ys[2]\n    roi_h = ys[3]\n    cos_a = ys[4]\n    sin_a = ys[5]\n    if row_start <= 0 or col_start <= 0 or row_stop >= side or col_stop >= side:\n        return False\n    row_span = row_stop - row_start\n    col_span = col_stop - col_start\n    if row_span < 4 or col_span < 4 or row_span >= 50 or col_span >= 50:\n        return False\n    big = max(row_span, col_span)\n    small = min(row_span, col_span)\n    if big >= 2.4 * small:\n        return False\n    center_row = (row_start + row_stop - 1) / 2.0\n    center_col = (col_start + col_stop - 1) / 2.0\n    img_center = (side - 1) / 2.0\n    y_px = center_row - img_center\n    x_px = center_col - img_center\n    x_nm = x_px * nm_per_pixel\n    y_nm = y_px * nm_per_pixel\n    sx = cos_a * x_nm + sin_a * y_nm\n    sy = sin_a * x_nm - cos_a * y_nm\n    half_w = roi_w / 2.0\n    half_h = roi_h / 2.0\n    if sx <= -half_w or sx >= half_w or sy <= -half_h or sy >= half_h:\n        return False\n    return True",
+      "notes": "kind=repair; stop_reason=end_turn",
+      "created": null,
+      "sandbox_time_s": 0.024,
+      "evaluation_wall_s": 41.73,
+      "behaviour_hash": "21f49137b1a826f2353f42b1a68f843d4a626f69e05bc2761b46256134235ca4",
+      "profile": "public-2286959",
+      "proposal": null,
+      "llm_hypotheses": null
+    }
+  ]
+}

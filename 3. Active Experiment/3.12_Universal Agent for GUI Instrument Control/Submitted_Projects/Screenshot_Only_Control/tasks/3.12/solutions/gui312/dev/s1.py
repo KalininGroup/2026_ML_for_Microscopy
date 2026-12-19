@@ -1,0 +1,6 @@
+t=time.time(); shot("pre"); print("pre", time.time()-t)
+S.double_click(300, 34); S.wait(3)
+t=time.time(); shot("max0"); print("max", time.time()-t); truth("max0")
+S.scroll(800, 500, dy=400); S.wait(1); shot("max_scroll_center")
+S.scroll(150, 500, dy=400); S.wait(1); shot("max_scroll_left")
+S.scroll(800, 500, dx=400); S.wait(1); shot("max_scroll_right")

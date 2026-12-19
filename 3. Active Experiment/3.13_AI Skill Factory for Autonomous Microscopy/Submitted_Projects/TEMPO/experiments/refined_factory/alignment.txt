@@ -1,0 +1,20 @@
+def align(ref,wide):
+    # Match the original field in the wider phase-contrast view at common sampling.
+    from scipy.signal import fftconvolve
+    pitch=wide.metadata.binary_result.pixel_size.x
+    scale=ref.metadata.binary_result.pixel_size.x/pitch
+    def feature(a):
+        a=a.astype('f')
+        b=nd.gaussian_filter(a,2)-nd.gaussian_filter(a,10)
+        return np.clip(b,-6*b.std(),6*b.std())
+    a=feature(nd.zoom(ref.data.astype('f'),scale,order=1))
+    h=a.shape[0]//2
+    a=a[h-650:h+650,h-650:h+650]
+    b=feature(wide.data[1200:2896,1200:2896])
+    c=fftconvolve(b,a[::-1,::-1],mode='valid')
+    peak=np.unravel_index(abs(c).argmax(),c.shape)
+    if abs(c[peak])<5*c.std(): return 0.,0.
+    dy,dx=(np.array(c.shape)//2-peak)*pitch*1e9
+    t=np.deg2rad(83.717)
+    return np.cos(t)*dx+np.sin(t)*dy,np.sin(t)*dx-np.cos(t)*dy
+
