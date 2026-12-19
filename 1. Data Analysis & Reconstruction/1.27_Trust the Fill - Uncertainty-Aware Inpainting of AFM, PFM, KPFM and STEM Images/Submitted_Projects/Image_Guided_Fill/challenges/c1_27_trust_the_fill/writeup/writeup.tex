@@ -1,0 +1,112 @@
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=1.7cm,top=1.5cm,bottom=1.1cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,graphicx,booktabs,xcolor,enumitem,caption,wrapfig}
+\usepackage[hidelinks]{hyperref}
+\definecolor{accent}{HTML}{A31515}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\setlist{nosep,leftmargin=1.2em}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\section}[1]{\par\medskip{\large\bfseries\color{accent}#1}\par\smallskip}
+\newcommand{\todo}[1]{\colorbox{yellow}{\textbf{#1}}}
+\pagestyle{plain}
+\begin{document}
+{\LARGE\bfseries Trust the fill: the image says how to fill its own holes}\par\smallskip
+{\small Challenge 1.27 (A.~Raghavan, University of Tennessee) \quad Team: UCMerced-Team \quad Code: \href{https://github.com/teolima99/UCMerced-Team-microscopy-hackathon-3/tree/main/challenges/c1_27_trust_the_fill}{GitHub folder}}\par
+\medskip
+\textbf{In one sentence:} we fill the missing parts of 122 real microscope images and say how sure we are; on the hidden truth our fill is off by 5.3\,\% of the data range (best simple fill we sent: 6.4\,\%) and 89\,\% of the true values lie inside our stated 90\,\% interval, but \textbf{for skipped lines on topography only 79\,\% do: there the stated uncertainty is too small and should not be trusted as it is.}
+
+\section{The problem}
+Microscopes lose data: lines are lost during scanning, scans stop early, dirt leaves holes. A filled image is useful only if it says which pixels are guesses. The task asks, for every missing pixel, a value and a standard deviation (std, the stated uncertainty). The data are 122 real images of $256\times256$ pixels in five sets: AFM height, PFM, topography, KPFM and STEM (atomic-force, piezoresponse-force, Kelvin-probe-force and scanning-transmission electron microscopy). We had them only as masked images; the truth stays on the organisers' server. There are six hole types: skipped lines (50\,\% missing), thin lines (8\,\%), lakes (large holes, 2--8\,\%), small holes (2\,\%), dropped pixels (30\,\%) and a stopped scan (last 30\,\%).
+
+\section{What we did}
+\begin{enumerate}
+\item \textbf{Measure how alike two pixels are} at every distance and direction, on the image itself (its covariance). Grain size, scan streaks and crystal periods are all in it; no formula is assumed.
+\item \textbf{Two ways to measure it:} on the known pixels (good for noisy images) or on a smooth first fill (good for smooth ones). The program hides some known pixels and keeps the way that predicts them better.
+\item \textbf{Fill} each missing pixel from 150 known ones with a Gaussian process (kriging: a weighted average whose weights come from the covariance). The same equations give the std.
+\item A neural network on top, trained to correct value and std, is \textbf{not} used (see below).
+\end{enumerate}
+\textbf{Practice holes.} To test without the truth, we laid the hole pattern of one image on another and scored only pixels we had been given: 756 holes on 63 images. The network never saw the image it was judged on, nor one of the same place.
+
+\section{Results}
+\textbf{Organisers' server, hidden truth} (mean of the five sets). Errors are shares of the data range. CRPS (continuous ranked probability score) joins accuracy and uncertainty in one number; lower is better.
+
+\par\vspace{2pt}{\centering\small
+\begin{tabular}{lcccc}
+\toprule
+ & RMS error & Without stopped scans & CRPS & Inside the 90\,\% interval\\
+\midrule
+Mean of the known pixels & 0.129 & 0.127 & 0.073 & 90\,\%\\
+Biharmonic (smooth) fill & 0.081 & 0.048 & 0.052 & 74\,\%\\
+Total variation fill & 0.064 & 0.051 & 0.038 & 79\,\%\\
+Total variation fill with our std & 0.064 & 0.051 & 0.036 & 77\,\%\\
+\textbf{Gaussian process (our answer)} & \textbf{0.053} & \textbf{0.041} & \textbf{0.029} & \textbf{89\,\%}\\
+Gaussian process + network & 0.057 & 0.040 & 0.031 & 89\,\%\\
+\bottomrule
+\end{tabular}
+\par}\vspace{2pt}
+
+\textbf{Against stronger simple rules, on practice holes only.}
+\begin{itemize}
+\item \textbf{Distance-weighted average} (nearer known pixels count more; not sent to the server): our RMS error is 11\,\% lower and our CRPS 14\,\% lower (95\,\% interval over images: 12 to 16\,\%). It covers the truth about as often as we do (86\,\%; ours 88\,\%), and better on skipped lines. So our gain is \textbf{accuracy, not calibration}.
+\item \textbf{Plain linear interpolation, skipped lines} (from line to line, 126 practice holes): our RMS error is 10\,\% lower on average (0.0421 against 0.0466) and 9 to 14\,\% lower on four sets. \textbf{On KPFM it is a tie (1\,\%).} Linear interpolation gives no uncertainty by itself.
+\end{itemize}
+
+\textbf{Where the uncertainty can be trusted, and where not} (Gaussian process, server):
+
+\par\vspace{2pt}{\centering\small
+\begin{tabular}{lcccccc}
+\toprule
+ & skipped lines & thin lines & lakes & small holes & dropped pixels & stopped scan\\
+\midrule
+RMS error & 0.036 & 0.028 & 0.061 & 0.046 & 0.031 & 0.117\\
+Inside the 90\,\% interval & \textbf{86\,\%} (topography 79\,\%) & 90\,\% & 89\,\% & 89\,\% & 88\,\% & 93\,\%\\
+\bottomrule
+\end{tabular}
+\par}\vspace{2pt}
+
+\begin{itemize}
+\item \textbf{Skipped lines: the std is too small.} Of the single practice holes of this type, 56\,\% have less than 80\,\% of the truth inside the 90\,\% interval (all types: 13\,\%).
+\item \textbf{A correction exists, on practice holes only.} One factor on the std per hole type \emph{and} image set, chosen for the coverage and tested on other images, brings skipped lines from 84 to 90\,\% (topography 77 to 90\,\%), for a slightly worse CRPS (0.0297 to 0.0300 over all types). It is not in our submitted fills and was not tried on the server.
+\item \textbf{A stopped scan cannot be continued.} Beyond about one grain the fill fades to the mean (error 0.117; plain mean 0.140). The std grows to the spread of the part already seen, so new material below the stop is not covered (Figure~\ref{fig}, last row).
+\item \textbf{STEM: the std does not show where the error is larger} (correlation 0.05; 0.21--0.41 on the other sets). About 80\,\% of the squared error there is pixel noise (rough estimate), equal everywhere. Flat stripes in STEM fills of skipped lines are no structure: a filled line is the average of the possible images, without pixel noise.
+\end{itemize}
+
+
+
+\par\medskip\noindent\begin{minipage}[t]{0.5\textwidth}\vspace{0pt}\centering
+\includegraphics[width=\linewidth]{fig.png}
+\captionof{figure}{Five practice holes, two of them failures, and all methods compared. Blue: missing. Rows 1--3: the first practice hole of that kind, not chosen by result. Row 4: the grains below the stop are not recovered. Row 5: the worst of all 756 holes, 36\,\% inside the 90\,\% interval; a bright region begins just below the stop, and the method did not foresee it. Below: all practice holes, with tuned baselines and the distance-weighted average; black lines: range of the middle 80\,\% of the single holes. Images: challenge 1.27 data, A.~Raghavan and colleagues, University of Tennessee (see Sources).}
+\label{fig}
+\end{minipage}\hfill\begin{minipage}[t]{0.47\textwidth}\vspace{0pt}
+\textbf{What it means in practice.} The fill is the average of the possible images, so it is too smooth: do not measure roughness, grain size, wall height or wall width inside wide gaps. \textbf{The challenge asks for sharp domain walls and lattices; our fills are too smooth for them, so this requirement is not met.}
+
+{\large\bfseries\color{accent}Why we believe it}\par\smallskip
+\begin{itemize}
+\item \textbf{The choice between the two methods is not tested independently.} We planned to submit the network and changed to the Gaussian process \textbf{after} seeing the server's scores. Practice holes do not separate the two: equal RMS error (0.054), CRPS 0.6\,\% better for the network (95\,\% interval: 1.5\,\% better to 0.6\,\% worse). With the network the server scores would be 0.057 and 0.031, still better than every baseline there.
+\item \textbf{The Gaussian process itself was not tuned on the server.} Its settings were fixed on practice holes and it was sent once. We never asked for the error maps, which show the truth.
+\item \textbf{Tuned baselines.} On practice holes the simple fills get the same known pixels and the same help as our method (their std, smoothing and width set per image on hidden known pixels). The weighted average was added after our answer was fixed.
+\item \textbf{Public truth not used.} The AFM-height and PFM images are example scans of a public repository (DTMicroscope). We never opened it.
+\end{itemize}
+
+\end{minipage}
+
+\section{Limits and open questions}
+\begin{itemize}
+\item \textbf{The same place in two images.} All ten KPFM images form five pairs, shifted by at most 2 pixels; for each, 49--98\,\% of the hidden pixels are visible in the partner. Some AFM-height, PFM and STEM images overlap too. Is this intended, and may a method use the partner? Ours does not. We infer the pairs from correlation only.
+\item \textbf{Lattice (STEM).} A vacancy or a grain boundary inside a hole would be filled as perfect crystal. Is the stated std enough warning?
+\item \textbf{One covariance per image:} two different regions get the same texture.
+\item \textbf{Few images:} one to nine per set and hole type; no error bars on the server numbers.
+\item \textbf{Levelling.} The organisers level each line by its median, perhaps using the missing pixels too. Would a real interrupted scan allow that?
+\item \textbf{What should the std describe?} Ours is for the next noisy measurement, not for the true surface. Which one does the user of the fill want?
+\end{itemize}
+\textbf{Run it.} \texttt{bash run.sh} repeats all but the server scoring (our estimate: 1.5 hours with a GPU). Our answer needs no training: about a second per image on a GPU.
+
+\section{Sources and credits}\vspace{-3pt}
+{\small
+\begin{itemize}
+\item Data, masks and scoring: challenge 1.27, A.~Raghavan and colleagues, University of Tennessee (\href{https://github.com/KalininGroup/2026_ML_for_Microscopy}{repository}, MIT licence; no separate licence is stated for the images, which appear in our figure).
+\item Gaussian processes for sparse probe-microscope scans: \href{https://doi.org/10.1002/smll.202002878}{Kelley et al.\ 2020}. Known-hole comparison where total variation did slightly better than a Gaussian process, on synthetic images: \href{https://arxiv.org/abs/2609.10638}{Reddy and Kalinin 2026}.
+\end{itemize}}
+ {\scriptsize\textit{Use of AI:} the code, the analyses and this text were written with an AI coding assistant (Claude Opus 5.5, Anthropic), directed by the team; the team set the goals, reviewed the results and approved this write-up.}
+\end{document}

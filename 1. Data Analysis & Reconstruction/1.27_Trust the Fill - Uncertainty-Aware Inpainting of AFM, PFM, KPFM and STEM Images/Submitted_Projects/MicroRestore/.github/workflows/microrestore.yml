@@ -1,0 +1,143 @@
+# Identificadores públicos de Vercel. Las credenciales se generan por OIDC en cada ejecución.
+name: MicroRestore a producción
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: microrestore-production
+  queue: max
+
+env:
+  VERCEL_TELEMETRY_DISABLED: '1'
+  API_URL: https://microrestore-backend.vercel.app
+  WEB_URL: https://microrestore-frontend.vercel.app
+
+jobs:
+  pruebas:
+    name: Probar la API y compilar la web
+    if: github.repository_id == '1498005329' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            backend
+            frontend
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Pruebas del backend
+        working-directory: backend
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+      - name: Comprobar el frontend
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm run lint
+          VITE_API_URL="$API_URL" npm run build
+
+  publicar:
+    name: Publicar backend y frontend
+    needs: pruebas
+    if: github.repository == 'Edmilzon/microrestore' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            backend
+            frontend
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Preparar solo el código de los dos proyectos
+        run: |
+          set -euo pipefail
+          for parte in backend frontend; do
+            destino="$RUNNER_TEMP/microrestore-$parte"
+            mkdir -p "$destino"
+            git archive --format=tar "$GITHUB_SHA" -- "$parte" |
+              tar -xf - -C "$destino" --exclude='.env' --exclude='.env.*' \
+                --exclude='.vercel' --exclude='node_modules' --exclude='outputs' --exclude='dist'
+            test -f "$destino/$parte/package.json"
+          done
+          test -s "$RUNNER_TEMP/microrestore-backend/backend/reto-127/index.json"
+          test -s "$RUNNER_TEMP/microrestore-frontend/frontend/public/reto-127/index.json"
+          cd "$RUNNER_TEMP"
+          mkdir -p cli
+          npm install --prefix "$RUNNER_TEMP/cli" --no-audit --no-fund --ignore-scripts --include=optional --no-save vercel@69.2.0
+          "$RUNNER_TEMP/cli/node_modules/.bin/vercel" --version
+      - name: Obtener acceso temporal para este flujo y estos proyectos
+        uses: vercel/authenticate-cli-action@1d60c0e74a487523ecfe0345df7d8045e187d70a # v1.0.0
+        with:
+          team: 'team_v5W5BuqG62jnf0MSRaIVnq5o'
+          audience: 'https://github.com/Edmilzon'
+          policy: 'pol_602ccfb7-eab6-4cf1-97a0-69afb3d38b69'
+      - name: Publicar la API en producción
+        env:
+          VERCEL_PROJECT_ID: 'prj_lufS6MKYx9rqoUjUAGTzwCj9Ah8z'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/microrestore-backend"
+          "$RUNNER_TEMP/cli/node_modules/.bin/vercel" deploy --prod --yes --meta "microrestoreCommit=$GITHUB_SHA"
+      - name: Verificar catálogo, galería y benchmark
+        env:
+          VERCEL_TOKEN: ''
+        run: |
+          set -euo pipefail
+          for intento in {1..8}; do
+            if curl -fsS --max-time 30 -H "Origin: $WEB_URL" "$API_URL/api/samples?collection=official" |
+                 jq -e '.collection == "official" and .synthetic == false and .total == 122' >/dev/null &&
+               curl -fsS --max-time 45 -H "Origin: $WEB_URL" "$API_URL/api/cases?limit=1" |
+                 jq -e '.total == 122 and (.cases | length) == 1' >/dev/null &&
+               curl -fsS --max-time 30 -H "Origin: $WEB_URL" "$API_URL/api/benchmark" |
+                 jq -e '.synthetic == false and .sample_count == 122' >/dev/null; then
+              echo "API lista con las 122 muestras oficiales."
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::La API no superó la comprobación. La web actual se conserva."
+          exit 1
+      - name: Publicar el frontend en producción
+        env:
+          VERCEL_PROJECT_ID: 'prj_R4dod8nmRxXKVsPcX07SdAfs04jd'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/microrestore-frontend"
+          "$RUNNER_TEMP/cli/node_modules/.bin/vercel" deploy --prod --yes --build-env "VITE_API_URL=$API_URL" --meta "microrestoreCommit=$GITHUB_SHA"
+      - name: Verificar la web pública
+        env:
+          VERCEL_TOKEN: ''
+        run: |
+          set -euo pipefail
+          for intento in {1..8}; do
+            if curl -fsS --max-time 30 "$WEB_URL/" -o /dev/null &&
+               curl -fsS --max-time 30 "$WEB_URL/reto-127/index.json" |
+                 jq -e '.collection == "official" and .synthetic == false and .total == 122' >/dev/null; then
+              echo "Publicados [frontend]($WEB_URL) y [backend]($API_URL/api/health) para \`$GITHUB_SHA\`." >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::La web no devolvió el catálogo oficial."
+          exit 1

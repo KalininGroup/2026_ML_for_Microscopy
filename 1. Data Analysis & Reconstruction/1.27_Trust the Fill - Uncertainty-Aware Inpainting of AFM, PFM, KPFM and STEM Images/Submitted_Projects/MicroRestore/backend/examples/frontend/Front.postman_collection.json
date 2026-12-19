@@ -1,0 +1,107 @@
+{
+  "info": {
+    "name": "MicroRestore · Solo frontend",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:3000"
+    },
+    {
+      "key": "sampleId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Frontend · contrato 1.1",
+      "item": [
+        {
+          "name": "1 · Leer el catálogo",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/samples",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "const first = Object.values(r.samples).flat()[0];",
+                  "pm.collectionVariables.set('sampleId', first.id);",
+                  "pm.expect(first.thumbnail).to.include('data:image/png;base64,');",
+                  "pm.expect(r.total).to.equal(122);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2 · Reconstruir una muestra con su máscara oficial",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/api/predict",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"sample_id\":\"{{sampleId}}\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.expect(r).to.include.keys('masked_image','mean_image','std_image','mask_image');",
+                  "pm.expect(r.metrics).to.include.keys('rmse','ssim','nll','coverage_1sigma','coverage_2sigma','error_std_corr');",
+                  "pm.expect(r.has_ground_truth).to.equal(false);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3 · Consultar el dashboard",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/benchmark",
+            "header": []
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('HTTP 200', () => pm.response.to.have.status(200));",
+                  "const r = pm.response.json();",
+                  "pm.expect(r.groups.length).to.be.above(0);",
+                  "pm.expect(r.calibration_curve).to.have.lengthOf(13);",
+                  "pm.expect(r.validation).to.equal('observed_holdout');"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

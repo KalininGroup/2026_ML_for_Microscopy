@@ -1,0 +1,45 @@
+// Kikuchi engine: the same clean-up, dictionary search and fit as the notebook, in plain JavaScript
+const ENG=(()=>{
+const N=320,LAM=1.96875e-3,A0=.56533; // pixels, nm, nm
+let M=null,MS=0,MSTEP=0,MHALF=0;      // master pattern
+function gauss(a,w,h,s){const r=Math.ceil(4*s),k=new Float32Array(2*r+1);let t=0;for(let i=-r;i<=r;i++)t+=k[i+r]=Math.exp(-i*i/(2*s*s));for(let i=0;i<k.length;i++)k[i]/=t;
+ const rf=(i,n)=>{while(i<0||i>=n)i=i<0?-i-1:2*n-1-i;return i},b=new Float32Array(w*h),o=new Float32Array(w*h),ix=new Int32Array(w+2*r),iy=new Int32Array(h+2*r);for(let i=0;i<w+2*r;i++)ix[i]=rf(i-r,w);for(let i=0;i<h+2*r;i++)iy[i]=rf(i-r,h);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){let v=0;for(let j=0;j<k.length;j++)v+=k[j]*a[y*w+ix[x+j]];b[y*w+x]=v}
+ for(let y=0;y<h;y++)for(let j=0;j<k.length;j++){const q=iy[y+j]*w,c=k[j],p=y*w;for(let x=0;x<w;x++)o[p+x]+=c*b[q+x]}return o}
+const med=a=>{const b=Float32Array.from(a).sort();return b.length?b[b.length>>1]:0};
+function pct(a,p){const b=Float32Array.from(a).sort();return b[Math.min(b.length-1,Math.floor(p*(b.length-1)))]}
+function bil(a,w,h,x,y){x=x<0?0:x>w-1.001?w-1.001:x;y=y<0?0:y>h-1.001?h-1.001:y;const i=x|0,j=y|0,f=x-i,g=y-j,p=j*w+i;return(a[p]*(1-f)+a[p+1]*f)*(1-g)+(a[p+w]*(1-f)+a[p+w+1]*f)*g}
+function beam(a,w,h,R0,fix){const s=gauss(a,w,h,3);let mx=0;for(const v of s)if(v>mx)mx=v;let sw=0,cx=0,cy=0;for(let y=0;y<h;y++)for(let x=0;x<w;x++){const v=s[y*w+x]-.5*mx;if(v>0){sw+=v;cx+=v*x;cy+=v*y}}cx/=sw;cy/=sw;const g=gauss(a,w,h,1);let R=R0;
+ for(let it=0;it<6;it++){const P=[];for(let d=0;d<360;d+=3){const c=Math.cos(d*Math.PI/180),n=Math.sin(d*Math.PI/180);let best=-1e9,br=R0,pv=null;for(let r=.7*R0;r<1.3*R0;r+=.25){const v=bil(g,w,h,cx+r*c,cy+r*n);if(pv!==null&&pv-v>best){best=pv-v;br=r-.125}pv=v}P.push([cx+br*c,cy+br*n,best])}
+  const t=pct(P.map(p=>p[2]),.55),Q=P.filter(p=>p[2]>t);let X=cx,Y=cy,r=R;for(let k=0;k<30;k++){let A=[[0,0,0],[0,0,0],[0,0,0]],B=[0,0,0];for(const[p,q]of Q){const dx=p-X,dy=q-Y,d=Math.hypot(dx,dy),e=d-r,W=1/Math.sqrt(1+(e/.5)**2),J=[dx/d,dy/d,1];for(let i=0;i<3;i++){B[i]+=W*J[i]*e;for(let j=0;j<3;j++)A[i][j]+=W*J[i]*J[j]}}if(fix){A[0][2]=A[1][2]=A[2][0]=A[2][1]=0;A[2][2]=1;B[2]=0}const u=solve3(A,B);X+=u[0];Y+=u[1];r+=u[2]}cx=X;cy=Y;R=r}
+ return{x:cx,y:cy,R}}
+function solve3(A,B){const m=A.map((r,i)=>[...r,B[i]]);for(let i=0;i<3;i++){let p=i;for(let j=i+1;j<3;j++)if(Math.abs(m[j][i])>Math.abs(m[p][i]))p=j;[m[i],m[p]]=[m[p],m[i]];for(let j=0;j<3;j++)if(j!==i){const f=m[j][i]/m[i][i];for(let k=i;k<4;k++)m[j][k]-=f*m[i][k]}}return m.map((r,i)=>r[3]/r[i])}
+function crop(a,w,h,c){const o=new Float32Array(N*N);for(let y=0;y<N;y++)for(let x=0;x<N;x++){const X=c.x+x-N/2,Y=c.y+y-N/2;o[y*N+x]=X<0||Y<0||X>w-1||Y>h-1?0:bil(a,w,h,X,Y)}return o}
+const RI=new Int32Array(N*N),RR=new Float32Array(N*N);for(let y=0;y<N;y++)for(let x=0;x<N;x++){const r=Math.hypot(x-N/2,y-N/2);RR[y*N+x]=r;RI[y*N+x]=r|0}
+function rings(a,s){const n=new Float32Array(240),m=new Float32Array(240);for(let i=0;i<a.length;i++){n[RI[i]]++;m[RI[i]]+=a[i]}const L=Math.max(...RI.subarray(0,1))+1,K=RI[0]+1,v=new Float32Array(K);for(let i=0;i<K;i++)v[i]=n[i]?m[i]/n[i]:0;const o=new Float32Array(K);for(let i=0;i<K;i++){let t=0,q=0;for(let j=-9;j<=9;j++){const p=i+j<0?-(i+j)-1:i+j>=K?2*K-1-i-j:i+j,g=Math.exp(-j*j/(2*s*s));t+=g;q+=g*v[p]}o[i]=q/t}return o}
+function flatten(a){const g=gauss(a,N,N,1.5),L=new Float32Array(N*N);for(let i=0;i<L.length;i++)L[i]=Math.log(Math.max(g[i],0)+40);const m=rings(L,2),h=new Float32Array(N*N),q=new Float32Array(N*N);for(let i=0;i<h.length;i++){h[i]=L[i]-m[RI[i]];q[i]=h[i]*h[i]}
+ const s=rings(q,.01);const sg=s.map(Math.sqrt);const sm=new Float32Array(sg.length);for(let i=0;i<sg.length;i++){let t=0,v=0;for(let j=-12;j<=12;j++){const p=Math.min(sg.length-1,Math.max(0,i+j)),w=Math.exp(-j*j/18);t+=w;v+=w*sg[p]}sm[i]=v/t}
+ const b=gauss(h,N,N,14);for(let i=0;i<h.length;i++)h[i]=Math.max(-2.5,Math.min(2.5,(h[i]-b[i])/(sm[RI[i]]+.03)));return h}
+function rot(tx,ty){const d=Math.sqrt(1+tx*tx+ty*ty),n0=tx/d,n1=ty/d,c=1/d,v0=-n1,v1=n0,k=1/(1+c);return[1-v1*v1*k,v0*v1*k,v1, v0*v1*k,1-v0*v0*k,-v0, -v1,v0,1-(v0*v0+v1*v1)*k]}
+// direction of a camera pixel (X,Y in tan units) -> master coordinates
+function toM(X,Y,r,c,s){const a=X*r[0]+Y*r[3]+r[6],b=X*r[1]+Y*r[4]+r[7],z=X*r[2]+Y*r[5]+r[8],p=a/z,q=b/z;return[p*c+q*s,-p*s+q*c]}
+const mv=(u,v)=>bil(M,MS,MS,(u+MHALF)/MSTEP,(v+MHALF)/MSTEP);
+function pix(st,r0,r1,K){const x=[],y=[],g=[];for(let j=0;j<N;j+=st)for(let i=0;i<N;i+=st){const r=Math.hypot(i-N/2,j-N/2);if(r>r0&&r<r1){x.push((i-N/2)*K);y.push((j-N/2)*K);g.push(((r-r0)/8)|0)}}const n=Math.max(...g)+1,c=new Float32Array(n);for(const k of g)c[k]++;return{x,y,g,n,c,st,L:x.length,K}}
+function norm(p,v){const m=new Float64Array(p.n);for(let i=0;i<p.L;i++)m[p.g[i]]+=v[i];for(let i=0;i<p.n;i++)m[i]/=p.c[i]||1;let s=0;for(let i=0;i<p.L;i++){v[i]-=m[p.g[i]];s+=v[i]*v[i]}s=1/Math.sqrt(s||1);for(let i=0;i<p.L;i++)v[i]*=s;return v}
+function take(p,h){const v=new Float32Array(p.L);for(let i=0;i<p.L;i++)v[i]=h[Math.round(p.y[i]/p.K+N/2)*N+Math.round(p.x[i]/p.K+N/2)];return norm(p,v)}
+function ncc(p,e,tx,ty,ph,b){const D=Math.PI/180,r=rot(tx*D,ty*D),c=Math.cos(ph*D),s=Math.sin(ph*D);for(let i=0;i<p.L;i++){const q=toM(p.x[i],p.y[i],r,c,s);b[i]=mv(q[0],q[1])}norm(p,b);let t=0;for(let i=0;i<p.L;i++)t+=b[i]*e[i];return t}
+function nm(f,x0,st){let S=[x0,...x0.map((_,i)=>x0.map((v,j)=>v+(i===j?st[j]:0)))].map(x=>[f(x),x]);const n=x0.length;for(let it=0;it<90;it++){S.sort((a,b)=>a[0]-b[0]);if(S[n][0]-S[0][0]<2e-6)break;const c=x0.map((_,j)=>S.slice(0,n).reduce((t,s)=>t+s[1][j],0)/n),at=k=>{const x=c.map((v,j)=>v+k*(v-S[n][1][j]));return[f(x),x]};let r=at(1);if(r[0]<S[0][0]){const e=at(2);S[n]=e[0]<r[0]?e:r}else if(r[0]<S[n-1][0])S[n]=r;else{const k=at(r[0]<S[n][0]?.5:-.5);if(k[0]<Math.min(r[0],S[n][0]))S[n]=k;else for(let i=1;i<=n;i++){const x=S[i][1].map((v,j)=>(v+S[0][1][j])/2);S[i]=[f(x),x]}}}S.sort((a,b)=>a[0]-b[0]);return S[0]}
+function index(h,o){ // h: cleaned 320x320 pattern centred on the beam; o.near=[x,y], o.width: search only around a guess (the network's)
+ const p=pix(4,2*o.R,4*o.R,o.K),e=take(p,h),b=new Float32Array(p.L),T=o.tmax||8,dt=.4,G=[],phs=o.findRot?Array.from({length:60},(_,i)=>i*3):[o.phi],nr=o.near,W=o.width||1.6;let best=[-1];
+ for(const ph of phs)for(let a=-T;a<=T+1e-6;a+=dt)for(let c=-T;c<=T+1e-6;c+=dt){if(Math.hypot(a,c)>T+.2||nr&&Math.hypot(a-nr[0],c-nr[1])>W)continue;const v=ncc(p,e,a,c,ph,b);G.push([v,a,c,ph]);if(v>best[0])best=[v,a,c,ph]}
+ let far=0;for(const g of G)if(g[0]>far&&g[3]===best[3]&&Math.hypot(g[1]-best[1],g[2]-best[2])>1.2)far=g[0];
+ const q=pix(2,2*o.R,4*o.R,o.K),E=take(q,h),B=new Float32Array(q.L),r=nm(x=>-ncc(q,E,x[0],x[1],x[2],B)+(o.findRot?0:Math.max(0,Math.abs(x[2]-o.phi)-1)*.05),[best[1],best[2],best[3]],[.25,.25,1]);
+ return{dx:r[1][0],dy:r[1][1],phi:r[1][2],ncc:-r[0],lead:nr?NaN:best[0]/Math.max(far,1e-6),tested:G.length}}
+function shadow(a,R){const u=[],v=[];for(let i=0;i<a.length;i++){const r=RR[i]/R;if(r>1.2&&r<1.5)u.push(a[i]);else if(r>1.8&&r<2.1)v.push(a[i])}return med(u)>25*Math.max(med(v),1)}
+function simulate(dx,dy,o,noise,rnd){const D=Math.PI/180,r=rot(dx*D,dy*D),c=Math.cos(o.phi*D),s=Math.sin(o.phi*D),a=new Float32Array(N*N);for(let y=0;y<N;y++)for(let x=0;x<N;x++){const i=y*N+x,R=RR[i],q=toM((x-N/2)*o.K,(y-N/2)*o.K,r,c,s),I=mv(q[0],q[1]);let v=3000*Math.exp(-Math.max(R-o.R,0)/24)*(1+.1*I)+20;const e=o.R-R+.5;v+=20000*Math.max(0,Math.min(1,e))*(1+.04*I);a[i]=Math.max(0,v+noise*Math.sqrt(v)*rnd())}return a}
+const BANDS=[[[1,-1,1],'{111}'],[[1,-1,-1],'{111}'],[[2,-2,0],'{220}'],[[0,0,4],'{004}'],[[1,-1,3],'{113}'],[[1,-1,-3],'{113}']].map(([h,n])=>{const q=Math.SQRT1_2,x=(h[0]-h[1])*q,y=-h[2],l=Math.hypot(x,y);return{n,x:x/l,y:y/l,w:LAM*Math.hypot(...h)/(2*A0)}});
+function tiff(buf){const d=new DataView(buf),le=d.getUint16(0)===0x4949;if(!le&&d.getUint16(0)!==0x4d4d||d.getUint16(2,le)!==42)throw Error('not a TIFF');let o=d.getUint32(4,le),n=d.getUint16(o,le),t={};for(let i=0;i<n;i++){const p=o+2+12*i,id=d.getUint16(p,le),ty=d.getUint16(p+2,le),c=d.getUint32(p+4,le),sz={1:1,3:2,4:4}[ty];if(!sz)continue;const q=sz*c>4?d.getUint32(p+8,le):p+8;t[id]=Array.from({length:Math.min(c,1e5)},(_,k)=>ty===3?d.getUint16(q+2*k,le):ty===4?d.getUint32(q+4*k,le):d.getUint8(q+k))}
+ const w=t[256][0],h=t[257][0],b=(t[258]||[8])[0],sp=(t[277]||[1])[0],fm=(t[339]||[1])[0];if((t[259]||[1])[0]!==1)throw Error('compressed TIFF');if(![8,16,32].includes(b))throw Error(b+'-bit TIFF');const a=new Float32Array(w*h);let k=0;const by=b/8;
+ t[273].forEach((s,i)=>{const e=s+(t[279]?t[279][i]:w*h*sp*by);for(let p=s;p+by<=e&&k<a.length;p+=by*sp)a[k++]=b===16?(fm===2?d.getInt16(p,le):d.getUint16(p,le)):b===8?d.getUint8(p):fm===3?d.getFloat32(p,le):d.getUint32(p,le)});return{a,w,h}}
+return{N,setMaster(m,size,half){M=m;MS=size;MHALF=half;MSTEP=2*half/(size-1)},beam,crop,flatten,index,shadow,simulate,tiff,pct,BANDS,LAM,gauss,pix,take,ncc,nm,norm,rot,toM,A0,hasMaster:()=>!!M}})();
+if(typeof module!=='undefined')module.exports=ENG;

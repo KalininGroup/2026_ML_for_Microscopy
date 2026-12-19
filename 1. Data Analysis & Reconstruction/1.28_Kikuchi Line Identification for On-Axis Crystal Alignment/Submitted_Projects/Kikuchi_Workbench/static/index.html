@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kikuchi Workbench</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <h1>Kikuchi Workbench</h1>
+  <span class="badge">Measured FluCam pattern against a crystal structure (CIF)</span>
+  <span class="topnote">Runs on this PC (127.0.0.1). Files are read in memory and not stored.</span>
+</header>
+
+<main class="layout">
+  <aside class="inputs">
+    <section class="card">
+      <h2>1. Measured pattern</h2>
+      <label id="drop" class="drop" for="file">
+        <input type="file" id="file" accept=".emi,.tif,.tiff,.png,.jpg,.jpeg">
+        <span><strong>Choose a file</strong> or drop it here</span>
+        <span class="hint">FluCam <b>.emi</b> (best), its <b>.tif</b> export, or a <b>.png/.jpg</b> of the frame (less reliable; not turned or mirrored). 512 x 512 px.</span>
+      </label>
+      <p class="small"><button type="button" class="link" id="example-pattern">Load the example pattern</button></p>
+      <p id="status" class="status" role="status"></p>
+      <p id="upload-error" class="error" role="alert"></p>
+    </section>
+
+    <section class="card">
+      <h2>2. Theory: crystal structure</h2>
+      <div class="segmented" role="radiogroup" aria-label="Source of the crystal structure">
+        <label><input type="radio" name="source" value="cif" checked><span>CIF file</span></label>
+        <label><input type="radio" name="source" value="alloy"><span>Al<sub>x</sub>Ga<sub>1−x</sub>As</span></label>
+      </div>
+      <div id="pane-cif">
+        <label id="cif-drop" class="drop slim" for="cif-file">
+          <input type="file" id="cif-file" accept=".cif">
+          <span><strong>Choose a CIF</strong> or drop it here</span>
+        </label>
+        <p class="small">Examples:
+          <button type="button" class="link" data-cif="GaAs_supplied.cif">supplied GaAs.cif</button>,
+          <button type="button" class="link" data-cif="GaAs_F-43m.cif">GaAs</button>,
+          <button type="button" class="link" data-cif="AlGaAs_x0.30_F-43m.cif">Al<sub>0.3</sub>Ga<sub>0.7</sub>As</button></p>
+      </div>
+      <div id="pane-alloy" class="grid2" hidden>
+        <div class="field"><label for="al">Al fraction x</label><input id="al" type="text" inputmode="decimal" value="0.3"></div>
+        <div class="field"><label for="a">a (Å), empty = interpolated</label><input id="a" type="text" inputmode="decimal" placeholder="5.6556"></div>
+      </div>
+      <p id="cif-error" class="error" role="alert"></p>
+      <div id="structure"></div>
+    </section>
+
+    <section class="card">
+      <h2>Stage</h2>
+      <div class="label-like">β sign <span class="tag warn">assumed</span></div>
+      <div class="segmented" role="radiogroup" aria-label="Sign of beta">
+        <label><input type="radio" name="beta-sign" value="1" checked><span>Pattern moves right as β rises</span></label>
+        <label><input type="radio" name="beta-sign" value="-1"><span>Reversed</span></label>
+      </div>
+      <p class="hint">The images cannot decide this sign; only the person who recorded the data can. The switch changes every β value on the page.</p>
+      <div class="label-like">Tilt at which the image was taken (optional)</div>
+      <div class="grid2">
+        <div class="field"><label for="alpha">α (deg)</label><input id="alpha" type="text" inputmode="decimal" placeholder="e.g. -5.18"></div>
+        <div class="field"><label for="beta">β (deg)</label><input id="beta" type="text" inputmode="decimal" placeholder="e.g. 3.29"></div>
+      </div>
+      <p id="tilt-error" class="error" role="alert"></p>
+      <p class="hint">Gives target tilts. Corrections are relative moves from the tilt at which the image was taken.</p>
+    </section>
+
+    <details class="card">
+      <summary>What the numbers rest on</summary>
+      <ul class="facts">
+        <li><b>β sign: assumed</b> (pattern moves right as β rises).</li>
+        <li><b>α sign</b> follows the α labels of the calibration sweep (group B); its size agrees with them to about 2%.</li>
+        <li><b>180° turn about [110] / mirror image</b>: give the same bands, so signed crystal directions have equivalent solutions (listed).</li>
+        <li><b>Angular scale</b> may be 0 to 6% larger than the EMI value (about 0.3° at a 5° tilt).</li>
+        <li><b>Δα, Δβ and Tilt</b> follow from the position of the zone axis in the image and this calibration alone. The scale and the voltage of a placement on the Compare page change only the calculated pattern.</li>
+        <li><b>300 kV assumed.</b> Calibrated for this FluCam setup and patterns within about 5.6° of [110].</li>
+        <li><b>Calculated patterns</b>: band positions follow from the cell and the orientation. Grey levels come from an approximate band model, not from a full dynamical simulation.</li>
+        <li><b>Scattering factors</b>: tabulated for Al, Ga and As; every other element uses an approximate formula that ranks bands but gives no accurate contrast.</li>
+      </ul>
+    </details>
+  </aside>
+
+  <section class="main">
+    <nav class="tabs" role="tablist" aria-label="Views">
+      <button type="button" role="tab" id="tab-measured" data-tab="measured" aria-controls="measured" aria-selected="true">Measured</button>
+      <button type="button" role="tab" id="tab-theory" data-tab="theory" aria-controls="theory" aria-selected="false">Theory</button>
+      <button type="button" role="tab" id="tab-compare" data-tab="compare" aria-controls="compare" aria-selected="false">Compare</button>
+    </nav>
+
+    <!-- Measured -->
+    <div id="measured" class="tab-page output" role="tabpanel" aria-labelledby="tab-measured">
+      <div class="col">
+        <div id="picture" class="canvas-wrap"><canvas id="pattern" aria-label="Measured pattern with overlays"></canvas><div id="picture-note" class="picture-note" role="status"></div></div>
+        <div class="bar-row">
+          <div class="segmented" role="radiogroup" aria-label="Image view">
+            <label><input type="radio" name="view" value="counts" checked><span>Counts (log)</span></label>
+            <label><input type="radio" name="view" value="contrast"><span>Band contrast</span></label>
+          </div>
+          <label class="check"><input type="checkbox" id="overlay" checked> Overlay</label>
+        </div>
+        <p class="caption" id="measured-key"></p>
+      </div>
+      <div class="col">
+        <section id="result" class="card result" hidden>
+          <h2>Tilt and correction</h2>
+          <p class="file">File: <span id="result-file"></span></p>
+          <div id="verdict"></div>
+          <p id="go-compare" hidden><button type="button" class="primary" id="to-compare">Compare with the crystal structure (CIF)</button></p>
+        </section>
+        <section id="methods-card" class="card" hidden>
+          <h2>Cross-check by two other methods</h2>
+          <div class="scroll-x"><table id="methods"><thead><tr><th>Method</th><th>Δα</th><th>Δβ</th><th>Distance</th><th></th></tr></thead><tbody></tbody></table></div>
+          <p class="hint" id="methods-note"></p>
+        </section>
+        <section id="checks-card" class="card" hidden>
+          <h2>Quality checks</h2>
+          <div class="scroll-x"><table id="checks"><thead><tr><th>Check</th><th>Value</th><th>Limit</th><th></th></tr></thead><tbody></tbody></table></div>
+        </section>
+        <section id="directions-card" class="card" hidden>
+          <h2>Crystal directions</h2>
+          <div class="scroll-x"><table id="directions"><thead><tr><th>Along</th><th>Before the correction</th><th>After the correction</th></tr></thead><tbody></tbody></table></div>
+          <p class="hint">For a cubic crystal. First line: the crystal direction, scaled to a largest component of 1. Second line: the nearest low-index [uvw] (indices up to 3) and its angle from that direction. After the correction the beam is the found &lt;110&gt; axis, called [110] here. The in-plane rotation is calibrated on the zone axis, so the directions before the correction follow from the stage move: an entered α turns them slightly about the zone axis (0.2° at α = 5° for the example pattern, 1.2° at α = 30°, β = 25°), because the α and β rotations do not commute. The table of nearby zone axes turns with them. This turn does not enter Tilt, Δα or Δβ, which do not use the in-plane rotation.</p>
+          <details>
+            <summary>Equivalent solutions (180° turn about [110] and mirror images)</summary>
+            <div class="scroll-x"><table id="equivalent"><thead><tr><th>Index set</th><th>Beam before</th><th>Image right after</th><th>Image up after</th></tr></thead><tbody></tbody></table></div>
+            <p class="hint">These index sets give the same band pattern, so the image cannot tell them apart. Any other &lt;110&gt; could also be named [110]; only angles between directions are free of this choice.</p>
+          </details>
+        </section>
+        <section id="nearby-card" class="card" hidden>
+          <h2>Nearby zone axes</h2>
+          <div class="table-wrap"><table id="nearby"><thead><tr><th>[uvw]</th><th>From beam</th><th>Δα</th><th>Δβ</th><th>Target α</th><th>Target β</th></tr></thead><tbody></tbody></table></div>
+          <p class="hint">Stage moves that put each axis on the beam, in the stage model of the workbook (β axis carried by α). Holder limits are not known here.</p>
+        </section>
+      </div>
+    </div>
+
+    <!-- Theory -->
+    <div id="theory" class="tab-page output" role="tabpanel" aria-labelledby="tab-theory" hidden>
+      <div class="col">
+        <div class="canvas-wrap"><canvas id="theory-pattern" aria-label="Calculated pattern"></canvas></div>
+        <div class="bar-row">
+          <div class="segmented" role="radiogroup" aria-label="Field of view">
+            <label><input type="radio" name="theory-view" value="area"><span>Analysed area</span></label>
+            <label><input type="radio" name="theory-view" value="frame" checked><span>FluCam frame</span></label>
+            <label><input type="radio" name="theory-view" value="wide"><span>±30°</span></label>
+          </div>
+          <label class="check"><input type="checkbox" id="theory-image" checked> Calculated image</label>
+          <label class="check"><input type="checkbox" id="theory-edges" checked> Edges</label>
+          <label class="check"><input type="checkbox" id="theory-centres"> Centre lines</label>
+          <label class="check"><input type="checkbox" id="theory-labels" checked> Labels</label>
+          <label class="check"><input type="checkbox" id="theory-axes"> Zone axes</label>
+        </div>
+        <p class="caption" id="theory-caption"></p>
+      </div>
+      <div class="col">
+        <section class="card">
+          <h2>Conditions</h2>
+          <div class="grid4">
+            <div class="field wide"><label for="t-u">Zone axis [u v w]</label><div class="triple"><input id="t-u" type="text" inputmode="numeric" value="1"><input id="t-v" type="text" inputmode="numeric" value="1" aria-label="v"><input id="t-w" type="text" inputmode="numeric" value="0" aria-label="w"></div></div>
+            <div class="field"><label for="t-kv">Voltage (kV)</label><input id="t-kv" type="text" inputmode="decimal" value="300"></div>
+            <div class="field"><label for="t-rotation">Rotation (deg)</label><input id="t-rotation" type="text" inputmode="decimal" value="8.28"></div>
+          </div>
+          <div class="grid4">
+            <div class="field"><label for="t-alpha">Tilt α off the axis (deg)</label><input id="t-alpha" type="text" inputmode="decimal" value="0"></div>
+            <div class="field"><label for="t-beta">Tilt β off the axis (deg)</label><input id="t-beta" type="text" inputmode="decimal" value="0"></div>
+            <div class="field"><label for="t-dmin">d min (Å)</label><input id="t-dmin" type="text" inputmode="decimal" value="1.0"></div>
+            <div class="field"><label for="t-strength">Bands from (% of strongest)</label><input id="t-strength" type="text" inputmode="decimal" value="5"></div>
+          </div>
+          <p id="theory-error" class="error" role="alert"></p>
+          <p class="hint">The pattern is drawn as this FluCam would show it (same scale, distortion and rotation sense). The tilts are stage moves away from the zone axis.</p>
+        </section>
+        <section class="card">
+          <h2>Bands <span id="theory-count" class="count"></span></h2>
+          <div class="table-wrap"><table id="theory-bands" class="clickable"><thead><tr><th>(hkl)</th><th>d (Å)</th><th>2θ<sub>B</sub> (°)</th><th>2θ<sub>B</sub> (px)</th><th>Width (px)</th><th>|F|² (%)</th><th>On axis</th></tr></thead><tbody></tbody></table></div>
+          <p class="hint">One row per set of parallel planes, named by its first allowed order. d, 2θ<sub>B</sub> and |F|² belong to the strongest order, which is drawn; it is shown after the arrow if it is not the first. Width: calculated band width, with multiple scattering. On axis: the plane contains the zone axis.</p>
+          <button type="button" id="theory-csv">Save bands (CSV)</button>
+        </section>
+        <section class="card" id="band-card" hidden><h2>Selected band</h2><div id="band-detail"></div></section>
+      </div>
+    </div>
+
+    <!-- Compare -->
+    <div id="compare" class="tab-page output" role="tabpanel" aria-labelledby="tab-compare" hidden>
+      <div class="col">
+        <div class="canvas-wrap"><canvas id="compare-pattern" aria-label="Measured pattern with the calculated pattern on top"></canvas><div id="compare-note" class="picture-note" role="status"></div></div>
+        <div class="bar-row">
+          <div class="segmented full" role="radiogroup" aria-label="Picture below the lines">
+            <label><input type="radio" name="base" value="counts"><span>Counts (log)</span></label>
+            <label><input type="radio" name="base" value="contrast" checked><span>Band contrast</span></label>
+            <label><input type="radio" name="base" value="theory"><span>Calculated</span></label>
+            <label><input type="radio" name="base" value="difference"><span>Difference</span></label>
+          </div>
+        </div>
+        <div class="bar-row">
+          <label class="check"><input type="checkbox" id="c-overlay" checked> <strong>Theory on top</strong></label>
+          <label class="check"><input type="checkbox" id="c-edges" checked> Band edges</label>
+          <label class="check"><input type="checkbox" id="c-centres"> Centre lines</label>
+          <label class="check"><input type="checkbox" id="c-labels" checked> Labels</label>
+          <label class="check"><input type="checkbox" id="c-axes"> Zone axes</label>
+        </div>
+        <div class="bar-row">
+          <div class="segmented narrow" role="radiogroup" aria-label="Zoom">
+            <label><input type="radio" name="zoom" value="area" checked><span>Analysed area</span></label>
+            <label><input type="radio" name="zoom" value="frame"><span>Full frame</span></label>
+          </div>
+          <label class="check">Band edges at
+            <select id="c-edge-kind"><option value="model">calculated width</option><option value="bragg">Bragg angle</option></select></label>
+        </div>
+        <div class="bar-row">
+          <label class="check">Calculated image on top
+            <select id="c-mode"><option value="off">off</option><option value="fade">fade in</option><option value="swipe">swipe</option></select></label>
+          <input type="range" id="c-amount" min="0" max="100" value="50" aria-label="Amount of the calculated image" disabled>
+        </div>
+        <p class="caption"><span class="key measured"></span>measured: beam (cross), zone axis (ring) <span class="key theory"></span>calculated: bands, zone axis (diamond, can be dragged)</p>
+        <p class="caption" id="compare-caption"></p>
+        <div class="bar-row"><button type="button" id="save-png">Save picture (PNG)</button><button type="button" id="save-csv">Save comparison (CSV)</button></div>
+      </div>
+      <div class="col">
+        <section class="card">
+          <h2>Placement of the theory</h2>
+          <p id="hand-note" class="notes" hidden>The analysis refused this image, so the theory can only be placed by hand. This is not a measurement.</p>
+          <div class="grid4">
+            <div class="field wide"><label for="p-u">Zone axis [u v w]</label><div class="triple"><input id="p-u" type="text" inputmode="numeric" value="1"><input id="p-v" type="text" inputmode="numeric" value="1" aria-label="v"><input id="p-w" type="text" inputmode="numeric" value="0" aria-label="w"></div></div>
+            <div class="field"><label for="p-rotation">Rotation (deg)</label><input id="p-rotation" type="text" inputmode="decimal"></div>
+            <div class="field"><label for="p-scale">Scale (1 = EMI)</label><input id="p-scale" type="text" inputmode="decimal" value="1"></div>
+          </div>
+          <div class="grid4">
+            <div class="field"><label for="p-x">Axis column (px)</label><input id="p-x" type="text" inputmode="decimal"></div>
+            <div class="field"><label for="p-y">Axis row (px)</label><input id="p-y" type="text" inputmode="decimal"></div>
+            <div class="field"><label for="p-kv">Voltage (kV)</label><input id="p-kv" type="text" inputmode="decimal" value="300"></div>
+            <div class="field"><label for="p-strength">Bands from (%)</label><input id="p-strength" type="text" inputmode="decimal" value="20"></div>
+          </div>
+          <p id="place-error" class="error" role="alert"></p>
+          <div class="buttons">
+            <button type="button" id="reset">Use the measured placement</button>
+            <button type="button" id="fit" class="primary">Fit to the image</button>
+            <label class="check"><input type="checkbox" id="fit-scale"> also fit the scale</label>
+            <button type="button" id="turn">Find the rotation</button>
+          </div>
+          <p id="compare-status" class="status" role="status"></p>
+          <p id="compare-error" class="error" role="alert"></p>
+        </section>
+        <section class="card result" id="agreement-card" hidden><h2>Tilt and agreement</h2><div id="agreement"></div></section>
+        <section class="card" id="bands-card" hidden>
+          <h2>Band by band <span id="bands-count" class="count"></span></h2>
+          <div class="table-wrap"><table id="bands" class="clickable"><thead><tr><th>(hkl)</th><th>|F|² (%)</th><th>Offset (px)</th><th>Profile r</th><th>Width: calc. / Bragg (px)</th><th></th></tr></thead><tbody></tbody></table></div>
+          <div id="profile" hidden><h3 id="profile-name"></h3><div id="profile-chart" class="chart"></div></div>
+          <details id="profile-values" hidden><summary>Values of this chart</summary><div class="table-wrap short"><table id="profile-table"><thead><tr><th>Distance (px)</th><th>Measured (%)</th><th>Calculated (%)</th></tr></thead><tbody></tbody></table></div></details>
+          <p class="hint">Click a row, or a band in the picture. <span id="match-rule"></span> Offset: sideways shift of the measured band from the calculated one (positive = to the right in the chart). Low-order bands such as (111) of GaAs are about twice as wide as their Bragg width, because electrons are scattered several times; the calculated band width includes this. The Bragg width is that of the strongest order of a band: for the row (002) of GaAs it belongs to (004).</p>
+        </section>
+        <section class="card" id="axes-card" hidden>
+          <h2>Is this the right zone axis?</h2>
+          <p class="hint">Places every low-index zone axis of this crystal at the same position, turns it to its best rotation and compares it with the image.</p>
+          <button type="button" id="rank">Test the zone axes</button>
+          <div id="ranking"></div>
+        </section>
+        <section class="card" id="zone-card" hidden>
+          <h2>Zone axes of this crystal</h2>
+          <div class="table-wrap"><table id="zones"><thead><tr><th>[uvw]</th><th>From beam</th><th>Δα</th><th>Δβ</th><th>Target α</th><th>Target β</th></tr></thead><tbody></tbody></table></div>
+          <p class="hint">Stage moves that put each axis on the beam. Shown only when the calculated pattern agrees with the image. Holder limits are not known here.</p>
+        </section>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="js/linalg.js"></script>
+<script src="js/crystal.js"></script>
+<script src="js/cif.js"></script>
+<script src="js/electron.js"></script>
+<script src="js/projection.js"></script>
+<script src="js/theory.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/view.js"></script>
+<script src="js/profile.js"></script>
+<script src="js/measured.js"></script>
+<script src="js/theorypage.js"></script>
+<script src="js/comparepage.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

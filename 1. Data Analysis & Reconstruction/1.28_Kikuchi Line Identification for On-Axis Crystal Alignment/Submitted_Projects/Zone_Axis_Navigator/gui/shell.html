@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Zone Axis Navigator</title>
+<meta name="claude:search" content="A browser workbench for transmission electron microscopy that reads one Kikuchi diffraction pattern of GaAs or AlGaAs, marks the bands and the [110] pole, and says how far to tilt alpha and beta to reach the zone axis, with an uncertainty. It has measured examples, a practice microscope with simulated patterns, batch analysis with stage calibration, an offline assistant and a full user manual. Also known as a zone-axis finder or TEM tilt guide.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap">
+<style>
+/* @css */
+</style>
+<script>try{const t=JSON.parse(localStorage.getItem('kas.theme'));if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}</script></head><body>
+<header class="top">
+ <div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="9" fill="#0d0e10"/><g stroke-width="2.2" fill="none"><path d="M4 26L36 14M4 30L36 18" stroke="#4aa3ff"/><path d="M14 4L26 36M10 4L22 36" stroke="#ffd23c"/><path d="M20 3V37" stroke="#46d39a"/></g><circle cx="20" cy="21" r="3.4" fill="#ff4f00"/></svg>
+ <div><h1>Zone Axis Navigator</h1><p id="sub">GaAs and AlGaAs, all zone axes, 300 kV</p></div></div>
+ <nav class="tabs" role="tablist" aria-label="Views">
+  <button role="tab" id="tabA" aria-selected="true">Analyse</button><button role="tab" id="tabO" aria-selected="false">Orientation</button><button role="tab" id="tabP" aria-selected="false">Practice</button><button role="tab" id="tabS" aria-selected="false">Tilt series</button><button role="tab" id="tabM" aria-selected="false">Manual</button>
+ </nav>
+ <div class="seg model" role="group" aria-label="Model"><button id="mdAxes" aria-pressed="true" title="Finds the full crystal orientation and every zone axis (Kikuchi_GaAs_all_zone_axes.ipynb)">All zone axes</button><button id="md110" aria-pressed="false" title="The [110] dictionary fit (Kikuchi_110_v2.ipynb)">[110] only</button></div>
+ <button id="bSet" class="ghost">Instrument settings</button>
+ <button id="bTheme" class="theme" role="switch" aria-checked="false" aria-label="Dark theme" title="Switch to dark theme"><span class="knob" aria-hidden="true"></span><svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></svg><svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.6A8.2 8.2 0 0 1 9.4 4a8.2 8.2 0 1 0 10.6 10.6z"/></svg></button>
+</header>
+
+<main id="app" data-mode="A">
+ <section class="stage" id="stage" aria-label="Pattern">
+  <div class="view" id="view">
+   <canvas id="cv" width="960" height="960" role="img" aria-label="Kikuchi pattern with the beam, the zone axis poles and the bands marked"></canvas>
+   <div class="pill" id="pill">Loading</div>
+   <div class="busy" id="busy" hidden><span></span>Analysing</div>
+   <div class="drophint">Drop a FluCam image here</div>
+  </div>
+  <div class="tools">
+   <div class="seg" role="group" aria-label="Overlays"><button id="tBands" aria-pressed="true">Bands</button><button id="tLabels" aria-pressed="true">Labels</button><button id="tRings" aria-pressed="true">Rings</button><button id="tClean" aria-pressed="true">Cleaned</button><button id="tNet" aria-pressed="true" title="The neural network's guess: violet ring">Network</button><button id="tPoles" aria-pressed="true" title="Other zone axes: red dots inside the view, red ticks at the edge pointing to the nearest ones beyond it">Poles</button></div>
+   <button id="bOpen" class="go">Open pattern</button><input id="file" type="file" accept=".tif,.tiff,.png,.jpg,.jpeg" hidden>
+  </div>
+  <div id="exs"><div class="strip" id="strip"></div><p class="note" id="cap"></p></div>
+ </section>
+
+ <section class="side" id="side">
+  <div class="card result" id="res">
+   <div class="rhead"><span class="status" id="st">–</span><span class="note" id="src"></span></div>
+   <p class="lbl">Tilt to apply</p>
+   <div class="nums">
+    <div><span class="ax">α</span><b class="big" id="oa">–</b><span class="pm" id="ea"></span></div>
+    <div><span class="ax">β</span><b class="big" id="ob">–</b><span class="pm" id="eb"></span><span class="tag" id="prov">provisional</span></div>
+   </div>
+   <p class="say" id="say"></p>
+   <div class="duo">
+    <svg id="compass" viewBox="0 0 220 220" role="img" aria-label="Pole position relative to the beam in stage coordinates"></svg>
+    <div class="metrics">
+     <div class="meter"><div class="mrow"><span>Match score</span><b id="ms">–</b></div><div class="bar"><i id="mb"></i><s style="left:35%"></s><s style="left:50%"></s></div><small>Trusted above 0.5, or above 0.35 with a clear lead</small></div>
+     <dl class="kv"><dt id="lMis">From [110]</dt><dd id="kMis">–</dd><dt>Lead</dt><dd id="kLead">–</dd><dt id="lPhi">Camera rotation</dt><dd id="kPhi">–</dd><dt>Fit repeatability</dt><dd id="kJack">–</dd><dt id="lNet" title="The neural network's own reading of the pole, compared with the fit">Network</dt><dd id="kNet">–</dd></dl>
+    </div>
+   </div>
+   <div class="zone" id="zoneBox" hidden>
+    <div class="zrow"><label for="zSel" class="lbl">Target zone axis</label><select id="zSel"></select></div>
+    <p class="lbl zhead">Other zone axes within reach</p><div class="zlist" id="zList"></div>
+   </div>
+   <div class="bandlist" id="bandlist"></div>
+   <div class="row"><button id="bCopy">Copy result</button><button id="bReport">Save report</button></div>
+  </div>
+
+  <div class="card prac" id="prac" hidden>
+   <div class="rhead"><h2>Stage</h2><span class="note" id="moves">Moves: 0</span></div>
+   <div class="padwrap">
+    <div class="pad" id="pad">
+     <button data-b="1" class="pb">β +</button>
+     <button data-a="-1" class="pl">α −</button><button id="help" class="go pc">Suggested move</button><button data-a="1" class="pr">α +</button>
+     <button data-b="-1" class="pt">β −</button>
+    </div>
+    <div class="stepbox"><span class="fld"><span class="lbl">Step</span><div class="seg" id="steps" role="group" aria-label="Step size"></div></span>
+     <span class="axonly"><span class="fld"><label class="lbl" for="pSample">Sample</label><select id="pSample"><option value="near">Near [110], 1–8° off</option><option value="any">Any orientation</option></select></span>
+     <span class="fld"><label class="lbl" for="pTarget">Target</label><select id="pTarget"></select></span></span>
+     <span class="fld"><label class="lbl" for="fault">Stage</label><select id="fault"><option value="1">β works normally</option><option value="4.6">β moves 4.6× too far</option></select></span>
+     <label class="chk"><input type="checkbox" id="reveal"> Show true position</label></div>
+   </div>
+   <div class="row"><button id="auto">Auto-align</button><button id="new">New sample</button></div>
+   <svg id="conv" class="conv" role="img" aria-label="Distance from the target zone axis after each move"></svg>
+   <p class="note">All patterns in this mode are simulated. Best: <b id="best">–</b></p>
+  </div>
+ </section>
+
+ <section class="wide orient" id="orient" hidden aria-label="Orientation">
+  <div class="whead"><div><h2>Crystal orientation</h2><p class="note" id="oSub">The full orientation of the crystal in the current pattern, the atoms as the beam sees them, and every zone axis the holder can reach.</p></div>
+   <div class="row"><button id="oBack">Back to the pattern</button></div></div>
+  <p class="note oempty" id="oEmpty" hidden></p>
+  <div class="ogrid" id="oGrid">
+   <div class="card ocrys">
+    <div class="vwrap"><canvas id="oView" width="900" height="900" role="img" aria-label="Crystal model in the measured orientation"></canvas><p class="vcap" id="oCap" aria-live="polite"></p></div>
+    <div class="row orow"><button id="oFly" class="go">Fly through</button><button id="oAlong">Along the beam</button><button id="oSide">From the side</button>
+     <label class="lbl" for="oCryst">Crystal</label><select id="oCryst"></select></div>
+    <div class="row orow"><label class="lbl" for="oTarget">Tilt to</label><select id="oTarget"></select><span class="okey" id="oKey"></span></div>
+    <p class="note">Drag to turn the view. Cyan: the electron beam. Red: the chosen zone axis. Which side is Ga and which is As is a convention: a Kikuchi pattern does not show the polarity.</p>
+   </div>
+   <div class="oside">
+    <div class="card"><h3>Orientation</h3><dl class="kv" id="oNums"></dl>
+     <div class="ipfbox"><canvas id="oIpf" width="440" height="400" role="img" aria-label="Inverse pole figure with the beam direction"></canvas><p class="note">Inverse pole figure: the crystal direction along the beam. Red <b>[001]</b>, green <b>[101]</b>, blue <b>[111]</b>. Ring: this pattern. Dots: the tilt series.</p></div></div>
+    <div class="card"><h3>Zone axes within reach</h3><svg id="oMap" class="omap" role="img" aria-label="Stage α and β of every zone axis within the holder limits"></svg><p class="note" id="oMapNote"></p>
+     <div class="scroll"><table class="otab" id="oList"></table></div></div>
+    <div class="card"><h3>Kikuchi bands in the view</h3><div class="scroll"><table class="otab" id="oBands"></table></div></div>
+   </div>
+  </div>
+ </section>
+
+ <section class="wide" id="series" hidden aria-label="Tilt series">
+  <div class="whead"><div><h2>Tilt series and calibration</h2><p class="note">Analyse many patterns, compare them with the recorded stage tilts and calibrate the α axis. Tilts are read from file names such as <code>FluCam CCD -077 +288.tif</code>.</p></div>
+   <div class="row"><button id="sAdd" class="go">Add files</button><input id="sFile" type="file" accept=".tif,.tiff,.png,.jpg,.jpeg" multiple hidden><button id="sEx">Add the examples</button><button id="sCsv">Export CSV</button><button id="sClr">Clear</button></div></div>
+  <p class="note" id="sProg"></p>
+  <div class="sgrid">
+   <div class="card"><div class="scroll"><table class="stack" id="sTab"><thead><tr><th>File</th><th>α rec.</th><th>β rec.</th><th id="sZh">From [110]</th><th>Match</th><th>Tilt α</th><th>Tilt β</th><th>Status</th></tr></thead><tbody></tbody></table></div><p class="note" id="sEmpty">No patterns yet. Add FluCam images or the built-in examples.</p></div>
+   <div class="card"><h3>Pole positions</h3><svg id="sPlot" class="splot" role="img" aria-label="Pole positions of all patterns in the camera frame"></svg><div id="sCal"></div></div>
+  </div>
+ </section>
+
+ <section class="wide manual" id="manual" hidden aria-label="User manual">
+  <nav class="toc" id="toc" aria-label="Manual sections"></nav>
+  <article id="mtext"></article>
+ </section>
+
+ <aside class="chat card" id="chat" aria-label="Assistant">
+  <div class="chead"><div><h2>Assistant</h2><p class="note" id="cNote">Offline. Answers from your result and the manual.</p></div><button id="cClear" class="ghost sm" aria-label="Clear the conversation">Clear</button></div>
+  <div class="cbar"><div class="seg" role="group" aria-label="Who answers"><button id="mOff" class="sm" aria-pressed="true">Offline</button><button id="mOn" class="sm" aria-pressed="false">Claude agent</button></div><button id="cCfg" class="ghost sm">Claude settings</button></div>
+  <div class="log" id="log" aria-live="polite"></div>
+  <div class="chips" id="chips"></div>
+  <form id="ask" class="ask"><label for="q" class="vh">Ask the assistant</label><input id="q" autocomplete="off" placeholder="Ask, or type help…"><button class="go" id="cSend">Send</button><button type="button" id="cStop" hidden>Stop</button></form>
+ </aside>
+</main>
+
+<dialog id="dlg" aria-labelledby="dlgT"><form method="dialog" class="dform">
+ <h2 id="dlgT">Instrument settings</h2>
+ <p class="note">The defaults belong to the hackathon FluCam data at 300 kV. On another microscope, change the scale and disc radius, find the rotation, then calibrate α with a tilt series.</p>
+ <div class="set" id="set"></div>
+ <div class="set m"><label for="sMethod">Search method ([110] model)</label><select id="sMethod"><option value="full">Full dictionary search, checked by the network</option><option value="net">Network first, then a local fit (as in the notebook)</option></select></div>
+ <div class="row"><button value="apply" class="go" id="dApply">Apply</button><button type="button" id="dFind">Find camera rotation</button><button type="button" id="dReset">Reset</button><button value="cancel" class="ghost">Close</button></div>
+</form></dialog>
+
+<dialog id="adlg" aria-labelledby="adlgT"><form method="dialog" class="dform">
+ <h2 id="adlgT">Claude agent</h2>
+ <p class="note">With the Claude agent on, your messages, the app state and, when Claude looks at it, the pattern view are sent to Anthropic. Your files stay on this computer. Requests are billed to the Claude account of the key.</p>
+ <div id="aKeyBox">
+  <label for="aKey" class="flab">Claude API key</label>
+  <input id="aKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
+  <label class="chk"><input type="checkbox" id="aRemember"> Remember the key in this browser</label>
+  <p class="note">Without this box the key is kept only until the tab is closed. Create a key in the Claude Console under API keys. Or skip the key here: run the local bridge, which uses this computer's Claude sign-in (see the manual, "Claude agent").</p>
+ </div>
+ <p class="note" id="aBridge" hidden>Connected through the local bridge. It uses the Claude sign-in of the computer that runs it, so no key is needed here.</p>
+ <div class="set"><label for="aModel">Model</label><select id="aModel"></select>
+  <label for="aEffort">Effort</label><select id="aEffort"><option value="low">Low: fastest</option><option value="medium">Medium</option><option value="high">High: most thorough</option></select></div>
+ <p class="note" id="aUse"></p>
+ <div class="row"><button value="save" class="go">Use Claude</button><button type="button" id="aForget">Forget the key</button><button value="cancel" class="ghost">Close</button></div>
+</form></dialog>
+
+<script>
+/* @sdk */
+</script>
+<script>
+/* @engine */
+</script>
+<script>
+/* @data */
+</script>
+<script>
+/* @axesdata */
+</script>
+<script>
+/* @orient */
+</script>
+<script>
+/* @orisrc */
+</script>
+<script>
+/* @netw */
+</script>
+<script>
+/* @nn */
+</script>
+<script>
+/* @sources */
+</script>
+<script>
+/* @manual */
+</script>
+<script>{
+/* @app */
+}</script>
+</body></html>
