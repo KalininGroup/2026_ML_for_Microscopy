@@ -1,0 +1,1305 @@
+// Browser version of the Find It, Measure It analysis core.
+// Everything runs locally on Float32Array images of size N x N.
+// Simplified from the Python pipeline (src/registration.py, src/bsd_geometry.py,
+// src/feature_planner.py); the Python code is the reference.
+
+export const N = 256;
+
+/* ---------- small helpers ---------- */
+export function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function gauss(r) { // Box-Muller
+  let u = 0, v = 0;
+  while (u === 0) u = r();
+  while (v === 0) v = r();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+}
+export function stats(a) {
+  let s = 0, s2 = 0, mn = Infinity, mx = -Infinity, n = 0;
+  for (const v of a) { if (!Number.isFinite(v)) continue; s += v; s2 += v * v; n++; if (v < mn) mn = v; if (v > mx) mx = v; }
+  const mean = s / n;
+  return { mean, std: Math.sqrt(Math.max(0, s2 / n - mean * mean)), min: mn, max: mx };
+}
+export function pearson(a, b, mask) {
+  let n = 0, sa = 0, sb = 0;
+  for (let i = 0; i < a.length; i++) if (!mask || mask[i]) { sa += a[i]; sb += b[i]; n++; }
+  const ma = sa / n, mb = sb / n;
+  let num = 0, da = 0, db = 0;
+  for (let i = 0; i < a.length; i++) if (!mask || mask[i]) {
+    const x = a[i] - ma, y = b[i] - mb; num += x * y; da += x * x; db += y * y;
+  }
+  return num / Math.sqrt(da * db || 1);
+}
+export function normalize(a) {
+  const { mean, std } = stats(a);
+  const o = new Float32Array(a.length);
+  for (let i = 0; i < a.length; i++) o[i] = (a[i] - mean) / (std || 1);
+  return o;
+}
+
+/* ---------- input clean-up ---------- */
+// Run on every loaded image before resampling. (1) Missing pixels (NaN/Inf, e.g. AFM dropouts or
+// masked TIFFs) would turn every later sum into NaN: they are filled with the median. (2) SEM
+// images usually carry an information bar at the bottom (Thermo/FEI, Zeiss, Tescan), which starts
+// with a row of one constant value: the image is cut above it (published sem2surface images:
+// 1103 rows, data rows 0-1023).
+export function prepareImage(data, w, h, opts = {}) {
+  const notes = [];
+  let bad = 0; const fin = [];
+  for (let i = 0; i < data.length; i += Math.max(1, Math.floor(data.length / 20000))) if (Number.isFinite(data[i])) fin.push(data[i]);
+  for (let i = 0; i < data.length; i++) if (!Number.isFinite(data[i])) bad++;
+  if (bad) {
+    fin.sort((a, b) => a - b); const med = fin.length ? fin[fin.length >> 1] : 0, o = Float32Array.from(data);
+    for (let i = 0; i < o.length; i++) if (!Number.isFinite(o[i])) o[i] = med;
+    data = o; notes.push(`${bad} missing (NaN) pixel(s) filled with the median`);
+  }
+  const levels = new Set(); for (let i = 0; i < data.length && levels.size < 64; i += Math.max(1, Math.floor(data.length / 20000))) levels.add(data[i]);
+  if (opts.truth !== true && h >= 64 && w >= 64 && levels.size >= 64) { // masks and label maps have constant rows of their own
+    for (let y = Math.floor(0.7 * h); y < h - 2; y++) {
+      const row = data.subarray(y * w, (y + 1) * w), v0 = row[0];
+      let flat = true; for (let x = 1; x < w; x++) if (row[x] !== v0) { flat = false; break; }
+      if (!flat) continue;
+      { const prev = data.subarray((y - 1) * w, y * w); let pflat = true; for (let x = 1; x < w; x++) if (prev[x] !== prev[0]) { pflat = false; break; } if (pflat) break; } // the bar starts right after real data
+      // a constant row inside real data (saturation) is followed by more data like it; a bar is not
+      const above = stats(data.subarray((y - 8) * w, y * w)), below = stats(data.subarray((y + 1) * w, h * w));
+      if (Math.abs(below.mean - above.mean) > 0.5 * (above.std + 1e-9) || below.std > 1.3 * above.std || below.std < 0.7 * above.std) {
+        notes.push(`information bar cut off: rows ${y}–${h - 1} of ${h}`);
+        data = data.slice(0, y * w); h = y; break;
+      }
+    }
+  }
+  const sp = opts.truth === true || opts.despike === false ? { count: 0 } : despike(data, w, h);
+  if (sp.count) { data = sp.data; notes.push(`${sp.count} isolated outlier pixel(s) (hot/dead pixels or spikes) replaced by the local median`); }
+  return { data, w, h, notes };
+}
+
+// Isolated outliers (hot/dead detector pixels, AFM spikes). A pixel is replaced by the median of
+// its 8 neighbours only when it lies outside the whole range of those neighbours by more than
+// DESPIKE.k robust noise sigmas AND by DESPIKE.frac of the image's 1-99 % range. A first version
+// (8 sigma from the 3 x 3 median) also "fixed" thousands of good pixels on sharp edges and smooth
+// height maps; with the neighbour-range rule it leaves clean BSD, EDS and AFM images untouched.
+// Images with few grey levels (masks, label maps) are left alone, and callers skip SE images
+// (despike: false): SE is speckled by nature (single-pixel highlights on 0.3 % of clean pixels).
+export const DESPIKE = { k: 8, frac: 0.1 };
+export function despike(a, w = N, h = w, k = DESPIKE.k) {
+  const step = Math.max(1, Math.floor(w * h / 50000)), vals = new Set(), sample = [], diffs = [];
+  for (let i = 0; i < w * h; i += step) { if (vals.size < 20) vals.add(a[i]); sample.push(a[i]); const x = i % w; if (x + 1 < w) diffs.push(Math.abs(a[i + 1] - a[i])); }
+  if (vals.size < 20) return { data: a, count: 0 };
+  sample.sort((x, y) => x - y); diffs.sort((x, y) => x - y);
+  const range = sample[Math.floor(0.99 * (sample.length - 1))] - sample[Math.floor(0.01 * (sample.length - 1))];
+  const sig = Math.max(1.4826 * diffs[diffs.length >> 1] / Math.SQRT2, 1e-12), thr = Math.max(k * sig, DESPIKE.frac * range);
+  let count = 0, o = null; const nb = new Float32Array(8);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let c = 0, lo = Infinity, hi = -Infinity;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { if (!dx && !dy) continue; const yy = y + dy, xx = x + dx; if (yy < 0 || yy >= h || xx < 0 || xx >= w) continue; const v = a[yy * w + xx]; nb[c++] = v; if (v < lo) lo = v; if (v > hi) hi = v; }
+    const v = a[y * w + x];
+    if (v > hi + thr || v < lo - thr) {
+      const t = Array.from(nb.subarray(0, c)).sort((p, q) => p - q);
+      (o ||= Float32Array.from(a))[y * w + x] = 0.5 * (t[(c - 1) >> 1] + t[c >> 1]); count++;
+    }
+  }
+  return { data: o || a, count };
+}
+// AFM clean-up before registration: spikes, scan-line offsets and single-line scars, then the plane.
+// Line offsets are removed only when the row-to-row jumps are clearly larger than the
+// column-to-column ones (LINE_RATIO), and only their fast part, so real slow relief stays.
+export const LINE_RATIO = 2, LINE_KEEP = 8, SCAR_RUN = 5;
+export function afmClean(a, n = N) {
+  const sp = despike(a, n, n);
+  let z = planeLevel(sp.data, n);
+  const medRows = (img, byRow) => { const m = new Float64Array(n), t = new Float32Array(n);
+    for (let j = 0; j < n; j++) { for (let i = 0; i < n; i++) t[i] = byRow ? img[j * n + i] : img[i * n + j]; t.sort(); m[j] = t[n >> 1]; } return m; };
+  const hp = m => { const o = new Float64Array(n); for (let j = 0; j < n; j++) { let s = 0, c = 0; for (let k = -3; k <= 3; k++) { const jj = j + k; if (jj >= 0 && jj < n) { s += m[jj]; c++; } } o[j] = m[j] - s / c; } return o; };
+  const rms = v => Math.sqrt(v.reduce((s, x) => s + x * x, 0) / v.length);
+  const rowHp = hp(medRows(z, true)), colHp = hp(medRows(z, false)), ratio = rms(rowHp) / (rms(colHp) || 1e-12);
+  let lines = false, scars = 0;
+  if (ratio > LINE_RATIO) {
+    // row offsets from the median of row-to-row differences (robust to real relief, which changes
+    // sign along a row); only the fast part is removed
+    lines = true; const off = new Float64Array(n), t = new Float32Array(n), o = new Float32Array(n * n);
+    for (let y = 1; y < n; y++) { for (let x = 0; x < n; x++) t[x] = z[y * n + x] - z[(y - 1) * n + x]; t.sort(); off[y] = off[y - 1] + t[n >> 1]; }
+    const lo = new Float64Array(n); for (let y = 0; y < n; y++) { let s = 0, c = 0; for (let k = -LINE_KEEP; k <= LINE_KEEP; k++) { const yy = y + k; if (yy >= 0 && yy < n) { s += off[yy]; c++; } } lo[y] = s / c; }
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) o[y * n + x] = z[y * n + x] - (off[y] - lo[y]);
+    z = o;
+  }
+  // scars: a pixel that sits far above (or below) both its upper and lower neighbours, in a row
+  const d = [];
+  for (let y = 1; y < n - 1; y += 2) for (let x = 0; x < n; x += 2) d.push(Math.abs(z[y * n + x] - z[(y - 1) * n + x]));
+  d.sort((p, q) => p - q); const sig = 1.4826 * (d[d.length >> 1] || 1e-12), o = Float32Array.from(z);
+  // a scar is a run along the row (>= SCAR_RUN px); single pixels are spikes, handled above
+  for (let y = 1; y < n - 1; y++) {
+    let run = 0;
+    for (let x = 0; x <= n; x++) {
+      const i = y * n + x, up = x < n ? z[i] - z[i - n] : 0, dn = x < n ? z[i] - z[i + n] : 0;
+      if (x < n && Math.sign(up) === Math.sign(dn) && Math.min(Math.abs(up), Math.abs(dn)) > 6 * sig) { run++; continue; }
+      if (run >= SCAR_RUN) for (let k = x - run; k < x; k++) { const j = y * n + k; o[j] = 0.5 * (z[j - n] + z[j + n]); scars++; }
+      run = 0;
+    }
+  }
+  return { data: planeLevel(o, n), spikes: sp.count, lines, lineRatio: ratio, scars };
+}
+
+/* ---------- resampling ---------- */
+export function resample(src, w, h, n = N) {
+  const o = new Float32Array(n * n);
+  for (let y = 0; y < n; y++) {
+    const fy = (y + 0.5) * h / n - 0.5, y0 = Math.max(0, Math.min(h - 1, Math.floor(fy))), y1 = Math.min(h - 1, y0 + 1), ty = Math.min(1, Math.max(0, fy - y0));
+    for (let x = 0; x < n; x++) {
+      const fx = (x + 0.5) * w / n - 0.5, x0 = Math.max(0, Math.min(w - 1, Math.floor(fx))), x1 = Math.min(w - 1, x0 + 1), tx = Math.min(1, Math.max(0, fx - x0));
+      const a = src[y0 * w + x0], b = src[y0 * w + x1], c = src[y1 * w + x0], d = src[y1 * w + x1];
+      o[y * n + x] = (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
+    }
+  }
+  return o;
+}
+export function shiftImage(a, dx, dy, n = N) { // out(x,y) = a(x - dx, y - dy), edge clamp
+  const o = new Float32Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const fx = Math.min(n - 1, Math.max(0, x - dx)), fy = Math.min(n - 1, Math.max(0, y - dy));
+    const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(n - 1, x0 + 1), y1 = Math.min(n - 1, y0 + 1), tx = fx - x0, ty = fy - y0;
+    o[y * n + x] = (a[y0 * n + x0] * (1 - tx) + a[y0 * n + x1] * tx) * (1 - ty) + (a[y1 * n + x0] * (1 - tx) + a[y1 * n + x1] * tx) * ty;
+  }
+  return o;
+}
+export function blur(a, r, n = N) {
+  if (r <= 0) return a;
+  const t = new Float32Array(n * n), o = new Float32Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    let s = 0, c = 0;
+    for (let k = -r; k <= r; k++) { const xx = x + k; if (xx >= 0 && xx < n) { s += a[y * n + xx]; c++; } }
+    t[y * n + x] = s / c;
+  }
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    let s = 0, c = 0;
+    for (let k = -r; k <= r; k++) { const yy = y + k; if (yy >= 0 && yy < n) { s += t[yy * n + x]; c++; } }
+    o[y * n + x] = s / c;
+  }
+  return o;
+}
+export function gradient(a, n = N) {
+  const gx = new Float32Array(n * n), gy = new Float32Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const xm = Math.max(0, x - 1), xp = Math.min(n - 1, x + 1), ym = Math.max(0, y - 1), yp = Math.min(n - 1, y + 1);
+    gx[y * n + x] = (a[y * n + xp] - a[y * n + xm]) / (xp - xm);
+    gy[y * n + x] = (a[yp * n + x] - a[ym * n + x]) / (yp - ym);
+  }
+  return { gx, gy };
+}
+
+/* ---------- FFT ---------- */
+function fft1(re, im, inv) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = 2 * Math.PI / len * (inv ? 1 : -1), wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < len / 2; k++) {
+        const ar = re[i + k + len / 2] * cr - im[i + k + len / 2] * ci, ai = re[i + k + len / 2] * ci + im[i + k + len / 2] * cr;
+        re[i + k + len / 2] = re[i + k] - ar; im[i + k + len / 2] = im[i + k] - ai;
+        re[i + k] += ar; im[i + k] += ai;
+        const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t;
+      }
+    }
+  }
+  if (inv) for (let i = 0; i < n; i++) { re[i] /= n; im[i] /= n; }
+}
+export function fft2(re, im, inv = false, n = N) {
+  const r = new Float64Array(n), i2 = new Float64Array(n);
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) { r[x] = re[y * n + x]; i2[x] = im[y * n + x]; }
+    fft1(r, i2, inv);
+    for (let x = 0; x < n; x++) { re[y * n + x] = r[x]; im[y * n + x] = i2[x]; }
+  }
+  for (let x = 0; x < n; x++) {
+    for (let y = 0; y < n; y++) { r[y] = re[y * n + x]; i2[y] = im[y * n + x]; }
+    fft1(r, i2, inv);
+    for (let y = 0; y < n; y++) { re[y * n + x] = r[y]; im[y * n + x] = i2[y]; }
+  }
+}
+
+/* ---------- registration: windowed phase correlation ---------- */
+// Returns the shift (dx, dy) in pixels such that shiftImage(moving, dx, dy) lines up with ref.
+// Sign-blind: anti-correlated channels (e.g. Cu counts vs BSD brightness) register too.
+export function phaseCorrelate(ref, mov, n = N, opts = {}) {
+  // Defaults tuned on the phantom over seeds (EDS 0.54 -> 0.14 px, AFM 0.10 -> 0.03 px mean error):
+  // a 1 px pre-blur suppresses shot noise (EDS counts) and |R|^0.5 whitening sits between
+  // plain cross-correlation (blunt peak) and phase correlation (noise-dominated at high f).
+  const whiten = opts.whiten ?? 0.5, ups = opts.upsample ?? 4, pre = opts.blur ?? 1;
+  const a = normalize(pre ? blur(ref, pre, n) : ref), b = normalize(pre ? blur(mov, pre, n) : mov);
+  const win = new Float64Array(n);
+  for (let i = 0; i < n; i++) win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1));
+  const ar = new Float64Array(n * n), ai = new Float64Array(n * n), br = new Float64Array(n * n), bi = new Float64Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const w = win[x] * win[y]; ar[y * n + x] = a[y * n + x] * w; br[y * n + x] = b[y * n + x] * w; }
+  fft2(ar, ai, false, n); fft2(br, bi, false, n);
+  const cr = new Float64Array(n * n), ci = new Float64Array(n * n);
+  for (let k = 0; k < n * n; k++) {
+    const re = ar[k] * br[k] + ai[k] * bi[k], im = ai[k] * br[k] - ar[k] * bi[k];
+    const m = Math.pow(Math.hypot(re, im) + 1e-12, whiten);
+    cr[k] = re / m; ci[k] = im / m;
+  }
+  const Rr = Float64Array.from(cr), Ri = Float64Array.from(ci); // keep the spectrum for refinement
+  fft2(cr, ci, true, n);
+  let best = -1, bk = 0, sign = 1;
+  for (let k = 0; k < n * n; k++) { const v = Math.abs(cr[k]); if (v > best) { best = v; bk = k; sign = Math.sign(cr[k]) || 1; } }
+  const py = Math.floor(bk / n), px = bk % n;
+  // sub-pixel: matrix-multiply DFT upsampling around the integer peak
+  // (Guizar-Sicairos, Thurman & Fienup 2008); no pull towards whole pixels
+  let [dx, dy] = opts.coarse ? [px > n / 2 ? px - n : px, py > n / 2 ? py - n : py] : upsampledPeak(Rr, Ri, px > n / 2 ? px - n : px, py > n / 2 ? py - n : py, sign, ups, n);
+  // second peak and side-lobe statistics outside a 5 px neighbourhood
+  let second = 0, s1 = 0, s2 = 0, ns = 0;
+  for (let k = 0; k < n * n; k++) {
+    const y = Math.floor(k / n), x = k % n;
+    const ddx = Math.min(Math.abs(x - px), n - Math.abs(x - px)), ddy = Math.min(Math.abs(y - py), n - Math.abs(y - py));
+    if (ddx <= 5 && ddy <= 5) continue;
+    const v = sign * cr[k]; s1 += v; s2 += v * v; ns++;
+    if (Math.abs(cr[k]) > second) second = Math.abs(cr[k]);
+  }
+  const ratio = best / (second || 1e-9);
+  const mu = s1 / ns, sd = Math.sqrt(Math.max(1e-30, s2 / ns - mu * mu));
+  const psr = (best - mu) / sd; // peak-to-sidelobe ratio
+  // PSR separates true pairs (EDS, AFM: 19-55 on the phantom) from unrelated images (4-10)
+  // far better than the peak ratio; 8 -> 0, 20 -> 1
+  const confidence = Math.max(0, Math.min(1, (psr - 8) / 12));
+  // The PSR scale above was calibrated with the default blur / whitening. Callers that use other
+  // settings for the offset take the confidence from a default-settings run (registrationConfidence).
+  if (opts.coarse) return { dx, dy, peak: best, ratio, psr, confidence, inverted: sign < 0 };
+  let r = Math.abs(pearson(ref, shiftImage(mov, dx, dy, n), interiorMask(dx, dy, n))), refined = false;
+  // Gauss-Newton refinement on the pixels (benchmark over 20 phantoms: AFM 0.027 -> 0.010 px,
+  // EDS 0.135 -> 0.058 px mean error). Only for pairs that measure the same quantity (aligned
+  // |r| >= 0.5): with a cross-modality pair (e.g. AFM vs SE) a pixel-difference fit is not valid.
+  if (opts.refine !== false && r >= 0.5) {
+    const hp = opts.refineHighpass ?? 6; // remove slow structure (integration drift) before the pixel fit
+    const band = x => { if (!hp) return x; const lo = blur(x, hp, n), o = new Float32Array(n * n); for (let i = 0; i < n * n; i++) o[i] = x[i] - lo[i]; return o; };
+    const [rx, ry] = refineShift(band(a), band(b), dx, dy, n);
+    refined = rx !== dx || ry !== dy;
+    if (refined) { dx = rx; dy = ry; r = Math.abs(pearson(ref, shiftImage(mov, dx, dy, n), interiorMask(dx, dy, n))); }
+  }
+  return { dx, dy, peak: best, ratio, psr, confidence, inverted: sign < 0, r, refined };
+}
+// Minimise Σ (a·S + b + c·x + d·y − R)² over the shift, S = mov shifted by (dx, dy). The gain a
+// absorbs contrast and its sign, the plane absorbs AFM tilt and integration drift. A step that
+// moves more than `guard` px from the starting shift is rejected (the start was already sub-pixel).
+function refineShift(R, M, dx, dy, n, iters = 8, guard = 0.5) {
+  const x0 = dx, y0 = dy;
+  for (let it = 0; it < iters; it++) {
+    const S = shiftImage(M, dx, dy, n), { gx, gy } = gradient(S, n), mask = interiorMask(dx, dy, n);
+    const A = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]], v = [0, 0, 0, 0], row = [0, 1, 0, 0];
+    for (let i = 0; i < n * n; i++) {
+      if (!mask[i]) continue;
+      row[0] = S[i]; row[2] = (i % n) / n - 0.5; row[3] = Math.floor(i / n) / n - 0.5;
+      for (let p = 0; p < 4; p++) { v[p] += row[p] * R[i]; for (let q = 0; q < 4; q++) A[p][q] += row[p] * row[q]; }
+    }
+    const c = solveN(A, v);
+    let h11 = 0, h12 = 0, h22 = 0, g1 = 0, g2 = 0;
+    for (let i = 0; i < n * n; i++) {
+      if (!mask[i]) continue;
+      const e = c[0] * S[i] + c[1] + c[2] * ((i % n) / n - 0.5) + c[3] * (Math.floor(i / n) / n - 0.5) - R[i];
+      const jx = -c[0] * gx[i], jy = -c[0] * gy[i];
+      h11 += jx * jx; h12 += jx * jy; h22 += jy * jy; g1 += jx * e; g2 += jy * e;
+    }
+    const det = h11 * h22 - h12 * h12;
+    if (!(Math.abs(det) > 1e-12)) break;
+    const ux = -(h22 * g1 - h12 * g2) / det, uy = -(h11 * g2 - h12 * g1) / det;
+    dx += ux; dy += uy;
+    if (Math.hypot(ux, uy) < 1e-3) break;
+  }
+  return Math.hypot(dx - x0, dy - y0) > guard || !Number.isFinite(dx + dy) ? [x0, y0] : [dx, dy];
+}
+// Evaluate real(sign * IDFT(R)) on a fine lattice around (cx, cy); two passes (1/8 px, then 1/(8·ups) px).
+function upsampledPeak(Rr, Ri, cx, cy, sign, ups, n) {
+  const f = new Float64Array(n);
+  for (let k = 0; k < n; k++) f[k] = (k < n / 2 ? k : k - n) / n;
+  for (const [step, half] of [[1 / 8, 1.5], [1 / (8 * ups), 1.5 / 8]]) {
+    const K = Math.round(half / step), L = 2 * K + 1;
+    // T[v][j] = sum_u R[v][u] exp(2πi f_u x_j)
+    const Tr = new Float64Array(n * L), Ti = new Float64Array(n * L);
+    const cxr = new Float64Array(n * L), cxi = new Float64Array(n * L);
+    for (let u = 0; u < n; u++) for (let j = 0; j < L; j++) { const t = 2 * Math.PI * f[u] * (cx + (j - K) * step); cxr[u * L + j] = Math.cos(t); cxi[u * L + j] = Math.sin(t); }
+    for (let v = 0; v < n; v++) for (let u = 0; u < n; u++) {
+      const rr = Rr[v * n + u], ri = Ri[v * n + u];
+      for (let j = 0; j < L; j++) { const er = cxr[u * L + j], ei = cxi[u * L + j]; Tr[v * L + j] += rr * er - ri * ei; Ti[v * L + j] += rr * ei + ri * er; }
+    }
+    const cyr = new Float64Array(L * n), cyi = new Float64Array(L * n);
+    for (let i = 0; i < L; i++) for (let v = 0; v < n; v++) { const t = 2 * Math.PI * f[v] * (cy + (i - K) * step); cyr[i * n + v] = Math.cos(t); cyi[i * n + v] = Math.sin(t); }
+    let bv = -Infinity, bi = 0, bj = 0;
+    for (let i = 0; i < L; i++) {
+      for (let j = 0; j < L; j++) {
+        let acc = 0;
+        for (let v = 0; v < n; v++) acc += Tr[v * L + j] * cyr[i * n + v] - Ti[v * L + j] * cyi[i * n + v];
+        acc *= sign;
+        if (acc > bv) { bv = acc; bi = i; bj = j; }
+      }
+    }
+    cx += (bj - K) * step; cy += (bi - K) * step;
+  }
+  return [cx, cy];
+}
+// Offset with the channel's tuned settings, confidence on the calibrated default-settings scale.
+export function registerChannel(ref, mov, opts = {}, n = N) {
+  const pc = phaseCorrelate(ref, mov, n, opts);
+  if (!opts || !Object.keys(opts).length) return pc;
+  const p0 = phaseCorrelate(ref, mov, n, { refine: false });
+  return { ...pc, psrTuned: pc.psr, psr: p0.psr, confidence: p0.confidence };
+}
+// Rotate by `deg` and scale by `scale` about the image centre (bilinear, edge clamp).
+export function warpRS(a, deg, scale, n = N) {
+  const t = deg * Math.PI / 180, c = (n - 1) / 2, ct = Math.cos(t), st = Math.sin(t), o = new Float32Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const X = (x - c) / scale, Y = (y - c) / scale;
+    let fx = c + ct * X + st * Y, fy = c - st * X + ct * Y;
+    fx = Math.min(n - 1, Math.max(0, fx)); fy = Math.min(n - 1, Math.max(0, fy));
+    const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(n - 1, x0 + 1), y1 = Math.min(n - 1, y0 + 1), tx = fx - x0, ty = fy - y0;
+    o[y * n + x] = (a[y0 * n + x0] * (1 - tx) + a[y0 * n + x1] * tx) * (1 - ty) + (a[y1 * n + x0] * (1 - tx) + a[y1 * n + x1] * tx) * ty;
+  }
+  return o;
+}
+// A second instrument's scan (AFM) is often a little rotated or scaled against the SEM. Search
+// rotation (±ROT_RANGE°) and scale (±SCALE_RANGE) for the best pixel match (|r| after the
+// whole-pixel shift, both images blurred 1 px so half-pixel offsets do not matter). Keep the warp
+// only when it removes more than RS_GAIN of the misfit (1 - r); only for pairs that measure the
+// same thing (AFM vs BSD height, r >= 0.5), since r means little across modalities.
+export const ROT_RANGE = 3, SCALE_RANGE = 0.04, RS_GAIN = 0.2;
+export function registerRotScale(ref, mov, opts = {}, n = N) {
+  const o = { ...opts, coarse: true }, rb = blur(ref, 1, n);
+  const fitAt = (d, s) => { const w = d || s !== 1 ? warpRS(mov, d, s, n) : mov, pc = phaseCorrelate(ref, w, n, o);
+    return Math.abs(pearson(rb, blur(shiftImage(w, pc.dx, pc.dy, n), 1, n), interiorMask(pc.dx, pc.dy, n))); };
+  const r0 = fitAt(0, 1);
+  const none = { angle: 0, scale: 1, warped: mov, r0, r: r0, used: false };
+  if (r0 < 0.5) return none;
+  let bestD = 0, bestS = 1, bestR = r0;
+  const tryAt = (d, s) => { const r = fitAt(d, s); if (r > bestR) { bestR = r; bestD = d; bestS = s; } };
+  for (let d = -ROT_RANGE; d <= ROT_RANGE + 1e-9; d += 0.75) if (d) tryAt(d, 1);
+  for (const f of [-1, -0.5, 0.5, 1]) tryAt(bestD, 1 + f * SCALE_RANGE);
+  const d0 = bestD; for (const dd of [-0.375, 0.375]) tryAt(d0 + dd, bestS);
+  const s0 = bestS; for (const ds of [-0.01, 0.01]) tryAt(bestD, s0 + ds);
+  const use = (bestD || bestS !== 1) && (1 - bestR) < (1 - RS_GAIN) * (1 - r0);
+  return use ? { angle: bestD, scale: bestS, warped: warpRS(mov, bestD, bestS, n), r0, r: bestR, used: true } : { ...none, r: bestR };
+}
+export function interiorMask(dx, dy, n = N) {
+  const m = new Uint8Array(n * n), pad = 8;
+  const x0 = Math.max(pad, Math.ceil(dx) + pad), x1 = Math.min(n - pad, n + Math.floor(dx) - pad);
+  const y0 = Math.max(pad, Math.ceil(dy) + pad), y1 = Math.min(n - pad, n + Math.floor(dy) - pad);
+  for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) m[y * n + x] = 1;
+  return m;
+}
+
+/* ---------- BSD photometric stereo ---------- */
+// Registration settings per channel type, tuned on 30 generated phantoms (noise, weak contrast, Z leak,
+// low EDS counts, no quadrants) and checked on the 8 published sets and 16 unseen "surprise" phantoms
+// (tools: docs/WORKBENCH_TUNING.md). EDS counts are shot-noise limited: a 2 px pre-blur with milder
+// whitening raised the EDS offset score 0.938 -> 0.949 on the tuning phantoms (worst 0.56 -> 0.80).
+export const REG_OPTS = { EDS: { blur: 2, whiten: 0.35 }, AFM: { blur: 2, whiten: 0.5 } };
+// AFM against a composition-only image (one BSD image, no SE, no quadrants): the shared signal is
+// weak and edge-like, and full whitening (pure phase correlation) was the most accurate option
+// (stress dev sets: mean error 31 px worst / 1.2 px typical -> 0.8 px, max 1.1 px). Its confidence
+// is taken from the same settings: true pairs PSR 9-14, unrelated pairs 5-8.
+export const REG_OPTS_AFM_COMP = { blur: 1, whiten: 1 };
+
+/* ---------- masked normalised cross-correlation (Padfield, IEEE TIP 2012) ---------- */
+// Correlation over the true overlap of the two images at every shift, with no taper window: the
+// Hann window of phaseCorrelate throws away structure near the border, which broke the EDS offset
+// when only a few grains carry the contrast (stress "few Zn": 5 of 20 dev sets off by 1-29 px).
+// Images are band-passed first (blur `blur`, minus a `highpass` box blur), so slow shading and AFM
+// relief do not dominate. Several reference features can be combined: the score is sum_k ncc_k^2
+// (a multi-template matched filter), used for AFM vs a composition-only image, where the AFM sees
+// both the phase step and the relief at phase boundaries.
+export function bandpass(a, b = 1, hp = 16, n = N) {
+  const f = b ? blur(a, b, n) : a; if (!hp) return f;
+  const l = blur(f, hp, n), o = new Float32Array(n * n); for (let i = 0; i < n * n; i++) o[i] = f[i] - l[i]; return o;
+}
+export function edgeMap(a, b = 1, n = N) { const { gx, gy } = gradient(blur(a, b, n), n); return gx.map((v, i) => Math.hypot(v, gy[i])); }
+const _nccPad = (a, n) => { const M = 2 * n, re = new Float64Array(M * M), im = new Float64Array(M * M);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) re[y * M + x] = a[y * n + x]; fft2(re, im, false, M); return [re, im]; };
+const _nccX = (A, B, M) => { const re = new Float64Array(M * M), im = new Float64Array(M * M);
+  for (let k = 0; k < M * M; k++) { re[k] = A[0][k] * B[0][k] + A[1][k] * B[1][k]; im[k] = A[1][k] * B[0][k] - A[0][k] * B[1][k]; } fft2(re, im, true, M); return re; };
+// ncc of f against g moved by (sx, sy), |sx|,|sy| <= maxS, NaN where the overlap is < minOv of the image
+export function nccSurface(f, g, maxS = 64, minOv = 0.5, n = N) {
+  const M = 2 * n, one = new Float64Array(n * n).fill(1), sq = a => a.map(v => v * v);
+  const F = _nccPad(f, n), G = _nccPad(g, n), O = _nccPad(one, n);
+  const ov = _nccX(O, O, M), Sf = _nccX(F, O, M), Sg = _nccX(O, G, M), Sff = _nccX(_nccPad(sq(f), n), O, M), Sgg = _nccX(O, _nccPad(sq(g), n), M), Sfg = _nccX(F, G, M);
+  const W = 2 * maxS + 1, out = new Float64Array(W * W).fill(NaN);
+  for (let sy = -maxS; sy <= maxS; sy++) for (let sx = -maxS; sx <= maxS; sx++) {
+    const k = ((sy + M) % M) * M + ((sx + M) % M), o = ov[k]; if (o < minOv * n * n) continue;
+    out[(sy + maxS) * W + sx + maxS] = (Sfg[k] - Sf[k] * Sg[k] / o) / Math.sqrt(Math.max(1e-12, (Sff[k] - Sf[k] ** 2 / o) * (Sgg[k] - Sg[k] ** 2 / o)));
+  }
+  return out;
+}
+// opts: blur, highpass, maxShift, minOverlap, conf: [psr0, span] -> confidence = (PSR - psr0) / span
+export function nccRegister(feats, mov, opts = {}, n = N) {
+  const maxS = opts.maxShift ?? 64, W = 2 * maxS + 1, b = opts.blur ?? 1, hp = opts.highpass ?? 16;
+  const g = bandpass(mov, b, hp, n), S = new Float64Array(W * W); let first = null;
+  for (const f of feats) { const s = nccSurface(bandpass(f, b, hp, n), g, maxS, opts.minOverlap ?? 0.5, n); first ||= s;
+    for (let k = 0; k < W * W; k++) S[k] += Number.isFinite(s[k]) ? s[k] * s[k] : 0; }
+  let best = -1, bk = 0; for (let k = 0; k < W * W; k++) if (S[k] > best) { best = S[k]; bk = k; }
+  const iy = Math.floor(bk / W), ix = bk % W, at = (x, y) => S[y * W + x];
+  const par = (l, c, r) => { const d = l - 2 * c + r; return d < 0 ? Math.max(-0.5, Math.min(0.5, 0.5 * (l - r) / d)) : 0; };
+  const fx = ix > 0 && ix < W - 1 ? par(at(ix - 1, iy), best, at(ix + 1, iy)) : 0, fy = iy > 0 && iy < W - 1 ? par(at(ix, iy - 1), best, at(ix, iy + 1)) : 0;
+  // peak-to-sidelobe ratio on sqrt(score) (= |ncc| for one feature): on the squared score unrelated
+  // pairs reached PSR 29 against 23 for the weakest true pair
+  let s1 = 0, s2 = 0, c = 0;
+  for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) { if (Math.abs(x - ix) <= 5 && Math.abs(y - iy) <= 5) continue; const v = Math.sqrt(at(x, y)); if (!v) continue; s1 += v; s2 += v * v; c++; }
+  const mu = s1 / c, sd = Math.sqrt(Math.max(1e-30, s2 / c - mu * mu)), psr = (Math.sqrt(best) - mu) / sd;
+  const dx = ix - maxS + fx, dy = iy - maxS + fy, [p0, span] = opts.conf || [0, 1];
+  const r = Math.abs(pearson(feats[0], shiftImage(mov, dx, dy, n), interiorMask(dx, dy, n)));
+  return { dx, dy, psr, peak: best, confidence: Math.max(0, Math.min(1, (psr - p0) / span)), inverted: first[bk] < 0, r, edge: ix === 0 || iy === 0 || ix === W - 1 || iy === W - 1 };
+}
+// EDS map vs BSD composition. Stress dev sets (20 seeds each): few Zn grains 2.44 px mean error
+// (5 failures) -> 0.17 px (0); EDS at 5 % of the counts 0.41 -> 0.24 px; clean 0.05 -> 0.07 px.
+// Confidence (PSR on |ncc|): true pairs PSR >= 8.8 (median 19), unrelated pairs <= 10.2 (95 % below 6.8).
+export const EDS_NCC = { blur: 1, highpass: 16, maxShift: 64, conf: [8, 10] };
+// AFM vs a composition-only image (no BSD height, no SE): features = phase image and its boundary
+// map. Stress dev sets: 0.98 px mean error (8 of 20 > 1 px) -> 0.08 px (0); true pairs PSR >= 28,
+// unrelated pairs <= 7.1.
+export const AFM_COMP_NCC = { blur: 1, highpass: 8, maxShift: 64, conf: [8, 12] };
+// The windowed phase correlation is also run. Unless the signal is very weak (|ncc| < EDS_STRONG)
+// it is the more precise of the two (clean dev sets 0.052 vs 0.067 px; published noisy 0.095 vs
+// 0.145 px, polymer 0.023 vs 0.082 px), so its offset is kept when the two agree within 1 px. On the
+// dev sets any switch-over from 0.35 to 0.5 scored the same (EDS at 5 % counts: |ncc| 0.23-0.31,
+// where masked NCC wins 0.24 vs 0.41 px). It is also kept when it is confident about an offset
+// outside the masked-NCC search window.
+export const EDS_STRONG = 0.4;
+export function registerEDS(comp, eds, n = N) {
+  const a = nccRegister([comp], eds, EDS_NCC, n), old = registerChannel(comp, eds, REG_OPTS.EDS, n);
+  if (old.confidence >= 0.25 && Math.max(Math.abs(old.dx), Math.abs(old.dy)) > EDS_NCC.maxShift - 1) return { ...old, method: 'phase correlation (outside the masked search window)' };
+  if (Math.sqrt(a.peak) >= EDS_STRONG && Math.hypot(a.dx - old.dx, a.dy - old.dy) < 1) return { ...a, dx: old.dx, dy: old.dy, r: old.r, method: 'phase correlation (strong signal, masked NCC agrees)' };
+  return { ...a, method: 'masked NCC' };
+}
+export function registerAFMComp(comp, afm, n = N) {
+  return { ...nccRegister([comp, edgeMap(comp, 1, n)], afm, AFM_COMP_NCC, n), method: 'masked NCC on phase + boundaries' };
+}
+// The quadrant slopes carry detector noise that integration turns into height noise: a 1 px box
+// smoothing of the slopes raised BSD height r 0.990 -> 0.996 on the tuning phantoms.
+export const SLOPE_SMOOTH = 1;
+// Per-pixel noise of an image (Immerkaer 1996: Laplacian-difference mask, mean absolute value).
+export function noiseSigma(a, n = N) {
+  let s = 0, m = 0;
+  for (let y = 1; y < n - 1; y++) for (let x = 1; x < n - 1; x++) {
+    const i = y * n + x, v = a[i - n - 1] - 2 * a[i - n] + a[i - n + 1] - 2 * a[i - 1] + 4 * a[i] - 2 * a[i + 1] + a[i + n - 1] - 2 * a[i + n] + a[i + n + 1];
+    if (Number.isFinite(v)) { s += Math.abs(v); m++; }
+  }
+  return m ? Math.sqrt(Math.PI / 2) * s / (6 * m) : 0;
+}
+// Very noisy BSD (18 Dec 2026). (A - C) / (A + C) explodes where noise drives A + C towards zero,
+// so the denominator is floored at a quarter of its median; and when the estimated per-pixel
+// signal-to-noise of the slopes is below NOISY_SNR the quadrants are blurred first (1 px, or
+// 2 px below 0.1). Stress phantoms (tools/workbench_stress.html, test seeds): clean unchanged;
+// quadrant noise 0.4 / 0.7 / 1.0: BSD height r 0.66 / 0.02 / -0.13 -> 0.80 / 0.70 / 0.60. docs/WORKBENCH_STRESS.md s.7.
+export const NOISY_SNR = 1;
+function bsdRatios(A, B, C, D, n) {
+  const sx = new Float32Array(n * n), sy = new Float32Array(n * n), ac = new Float32Array(n * n), bd = new Float32Array(n * n);
+  for (let k = 0; k < n * n; k++) { ac[k] = A[k] + C[k]; bd[k] = B[k] + D[k]; }
+  const med = a => { const s = Float32Array.from(a).sort(); return Math.abs(s[s.length >> 1]) || 1e-9; };
+  const fa = 0.25 * med(ac), fb = 0.25 * med(bd);
+  for (let k = 0; k < n * n; k++) { sx[k] = (A[k] - C[k]) / Math.max(ac[k], fa); sy[k] = (B[k] - D[k]) / Math.max(bd[k], fb); }
+  return { sx, sy };
+}
+export function bsdSeparate(A, B, C, D, n = N, slopeSmooth = SLOPE_SMOOTH) {
+  const comp = new Float32Array(n * n);
+  for (let k = 0; k < n * n; k++) comp[k] = (A[k] + B[k] + C[k] + D[k]) / 4;
+  let { sx, sy } = bsdRatios(A, B, C, D, n), preBlur = 0;
+  const nz = noiseSigma(sx, n), sd = stats(sx).std, snr = nz ? (sd * sd - nz * nz) / (nz * nz) : Infinity;
+  if (snr < NOISY_SNR) {
+    preBlur = snr < 0.1 ? 2 : 1;
+    ({ sx, sy } = bsdRatios(blur(A, preBlur, n), blur(B, preBlur, n), blur(C, preBlur, n), blur(D, preBlur, n), n));
+  }
+  // remove a global tilt (detector imbalance) before integration
+  const mx = stats(sx).mean, my = stats(sy).mean;
+  for (let k = 0; k < n * n; k++) { sx[k] -= mx; sy[k] -= my; }
+  const fx = slopeSmooth ? blur(sx, slopeSmooth, n) : sx, fy = slopeSmooth ? blur(sy, slopeSmooth, n) : sy;
+  const lv = levelHeight(frankotChellappa(fx, fy, n), n), height = lv.height;
+  // SE is registered to the slope of the unsmoothed height: smoothing moved its sharpest edges
+  // (512 px brass set: SE 0.003 -> 0.33 µm off with the smoothed height).
+  const heightSharp = slopeSmooth ? levelHeight(frankotChellappa(sx, sy, n), n, lv.bowl).height : height;
+  return { comp, sx, sy, height, heightSharp, bowl: lv.bowl, bowlShare: lv.share, preBlur, slopeSnr: snr };
+}
+// Curl energy of a slope field relative to its energy: 0 for a field that is the gradient of a
+// surface. Used to tell the detector layout from the data.
+export function curlRatio(gx, gy, n = N) {
+  const a = gradient(gy, n).gx, b = gradient(gx, n).gy;
+  let c = 0, e = 0;
+  for (let y = 2; y < n - 2; y++) for (let x = 2; x < n - 2; x++) { const i = y * n + x; c += (a[i] - b[i]) ** 2; e += gx[i] ** 2 + gy[i] ** 2; }
+  return c / (e || 1e-30);
+}
+// Least-squares quadratic surface removal ("remove curvature").
+export function quadLevel(a, n = N, mask = null) {
+  const bx = i => (i % n) / n - 0.5, by = i => Math.floor(i / n) / n - 0.5;
+  const basis = [() => 1, bx, by, i => bx(i) ** 2, i => bx(i) * by(i), i => by(i) ** 2];
+  const c = lsq(basis, a, mask ? (i => mask[i]) : (() => true), n), o = new Float32Array(n * n);
+  for (let i = 0; i < n * n; i++) { let v = 0; for (let j = 0; j < 6; j++) v += c[j] * basis[j](i); o[i] = a[i] - v; }
+  return o;
+}
+// Plane-level a BSD height; also remove the quadratic "bowl" when it carries most of the relief
+// (share >= BOWL_SHARE). BSD integration has no reliable long wavelengths: on the published
+// sem2surface images the integrated height was 53 % (Vickers) and 96 % (P33) one bowl, against
+// 20-40 % for the phantoms' true surfaces. Removing it always cost the phantoms' BSD height r
+// 0.998 -> 0.86-0.92, so it is removed only when it dominates. Pass force = true/false to override.
+export const BOWL_SHARE = 0.8;
+export function levelHeight(h, n = N, force = null) {
+  const p = planeLevel(h, n), q = quadLevel(p, n), vp = stats(p).std ** 2, vq = stats(q).std ** 2, share = vp ? 1 - vq / vp : 0;
+  const bowl = force ?? share >= BOWL_SHARE;
+  return { height: bowl ? q : p, bowl, share };
+}
+// Symmetric eigen-decomposition (Jacobi), for the small detector covariance matrix.
+function eigSym(M) {
+  const m = M.length, a = M.map(r => [...r]), V = a.map((_, i) => a.map((_, j) => +(i === j)));
+  for (let sweep = 0; sweep < 60; sweep++) {
+    let off = 0; for (let i = 0; i < m; i++) for (let j = i + 1; j < m; j++) off += a[i][j] ** 2;
+    if (off < 1e-24) break;
+    for (let p = 0; p < m; p++) for (let q = p + 1; q < m; q++) {
+      if (Math.abs(a[p][q]) < 1e-300) continue;
+      const th = 0.5 * Math.atan2(2 * a[p][q], a[q][q] - a[p][p]), c = Math.cos(th), s = Math.sin(th);
+      for (let k = 0; k < m; k++) { const x = a[k][p], y = a[k][q]; a[k][p] = c * x - s * y; a[k][q] = s * x + c * y; }
+      for (let k = 0; k < m; k++) { const x = a[p][k], y = a[q][k]; a[p][k] = c * x - s * y; a[q][k] = s * x + c * y; }
+      for (let k = 0; k < m; k++) { const x = V[k][p], y = V[k][q]; V[k][p] = c * x - s * y; V[k][q] = s * x + c * y; }
+    }
+  }
+  return a.map((_, i) => ({ value: a[i][i], vector: V.map(r => r[i]) })).sort((x, y) => y.value - x.value);
+}
+// Height from 3 or more BSD detectors at unknown positions (e.g. a 3-segment detector, or
+// quadrants whose labels are unknown or wrong). Same idea as the published multi-detector method
+// (Neggers et al., Ultramicroscopy 2021; sem2surface): the log-ratio of each detector to the mean
+// varies with the surface slope, so its two principal components span the slope field up to an
+// unknown rotation. The rotation is the one that makes the field integrable (least curl, closed
+// form); a general 2 x 2 mix was also tried and fitted the curl better but the real Vickers pyramid
+// worse (r 0.990 -> 0.968), so it was not used. Up vs down (the sign) cannot be told without
+// knowing where the detectors are: signAmbiguous is set, and a fit to AFM absorbs the sign.
+export function bsdSeparateN(imgs, n = N, slopeSmooth = SLOPE_SMOOTH) {
+  const K = imgs.length, comp = new Float32Array(n * n), Lm = new Float64Array(n * n);
+  const mean = imgs.map(a => Math.abs(stats(a).mean) || 1), L = imgs.map((a, k) => {
+    const o = new Float32Array(n * n), fl = 1e-3 * mean[k];
+    for (let i = 0; i < n * n; i++) { o[i] = Math.log(Math.max(fl, a[i]) / mean[k]); Lm[i] += o[i] / K; comp[i] += a[i] / K; }
+    return o;
+  });
+  for (const o of L) { let s = 0; for (let i = 0; i < n * n; i++) { o[i] -= Lm[i]; s += o[i]; } s /= n * n; for (let i = 0; i < n * n; i++) o[i] -= s; }
+  const Cv = L.map(a => L.map(b => { let s = 0; for (let i = 0; i < n * n; i++) s += a[i] * b[i]; return s / (n * n); }));
+  const ev = eigSym(Cv), pc = [0, 1].map(j => { const o = new Float32Array(n * n), v = ev[j].vector; for (let k = 0; k < K; k++) for (let i = 0; i < n * n; i++) o[i] += v[k] * L[k][i]; return o; });
+  const solve = (p1, p2) => { // rotation (cos t, sin t) minimising the curl of (c p1 - s p2, s p1 + c p2)
+    const g1 = gradient(p1, n), g2 = gradient(p2, n);
+    let uu = 0, uv = 0, vv = 0, e = 0;
+    for (let y = 2; y < n - 2; y++) for (let x = 2; x < n - 2; x++) { const i = y * n + x, U = g2.gx[i] - g1.gy[i], V = g1.gx[i] + g2.gy[i]; uu += U * U; uv += U * V; vv += V * V; e += p1[i] ** 2 + p2[i] ** 2; }
+    const tr = uu + vv, lam = tr / 2 - Math.sqrt((uu - vv) ** 2 / 4 + uv * uv);
+    let c = uv, s = lam - uu; if (Math.hypot(c, s) < 1e-30) { c = lam - vv; s = uv; } if (Math.hypot(c, s) < 1e-30) { c = 1; s = 0; }
+    const h = Math.hypot(c, s); return { c: c / h, s: s / h, curl: lam / (e || 1e-30) };
+  };
+  const slopes = (p1, p2, r) => { const gx = new Float32Array(n * n), gy = new Float32Array(n * n); for (let i = 0; i < n * n; i++) { gx[i] = r.c * p1[i] - r.s * p2[i]; gy[i] = r.s * p1[i] + r.c * p2[i]; } return { gx, gy }; };
+  const neg = pc[1].map(v => -v);
+  const sm = a => slopeSmooth ? blur(a, slopeSmooth, n) : a;
+  const p1 = sm(pc[0]), opts = [[p1, sm(pc[1])], [p1, sm(neg)]].map(([a, b]) => ({ a, b, r: solve(a, b) })), best = opts[0].r.curl <= opts[1].r.curl ? opts[0] : opts[1];
+  const { gx, gy } = slopes(best.a, best.b, best.r);
+  const raw = slopes(pc[0], best.b === opts[0].b ? pc[1] : neg, best.r);
+  const lv = levelHeight(frankotChellappa(gx, gy, n), n), height = lv.height;
+  const heightSharp = slopeSmooth ? levelHeight(frankotChellappa(raw.gx, raw.gy, n), n, lv.bowl).height : height;
+  const share = (ev[0].value + ev[1].value) / (ev.reduce((s, e) => s + Math.max(0, e.value), 0) || 1);
+  // each detector's position: regress its log-ratio residual on the recovered slopes (L_k ~ d_k . grad h).
+  // A surface tilted towards a detector looks bright to it, i.e. brightness grows where the height
+  // falls towards the detector: the detector sits at -d_k. Angles in degrees, x right, y down.
+  const azimuths = L.map(o => { let xx = 0, xy = 0, yy = 0, bx = 0, by = 0;
+    for (let i = 0; i < n * n; i++) { xx += gx[i] * gx[i]; xy += gx[i] * gy[i]; yy += gy[i] * gy[i]; bx += gx[i] * o[i]; by += gy[i] * o[i]; }
+    const det = xx * yy - xy * xy || 1e-30; return Math.atan2(-(xx * by - xy * bx) / det, -(yy * bx - xy * by) / det) * 180 / Math.PI; });
+  return { comp, sx: gx, sy: gy, height, heightSharp, bowl: lv.bowl, bowlShare: lv.share, curl: best.r.curl, curlOther: Math.max(opts[0].r.curl, opts[1].r.curl), slopeShare: share, signAmbiguous: true, detectors: K, azimuths };
+}
+// Up vs down from detectors at unknown positions: turning every detector by 180 degrees and turning
+// the surface upside down give identical images, so the images alone cannot decide it (the
+// sem2surface code leaves it to a manual "flip height" switch). Three ways to fix it, strongest first:
+// an AFM map (the fitted height scale must be positive), the known side of one detector, or a stated
+// guess from the height distribution. flipSep turns the result upside down.
+export function flipSep(sep) {
+  const neg = a => a && a.map(v => -v);
+  return { ...sep, sx: neg(sep.sx), sy: neg(sep.sy), height: neg(sep.height), heightSharp: neg(sep.heightSharp), azimuths: sep.azimuths?.map(a => a > 0 ? a - 180 : a + 180) };
+}
+// side: 'top' | 'right' | 'bottom' | 'left' (image coordinates, y down): flip when detector A's
+// recovered direction points more than 90 degrees away from it.
+export const SIDE_DEG = { right: 0, bottom: 90, left: 180, top: -90 };
+export function orientByDetector(sep, side, k = 0) {
+  if (!sep.azimuths || !(side in SIDE_DEG) || !(k >= 0 && k < sep.azimuths.length)) return { sep, flipped: false };
+  const d = ((sep.azimuths[k] - SIDE_DEG[side]) % 360 + 540) % 360 - 180;
+  return Math.abs(d) > 90 ? { sep: flipSep(sep), flipped: true } : { sep, flipped: false };
+}
+// Skewness of the height (interior). Indents, scratches, pores and grain-boundary grooves are pits,
+// so most prepared surfaces have negative skewness (ISO 25178 Ssk); raised particles give positive.
+// Used only as a labelled guess when |skew| >= SKEW_GUESS (a clearly one-sided surface).
+export const SKEW_GUESS = 0.5;
+export function heightSkew(h, n = N) {
+  let s = 0, c = 0; for (let y = 8; y < n - 8; y++) for (let x = 8; x < n - 8; x++) { s += h[y * n + x]; c++; } const m = s / c;
+  let m2 = 0, m3 = 0; for (let y = 8; y < n - 8; y++) for (let x = 8; x < n - 8; x++) { const d = h[y * n + x] - m; m2 += d * d; m3 += d * d * d; }
+  m2 /= c; m3 /= c; return m3 / Math.pow(m2 || 1e-30, 1.5);
+}
+// Are the four quadrants labelled right? With the right labels (A opposite C, B opposite D) the
+// slopes integrate; swapped labels leave a large curl. Compare with the best layout found from the
+// data and switch only when the labelled one is clearly worse (LABEL_SWAP x the curl).
+export const LABEL_SWAP = 3;
+export function labelCheck(sep, imgs, n = N, slopeSmooth = SLOPE_SMOOTH) {
+  const sm = a => slopeSmooth ? blur(a, slopeSmooth, n) : a;
+  const curlLabelled = curlRatio(sm(sep.sx), sm(sep.sy), n), free = bsdSeparateN(imgs, n, slopeSmooth);
+  return { curlLabelled, curlFree: free.curl, swap: curlLabelled > LABEL_SWAP * free.curl, sep: free };
+}
+// Frankot-Chellappa with a mirror boundary. The mirror-extended 2n FFT it used to run is
+// equivalent to a DCT (height) / DST (slopes) on the n grid: same result to 1e-9, ~3x faster.
+// Central differences map cos(πu(x+½)/n) to -sin(πu/n)·sin(πu(x+½)/n), so each slope is
+// expanded in sines and the height in cosines, and the least-squares height follows per frequency.
+export function frankotChellappa(gx, gy, n = N) {
+  const X = dctAxis(dctAxis(Float64Array.from(gx), 1, n), 0, n, false, true); // DCT in y, DST in x
+  const Y = dctAxis(dctAxis(Float64Array.from(gy), 0, n), 1, n, false, true); // DCT in x, DST in y
+  const Z = new Float64Array(n * n);
+  for (let v = 0; v < n; v++) {
+    const sv = Math.sin(Math.PI * v / n);
+    for (let u = 0; u < n; u++) {
+      if (!u && !v) continue;
+      const su = Math.sin(Math.PI * u / n), k = v * n + u, d = su * su + sv * sv;
+      if (d < 1e-12) continue;
+      Z[k] = -((u ? su * X[k] : 0) + (v ? sv * Y[k] : 0)) / d;
+    }
+  }
+  dctAxis(dctAxis(Z, 0, n, true), 1, n, true);
+  const o = new Float32Array(n * n);
+  let m = 0; for (let i = 0; i < n * n; i++) m += Z[i]; m /= n * n;
+  for (let i = 0; i < n * n; i++) o[i] = Z[i] - m;
+  return o;
+}
+// DCT-II (and its inverse) along one axis via an n-point FFT (Makhoul 1980); dst=true gives
+// DST-II with frequency u (1..n-1) stored at index u, via DST[u] = DCT[(-1)^x a][n-u].
+const _dctTw = {};
+function dctLine(get, set, n, inv) {
+  const T = _dctTw[n] ??= (() => { const cw = new Float64Array(n), sw = new Float64Array(n);
+    for (let k = 0; k < n; k++) { cw[k] = Math.cos(Math.PI * k / (2 * n)); sw[k] = Math.sin(Math.PI * k / (2 * n)); }
+    return { cw, sw, re: new Float64Array(n), im: new Float64Array(n), t: new Float64Array(n) }; })();
+  const { cw, sw, re, im } = T;
+  if (!inv) {
+    for (let k = 0; k < n / 2; k++) { re[k] = get(2 * k); re[n - 1 - k] = get(2 * k + 1); }
+    im.fill(0); fft1(re, im, false);
+    for (let k = 0; k < n; k++) set(k, re[k] * cw[k] + im[k] * sw[k]);
+  } else {
+    for (let k = 0; k < n; k++) { const X = get(k), Yv = k ? -get(n - k) : 0; re[k] = X * cw[k] - Yv * sw[k]; im[k] = X * sw[k] + Yv * cw[k]; }
+    fft1(re, im, true);
+    for (let k = 0; k < n / 2; k++) { set(2 * k, re[k]); set(2 * k + 1, re[n - 1 - k]); }
+  }
+  return T.t;
+}
+export function dctAxis(a, axis, n = N, inv = false, dst = false) {
+  const t = new Float64Array(n), r = new Float64Array(n);
+  for (let j = 0; j < n; j++) {
+    const idx = axis === 0 ? (i => j * n + i) : (i => i * n + j);
+    if (!dst) dctLine(i => a[idx(i)], (i, v) => { t[i] = v; }, n, inv);
+    else {
+      dctLine(i => (i & 1 ? -1 : 1) * a[idx(i)], (i, v) => { r[i] = v; }, n, false);
+      t[0] = 0; for (let u = 1; u < n; u++) t[u] = r[n - u];
+    }
+    for (let i = 0; i < n; i++) a[idx(i)] = t[i];
+  }
+  return a;
+}
+export function planeLevel(a, n = N) {
+  // least-squares plane removal (AFM tilt)
+  let sx = 0, sy = 0, sz = 0, sxx = 0, syy = 0, sxy = 0, sxz = 0, syz = 0, c = n * n;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const z = a[y * n + x]; sx += x; sy += y; sz += z; sxx += x * x; syy += y * y; sxy += x * y; sxz += x * z; syz += y * z;
+  }
+  const M = [[sxx, sxy, sx], [sxy, syy, sy], [sx, sy, c]], v = [sxz, syz, sz];
+  const p = solve3(M, v);
+  const o = new Float32Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) o[y * n + x] = a[y * n + x] - (p[0] * x + p[1] * y + p[2]);
+  return o;
+}
+function solve3(M, v) {
+  const a = M.map((r, i) => [...r, v[i]]);
+  for (let i = 0; i < 3; i++) {
+    let p = i; for (let r = i + 1; r < 3; r++) if (Math.abs(a[r][i]) > Math.abs(a[p][i])) p = r;
+    [a[i], a[p]] = [a[p], a[i]];
+    for (let r = 0; r < 3; r++) if (r !== i) { const f = a[r][i] / a[i][i]; for (let k = i; k < 4; k++) a[r][k] -= f * a[i][k]; }
+  }
+  return [a[0][3] / a[0][0], a[1][3] / a[1][1], a[2][3] / a[2][2]];
+}
+function solveN(A, v) { // Gaussian elimination with partial pivoting (small dense systems)
+  const m = v.length, a = A.map((r, i) => [...r, v[i]]);
+  for (let i = 0; i < m; i++) {
+    let p = i; for (let r = i + 1; r < m; r++) if (Math.abs(a[r][i]) > Math.abs(a[p][i])) p = r;
+    [a[i], a[p]] = [a[p], a[i]];
+    if (Math.abs(a[i][i]) < 1e-300) continue;
+    for (let r = 0; r < m; r++) if (r !== i) { const f = a[r][i] / a[i][i]; for (let k = i; k <= m; k++) a[r][k] -= f * a[i][k]; }
+  }
+  return a.map((r, i) => (Math.abs(r[i]) < 1e-300 ? 0 : r[m] / r[i]));
+}
+// least squares afm ≈ Σ coef_j · basis_j over pixels where sel(i) is true
+function lsq(basis, afm, sel, n) {
+  const m = basis.length, AtA = Array.from({ length: m }, () => new Array(m).fill(0)), Atb = new Array(m).fill(0);
+  const row = new Float64Array(m);
+  for (let i = 0; i < n * n; i++) {
+    if (!sel(i)) continue;
+    for (let j = 0; j < m; j++) row[j] = basis[j](i);
+    for (let j = 0; j < m; j++) { Atb[j] += row[j] * afm[i]; for (let k = j; k < m; k++) AtA[j][k] += row[j] * row[k]; }
+  }
+  for (let j = 0; j < m; j++) for (let k = 0; k < j; k++) AtA[j][k] = AtA[k][j];
+  // tiny ridge keeps the system solvable when a basis is constant (e.g. no composition contrast)
+  for (let j = 0; j < m; j++) AtA[j][j] += 1e-9 * (AtA[j][j] + 1);
+  return solveN(AtA, Atb);
+}
+// ln C: what a Z-dependent quadrant asymmetry (λ·∇ln C) integrates to
+export function leakBasis(comp, n = N) {
+  const c = blur(comp, 1, n), s = stats(c), o = new Float32Array(n * n);
+  const floor = Math.max(1e-6, 1e-3 * Math.abs(s.mean));
+  for (let i = 0; i < n * n; i++) o[i] = Math.log(Math.max(floor, c[i]) / (Math.abs(s.mean) || 1));
+  return o;
+}
+// Calibrate BSD height against AFM:  afm ≈ g·bsd [+ c·ln C] + plane.
+// The plane (sample tilt, integration drift) is fitted jointly. The composition-leak term is
+// kept only if it lowers the 2-fold cross-validated RMSE (left/right halves) by > 5 %, so the
+// reported r and RMSE are honest. Pass comp = null to fit gain + plane only.
+export function fitHeight(bsdH, afm, mask, n = N, comp = null) {
+  const lb = comp ? leakBasis(comp, n) : null;
+  const xs = i => (i % n) / n, ys = i => Math.floor(i / n) / n, one = () => 1, hb = i => bsdH[i];
+  const models = { plain: [hb, xs, ys, one] };
+  if (lb) models.leak = [hb, i => lb[i], xs, ys, one];
+  const predict = (basis, coef, i) => { let v = 0; for (let j = 0; j < basis.length; j++) v += coef[j] * basis[j](i); return v; };
+  const cvOf = basis => {
+    const left = i => mask[i] && (i % n) < n / 2, right = i => mask[i] && (i % n) >= n / 2;
+    const cl = lsq(basis, afm, left, n), cr = lsq(basis, afm, right, n);
+    const pred = new Float32Array(n * n);
+    let se = 0, k = 0;
+    for (let i = 0; i < n * n; i++) { if (!mask[i]) continue; pred[i] = predict(basis, (i % n) < n / 2 ? cr : cl, i); se += (pred[i] - afm[i]) ** 2; k++; }
+    return { rmse: Math.sqrt(se / Math.max(k, 1)), r: pearson(pred, afm, mask) };
+  };
+  const cv = { plain: cvOf(models.plain) };
+  if (lb) cv.leak = cvOf(models.leak);
+  const useLeak = !!lb && cv.leak.rmse < 0.95 * cv.plain.rmse;
+  const basis = useLeak ? models.leak : models.plain, coef = lsq(basis, afm, i => mask[i], n);
+  const fit = new Float32Array(n * n);
+  let se = 0, k = 0;
+  for (let i = 0; i < n * n; i++) { fit[i] = predict(basis, coef, i); if (mask[i]) { se += (fit[i] - afm[i]) ** 2; k++; } }
+  const relief = stats(Array.from(afm).filter((_, i) => mask[i]));
+  const chosen = useLeak ? cv.leak : cv.plain;
+  return { scale: coef[0], offset: coef[coef.length - 1], leak: useLeak ? coef[1] : 0, leakUsed: useLeak,
+    fit, rmse: Math.sqrt(se / Math.max(k, 1)), r: pearson(fit, afm, mask), rCV: chosen.r, rmseCV: chosen.rmse,
+    rPlainCV: cv.plain.r, rmsePlainCV: cv.plain.rmse, relief: relief.max - relief.min, reliefStd: relief.std };
+}
+// per-pixel class: 0 agree, 1 Z-biased (residual on a composition edge), 2 AFM needed, 255 no AFM
+export function classify(fit, afm, comp, mask, n = N) {
+  const res = new Float32Array(n * n), cls = new Uint8Array(n * n).fill(255);
+  const vals = [];
+  for (let i = 0; i < n * n; i++) if (mask[i]) { res[i] = fit[i] - afm[i]; vals.push(Math.abs(res[i])); }
+  vals.sort((a, b) => a - b);
+  const thr = 2.5 * (vals[Math.floor(vals.length / 2)] || 1e-9);
+  const { gx, gy } = gradient(blur(comp, 1, n), n);
+  const gm = new Float32Array(n * n); for (let i = 0; i < n * n; i++) gm[i] = Math.hypot(gx[i], gy[i]);
+  const gs = stats(gm), edge = gs.mean + gs.std;
+  const counts = [0, 0, 0];
+  for (let i = 0; i < n * n; i++) {
+    if (!mask[i]) continue;
+    const c = Math.abs(res[i]) <= thr ? 0 : gm[i] > edge ? 1 : 2;
+    cls[i] = c; counts[c]++;
+  }
+  const tot = counts[0] + counts[1] + counts[2];
+  return { res, cls, thr, frac: counts.map(c => c / tot) };
+}
+
+/* ---------- planner ---------- */
+export const ACTIONS = [
+  { id: 'point_eds', name: 'Point EDS spectrum', minutes: 0.42, source: 'measured (brass, per-spectrum real time)' },
+  { id: 'eds_map', name: 'EDS map 90×90', minutes: 67.5, source: 'measured (brass, cumulative real time)' },
+  { id: 'afm', name: 'AFM frame', minutes: 16.7, source: 'measured (brass, lines ÷ line rate)' },
+  { id: 'fire', name: 'FIRE mechanical map', minutes: 33.3, source: 'measured (polymer)' },
+  { id: 'zoom_bsd', name: 'Zoomed BSD', minutes: 1, source: 'estimate (not recorded)' },
+];
+export function plan(layers, opts = {}) {
+  const n = N, g = opts.grid || 4, lam = opts.lambda ?? 0.012, budget = opts.budget ?? 60;
+  const costs = Object.fromEntries(ACTIONS.map(a => [a.id, (opts.costs && opts.costs[a.id]) ?? a.minutes]));
+  const comp = layers.comp, h = layers.height;
+  const cs = stats(comp), hg = gradient(h, n);
+  const gm = new Float32Array(n * n); for (let i = 0; i < n * n; i++) gm[i] = Math.hypot(hg.gx[i], hg.gy[i]);
+  const gms = stats(gm);
+  const thrC = cs.mean;
+  const s = n / g, rois = [];
+  for (let ry = 0; ry < g; ry++) for (let rx = 0; rx < g; rx++) {
+    const idx = [];
+    for (let y = ry * s; y < (ry + 1) * s; y++) for (let x = rx * s; x < (rx + 1) * s; x++) idx.push(y * n + x);
+    const cv = idx.map(i => comp[i]), gv = idx.map(i => gm[i]);
+    const st = stats(cv), sg = stats(gv);
+    const mix = cv.filter(v => v > thrC).length / cv.length, spread = 4 * mix * (1 - mix);
+    let uComp = Math.min(1, st.std / (cs.std || 1) * 0.9);
+    let uTopo = Math.min(1, sg.mean / ((gms.mean + gms.std) || 1));
+    let amb;
+    if (layers.cls) {
+      const cl = idx.map(i => layers.cls[i]).filter(c => c !== 255);
+      amb = cl.length ? cl.filter(c => c !== 0).length / cl.length : 0.5;
+    } else {
+      amb = Math.abs(pearson(cv, gv));
+    }
+    let uAmb = Math.min(1, amb * 1.5);
+    const have = [];
+    if (layers.edsConf != null) { uComp *= 1 - 0.5 * layers.edsConf; have.push('EDS'); }
+    if (layers.afmConf != null) { uTopo *= 1 - 0.6 * layers.afmConf; have.push('AFM'); }
+    const u = 0.4 * uComp + 0.35 * uTopo + 0.25 * uAmb;
+    const gains = {
+      point_eds: 0.6 * uComp * (1 - 0.6 * spread),
+      eds_map: 0.9 * uComp * (0.4 + 0.6 * spread),
+      afm: 0.85 * uTopo + 0.5 * uAmb,
+      fire: 0.6 * uAmb + 0.2 * uComp,
+      zoom_bsd: 0.25 * uTopo,
+    };
+    const scored = ACTIONS.map(a => ({ id: a.id, name: a.name, gain: gains[a.id], minutes: costs[a.id], score: gains[a.id] - lam * costs[a.id] }))
+      .sort((a, b) => b.score - a.score);
+    const best = scored[0];
+    const driver = [['composition', uComp], ['topography', uTopo], ['BSD-vs-height ambiguity', uAmb]].sort((a, b) => b[1] - a[1])[0][0];
+    rois.push({
+      id: `R${ry * g + rx + 1}`, x0: rx * s, y0: ry * s, size: s,
+      uncertainty: u, uComp, uTopo, uAmb, mix, have, driver,
+      next: best, options: scored,
+      why: `${(u * 100).toFixed(0)}% uncertainty, mostly ${driver}. ${best.name} buys ${best.gain.toFixed(2)} gain for ${best.minutes} min` +
+        (scored[1] ? `; next best is ${scored[1].name} (${scored[1].score.toFixed(2)} vs ${best.score.toFixed(2)}).` : '.'),
+    });
+  }
+  rois.sort((a, b) => b.uncertainty - a.uncertainty);
+  rois.forEach((r, i) => r.rank = i + 1);
+  // greedy schedule within the time budget
+  const queue = rois.filter(r => r.next.score > 0).map(r => ({ roi: r.id, action: r.next.name, minutes: r.next.minutes, score: r.next.score, perMin: r.next.gain / r.next.minutes }))
+    .sort((a, b) => b.score - a.score);
+  let used = 0; const schedule = [];
+  for (const q of queue) if (used + q.minutes <= budget) { used += q.minutes; schedule.push({ ...q, cumulative: +used.toFixed(2) }); }
+  return { rois, schedule, used, budget, lambda: lam, costs };
+}
+
+/* ---------- synthetic brass phantom (known ground truth) ---------- */
+export function phantom(seed = 7, opts = {}) {
+  const n = N, r = rng(seed);
+  const shift = opts.shift || [9.3, -5.6];
+  const seeds = Array.from({ length: opts.grains || 34 }, () => ({ x: r() * n, y: r() * n, zn: r() < (opts.znFrac ?? 0.38) ? 1 : 0 }));
+  const comp = new Float32Array(n * n), bound = new Float32Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    let d1 = 1e9, d2 = 1e9, s1 = 0;
+    for (const s of seeds) { const d = Math.hypot(x - s.x, y - s.y); if (d < d1) { d2 = d1; d1 = d; s1 = s.zn; } else if (d < d2) d2 = d; }
+    comp[y * n + x] = s1; bound[y * n + x] = Math.exp(-((d2 - d1) ** 2) / 6);
+  }
+  const compS = blur(comp, 1, n);
+  const h = new Float32Array(n * n);
+  const bumps = Array.from({ length: 22 }, () => ({ x: r() * n, y: r() * n, s: 10 + r() * 28, a: (r() - 0.35) * 30 * (opts.relief ?? 1) }));
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    let z = -6 * bound[y * n + x] + 3 * compS[y * n + x];
+    for (const b of bumps) z += b.a * Math.exp(-((x - b.x) ** 2 + (y - b.y) ** 2) / (2 * b.s * b.s));
+    h[y * n + x] = z;
+  }
+  const { gx, gy } = gradient(h, n), k = 0.09, zLeak = opts.zLeak || 0;
+  const lc = new Float32Array(n * n); for (let i = 0; i < n * n; i++) lc[i] = Math.log(1 + 0.22 * compS[i]);
+  const { gx: lx, gy: ly } = gradient(lc, n);
+  const mk = () => new Float32Array(n * n);
+  const A = mk(), B = mk(), C = mk(), D = mk(), SE = mk(), EDS = mk();
+  for (let i = 0; i < n * n; i++) {
+    const base = 1 + 0.22 * compS[i];
+    const ex = k * gx[i] + zLeak * lx[i], ey = k * gy[i] + zLeak * ly[i];
+    A[i] = base * (1 + ex) + 0.02 * gauss(r);
+    B[i] = base * (1 + ey) + 0.02 * gauss(r);
+    C[i] = base * (1 - ex) + 0.02 * gauss(r);
+    D[i] = base * (1 - ey) + 0.02 * gauss(r);
+    SE[i] = 0.4 + 0.9 * Math.hypot(gx[i], gy[i]) + 0.5 * bound[i] + 0.08 * compS[i] + 0.04 * gauss(r);
+  }
+  const edsTrue = mk();
+  for (let i = 0; i < n * n; i++) { const lam = 40 * (1 - 0.32 * compS[i]); edsTrue[i] = lam + Math.sqrt(lam) * gauss(r); }
+  const edsShift = opts.edsShift || [-3.2, 2.4];
+  const EDSs = shiftImage(edsTrue, -edsShift[0], -edsShift[1], n);
+  for (let i = 0; i < n * n; i++) EDS[i] = EDSs[i];
+  const afmS = shiftImage(h, -shift[0], -shift[1], n);
+  const AFM = mk();
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) AFM[y * n + x] = afmS[y * n + x] + 0.004 * x - 0.003 * y + 0.4 * gauss(r);
+  return {
+    channels: { SE, BSD_A: A, BSD_B: B, BSD_C: C, BSD_D: D, EDS_Cu: EDS, AFM_height: AFM },
+    truth: { afmShift: shift, edsShift, height: h, comp: compS },
+    fieldUm: 60,
+  };
+}
+
+/* ---------- file formats ---------- */
+export function parseNpy(buf) {
+  const u8 = new Uint8Array(buf);
+  if (u8[0] !== 0x93 || String.fromCharCode(...u8.slice(1, 6)) !== 'NUMPY') throw new Error('not a .npy file');
+  const major = u8[6], hlen = major >= 2 ? new DataView(buf).getUint32(8, true) : new DataView(buf).getUint16(8, true);
+  const hstart = major >= 2 ? 12 : 10;
+  const header = new TextDecoder().decode(u8.slice(hstart, hstart + hlen));
+  const descr = /'descr':\s*'([^']+)'/.exec(header)[1];
+  if (/'fortran_order':\s*True/.test(header)) throw new Error('Fortran-ordered .npy is not supported');
+  const shape = /'shape':\s*\(([^)]*)\)/.exec(header)[1].split(',').map(s => s.trim()).filter(Boolean).map(Number);
+  const off = hstart + hlen, le = descr[0] !== '>';
+  const t = descr.replace(/^[<>|=]/, '');
+  const size = { f4: 4, f8: 8, u1: 1, i1: 1, u2: 2, i2: 2, u4: 4, i4: 4, b1: 1 }[t];
+  if (!size) throw new Error('unsupported dtype ' + descr);
+  if (shape.length < 2) throw new Error('need a 2-D array, got shape (' + shape.join(',') + ')');
+  const h = shape[0], w = shape[1], step = shape.slice(2).reduce((a, b) => a * b, 1);
+  const dv = new DataView(buf, off), out = new Float32Array(w * h);
+  const rd = { f4: o => dv.getFloat32(o, le), f8: o => dv.getFloat64(o, le), u1: o => dv.getUint8(o), b1: o => dv.getUint8(o), i1: o => dv.getInt8(o), u2: o => dv.getUint16(o, le), i2: o => dv.getInt16(o, le), u4: o => dv.getUint32(o, le), i4: o => dv.getInt32(o, le) }[t];
+  for (let i = 0; i < w * h; i++) out[i] = rd(i * step * size);
+  return { data: out, w, h, note: step > 1 ? `3-D array: first slice of ${step} used` : '' };
+}
+export function encodeNpy(data, h, w) {
+  let header = `{'descr': '<f4', 'fortran_order': False, 'shape': (${h}, ${w}), }`;
+  const total = 10 + header.length + 1;
+  header += ' '.repeat((64 - (total % 64)) % 64) + '\n';
+  const out = new Uint8Array(10 + header.length + data.length * 4);
+  out.set([0x93, 78, 85, 77, 80, 89, 1, 0]);
+  new DataView(out.buffer).setUint16(8, header.length, true);
+  out.set(new TextEncoder().encode(header), 10);
+  new Uint8Array(out.buffer, 10 + header.length).set(new Uint8Array(new Float32Array(data).buffer));
+  return out;
+}
+export function parseCsv(text) {
+  const rows = text.trim().split(/\r?\n/).filter(l => l.trim() && !/^[#%]/.test(l.trim()))
+    .map(l => l.split(/[,;\t ]+/).filter(Boolean).map(Number));
+  const numeric = rows.filter(r => r.length && r.every(Number.isFinite));
+  if (numeric.length < 8) throw new Error('CSV needs a numeric matrix (one image row per line)');
+  const w = Math.min(...numeric.map(r => r.length)), h = numeric.length;
+  const out = new Float32Array(w * h);
+  numeric.forEach((r, y) => { for (let x = 0; x < w; x++) out[y * w + x] = r[x]; });
+  return { data: out, w, h };
+}
+export function guessRole(name) {
+  const s = name.toLowerCase();
+  if (/grain[_\- ]?labels?/.test(s)) return 'ignore';
+  if (/(zn|cu|phase|heavy|comp\w*)[_\- ]?mask/.test(s)) return 'TRUE_COMP';
+  if (/truth|true[_\- ]|ground[_\- ]?truth/.test(s)) {
+    if (/height|topo/.test(s)) return 'TRUE_HEIGHT';
+    if (/comp|phase|zn|heavy/.test(s)) return 'TRUE_COMP';
+  }
+  if (/afm|height|topo/.test(s)) return 'AFM';
+  if (/eds|edx|cu|zn|map|counts/.test(s)) return 'EDS';
+  const q = /(?:bsd|bse)[_\- ]?(a|b|c|d|q?[1-4])(?![a-z0-9])|(?:quad(?:rant)?|detector|det|segment)[_\- ]?([a-d1-4])(?![a-z0-9])/.exec(s);
+  if (q) { const k = (q[1] || q[2]).replace('q', ''); return 'BSD_' + ({ 1: 'A', 2: 'B', 3: 'C', 4: 'D' }[k] || k.toUpperCase()); }
+  if (/bsd|bse|backscatter/.test(s)) return 'BSD';
+  if (/se\b|_se|sem|secondary|inlens|etd/.test(s)) return 'SE';
+  return 'other';
+}
+
+/* ---------- TIFF: 8/16/32/64-bit grey or RGB; strips or tiles; uncompressed, LZW,
+   Deflate (async only) or PackBits; horizontal and floating-point predictors ---------- */
+function tiffLayout(buf) {
+  const dv = new DataView(buf);
+  const le = dv.getUint16(0) === 0x4949;
+  if (!le && dv.getUint16(0) !== 0x4D4D) throw new Error('not a TIFF file');
+  if (dv.getUint16(2, le) === 43) throw new Error('BigTIFF is not supported here: save as ordinary TIFF, PNG or .npy');
+  const ifd = dv.getUint32(4, le), cnt = dv.getUint16(ifd, le), tags = {};
+  const sz = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 16: 8 };
+  for (let i = 0; i < cnt; i++) {
+    const e = ifd + 2 + i * 12, tag = dv.getUint16(e, le), type = dv.getUint16(e + 2, le), n = dv.getUint32(e + 4, le);
+    const bytes = (sz[type] || 1) * n, off = bytes <= 4 ? e + 8 : dv.getUint32(e + 8, le), vals = [];
+    if (off + bytes > buf.byteLength) continue;  // damaged or private tag: skip it
+    for (let k = 0; k < Math.min(n, 1 << 20); k++) {
+      const o = off + k * (sz[type] || 1);
+      vals.push(type === 3 ? dv.getUint16(o, le) : type === 4 ? dv.getUint32(o, le) : type === 11 ? dv.getFloat32(o, le) : dv.getUint8(o));
+    }
+    tags[tag] = vals;
+  }
+  if (!tags[256] || !tags[257]) throw new Error('TIFF without image size');
+  const L = { dv, le, w: tags[256][0], h: tags[257][0], bps: (tags[258] || [8])[0], comp: (tags[259] || [1])[0],
+    spp: (tags[277] || [1])[0], fmt: (tags[339] || [1])[0], pred: (tags[317] || [1])[0], planar: (tags[284] || [1])[0] };
+  L.tiled = !!tags[322];
+  if (L.tiled) { L.cw = tags[322][0]; L.ch = tags[323][0]; L.offs = tags[324] || tags[273]; L.counts = tags[325] || tags[279]; }
+  else { L.cw = L.w; L.ch = Math.min((tags[278] || [L.h])[0], L.h); L.offs = tags[273]; L.counts = tags[279]; }
+  if (!L.offs) throw new Error('TIFF without image data offsets');
+  if (!L.counts) L.counts = L.offs.map(() => L.cw * L.ch * L.spp * L.bps / 8);
+  if (![1, 5, 8, 32946, 32773].includes(L.comp)) {
+    const names = { 7: 'JPEG', 6: 'old JPEG', 34712: 'JPEG 2000', 50000: 'Zstandard', 34925: 'LZMA', 2: 'CCITT', 3: 'CCITT', 4: 'CCITT' };
+    throw new Error(`TIFF compression ${names[L.comp] || 'code ' + L.comp} is not supported here: save as uncompressed or LZW TIFF, PNG or .npy`);
+  }
+  return L;
+}
+function lzwDecode(src, expected) {
+  const pre = new Int32Array(4096), suf = new Uint8Array(4096), len = new Int32Array(4096);
+  for (let i = 0; i < 256; i++) { pre[i] = -1; suf[i] = i; len[i] = 1; }
+  let out = new Uint8Array(Math.max(expected, 1024)), op = 0, bit = 0, width = 9, next = 258, prev = -1;
+  const total = src.length * 8;
+  const read = () => {
+    if (bit + width > total) return 257;
+    let v = 0;
+    for (let k = 0; k < width; k++, bit++) v = (v << 1) | ((src[bit >> 3] >> (7 - (bit & 7))) & 1);
+    return v;
+  };
+  const emit = c => {
+    const n = len[c];
+    if (op + n > out.length) { const o2 = new Uint8Array(Math.max(out.length * 2, op + n)); o2.set(out); out = o2; }
+    for (let k = n - 1, x = c; k >= 0; k--, x = pre[x]) out[op + k] = suf[x];
+    op += n;
+  };
+  const first = c => { while (pre[c] >= 0) c = pre[c]; return suf[c]; };
+  for (;;) {
+    const code = read();
+    if (code === 257) break;
+    if (code === 256) { width = 9; next = 258; prev = -1; continue; }
+    if (prev < 0) { if (code > 255) throw new Error('damaged LZW data'); emit(code); prev = code; continue; }
+    if (code < next) {
+      emit(code);
+      if (next < 4096) { pre[next] = prev; suf[next] = first(code); len[next] = len[prev] + 1; next++; }
+    } else if (code === next) {
+      if (next < 4096) { pre[next] = prev; suf[next] = first(prev); len[next] = len[prev] + 1; next++; }
+      emit(code);
+    } else throw new Error('damaged LZW data');
+    prev = code;
+    if (next + 1 >= (1 << width) && width < 12) width++;   // TIFF "early change"
+  }
+  return out.subarray(0, op);
+}
+function packBitsDecode(src, expected) {
+  const out = new Uint8Array(expected); let i = 0, o = 0;
+  while (i < src.length && o < expected) {
+    const n = (src[i] << 24) >> 24; i++;
+    if (n >= 0) { for (let k = 0; k <= n && o < expected; k++) out[o++] = src[i++]; }
+    else if (n !== -128) { const v = src[i++]; for (let k = 0; k < 1 - n && o < expected; k++) out[o++] = v; }
+  }
+  return out;
+}
+async function inflate(src) {
+  return new Uint8Array(await new Response(new Blob([src]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+}
+function tiffDecode(L, raws) {
+  const { w, h, bps, spp, fmt, le, pred, planar, cw, ch } = L, bpb = bps / 8;
+  const sppC = planar === 2 ? 1 : spp;   // planar: the first plane only
+  const rdF = bps === 8 ? (d, o) => d.getUint8(o) : bps === 16 ? (fmt === 2 ? (d, o) => d.getInt16(o, le) : (d, o) => d.getUint16(o, le))
+    : bps === 32 ? (fmt === 3 ? (d, o) => d.getFloat32(o, le) : fmt === 2 ? (d, o) => d.getInt32(o, le) : (d, o) => d.getUint32(o, le))
+    : bps === 64 && fmt === 3 ? (d, o) => d.getFloat64(o, le) : null;
+  if (!rdF) throw new Error(bps + '-bit TIFF is not supported');
+  const out = new Float32Array(w * h), across = Math.ceil(w / cw), nc = Math.min(3, sppC);
+  const perPlane = across * Math.ceil(h / ch);
+  for (let c = 0; c < Math.min(raws.length, perPlane); c++) {
+    let u8 = raws[c];
+    const x0 = (c % across) * cw, y0 = Math.floor(c / across) * ch;
+    const rows = L.tiled ? ch : Math.min(ch, h - y0), rowLen = cw * sppC;
+    if (pred === 3 && fmt === 3) {   // floating-point predictor: byte-wise differencing, then byte planes (most significant first)
+      const rb = rowLen * bpb, fixed = new Uint8Array(u8.length);
+      for (let r = 0; r < rows; r++) {
+        const s = r * rb;
+        for (let k = 1; k < rb && s + k < u8.length; k++) u8[s + k] = (u8[s + k] + u8[s + k - 1]) & 255;
+        for (let i = 0; i < rowLen; i++) for (let b = 0; b < bpb; b++) {
+          const src = s + b * rowLen + i, dst = s + i * bpb + (le ? bpb - 1 - b : b);
+          if (src < u8.length) fixed[dst] = u8[src];
+        }
+      }
+      u8 = fixed;
+    }
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    const hor = pred === 2 && fmt !== 3;
+    const prevS = new Float64Array(sppC);
+    for (let r = 0; r < rows; r++) {
+      const y = y0 + r;
+      for (let i = 0; i < cw; i++) {
+        let v = 0;
+        for (let s = 0; s < sppC; s++) {
+          const o = ((r * cw + i) * sppC + s) * bpb;
+          if (o + bpb > u8.length) continue;
+          let x = rdF(dv, o);
+          if (hor) {   // horizontal differencing, wrapped to the sample width
+            if (i > 0) { x = x + prevS[s]; if (fmt !== 3) { const m = 2 ** bps; x = ((x % m) + m) % m; if (fmt === 2 && x >= m / 2) x -= m; } }
+            prevS[s] = x;
+          }
+          if (s < nc) v += x;
+        }
+        const xx = x0 + i;
+        if (y < h && xx < w) out[y * w + xx] = v / nc;
+      }
+    }
+  }
+  const notes = [];
+  if (spp > 1) notes.push(planar === 2 ? 'planar colour TIFF: first plane used' : 'colour TIFF averaged to grey');
+  if (L.comp !== 1) notes.push({ 5: 'LZW', 8: 'Deflate', 32946: 'Deflate', 32773: 'PackBits' }[L.comp] + ' TIFF');
+  return { data: out, w, h, note: notes.join('; ') };
+}
+function tiffChunks(L, buf) {
+  const u8 = new Uint8Array(buf), expected = L.cw * L.ch * (L.planar === 2 ? 1 : L.spp) * L.bps / 8;
+  return L.offs.map((o, k) => ({ raw: u8.slice(o, o + L.counts[k]), expected }));
+}
+export function parseTiff(buf) {
+  const L = tiffLayout(buf);
+  if (L.comp === 8 || L.comp === 32946) throw new Error('Deflate TIFF needs parseTiffAsync');
+  const raws = tiffChunks(L, buf).map(({ raw, expected }) =>
+    L.comp === 5 ? lzwDecode(raw, expected) : L.comp === 32773 ? packBitsDecode(raw, expected) : raw);
+  return tiffDecode(L, raws);
+}
+export async function parseTiffAsync(buf) {
+  const L = tiffLayout(buf);
+  if (L.comp !== 8 && L.comp !== 32946) return parseTiff(buf);
+  const raws = [];
+  for (const { raw } of tiffChunks(L, buf)) raws.push(await inflate(raw));
+  return tiffDecode(L, raws);
+}
+export function isTiff(u8) {
+  return u8.length > 4 && ((u8[0] === 0x49 && u8[1] === 0x49 && u8[2] === 42 && u8[3] === 0) || (u8[0] === 0x4D && u8[1] === 0x4D && u8[2] === 0 && (u8[3] === 42 || u8[3] === 43)));
+}
+
+/* ---------- stored (uncompressed) ZIP ---------- */
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(u8) { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+export function zip(files) { // [{name, data: Uint8Array|string}]
+  const enc = new TextEncoder(), parts = [], central = [];
+  let off = 0;
+  for (const f of files) {
+    const data = typeof f.data === 'string' ? enc.encode(f.data) : f.data, name = enc.encode(f.name), crc = crc32(data);
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(8, 0, true);
+    lh.setUint32(14, crc, true); lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true);
+    parts.push(new Uint8Array(lh.buffer), name, data);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true);
+    ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, name.length, true); ch.setUint32(42, off, true);
+    central.push(new Uint8Array(ch.buffer), name);
+    off += 30 + name.length + data.length;
+  }
+  const csize = central.reduce((s, p) => s + p.length, 0), end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, csize, true); end.setUint32(16, off, true);
+  return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
+}
+
+/* ---------- ground truth: read truth.json, compare, score ---------- */
+// Accepts the keys written by tools/make_test_inputs.py (afm_shift_um, eds_shift_um),
+// the built-in sample download (afm_shift_px + pixel_um) and the AI prompt (afm_shift_um).
+export function normalizeTruth(j, n = N) {
+  if (!j || typeof j !== 'object') throw new Error('truth.json is not a JSON object');
+  const fieldUm = Number(j.field_um) > 0 ? Number(j.field_um) : null;
+  const pxUm = Number(j.pixel_um) > 0 ? Number(j.pixel_um) : null;
+  const vec = v => Array.isArray(v) && v.length === 2 && v.every(x => Number.isFinite(+x)) ? v.map(Number) : null;
+  const pick = (um, px, wb) => {
+    if (vec(j[um])) return vec(j[um]);
+    if (vec(j[px]) && pxUm) return vec(j[px]).map(v => v * pxUm);
+    if (vec(j[wb]) && fieldUm) return vec(j[wb]).map(v => v * fieldUm / n);
+    return null;
+  };
+  const t = { afmUm: pick('afm_shift_um', 'afm_shift_px', 'afm_shift_workbench_px'), edsUm: pick('eds_shift_um', 'eds_shift_px', 'eds_shift_workbench_px'),
+    fieldUm, scenario: typeof j.scenario === 'string' ? j.scenario.slice(0, 80) : null };
+  if (!t.afmUm && !t.edsUm) throw new Error('truth.json has no afm_shift_um or eds_shift_um');
+  return t;
+}
+// Heavy/light phase map: BSD brightness smoothed by 1 px (removes single-pixel noise flips;
+// phase accuracy 0.993 -> 0.999 on the tuning phantoms), split at the Otsu threshold.
+export const PHASE_SMOOTH = 1;
+// Uneven brightness across the field (detector shading, a tilted or curved sample) moves the
+// phase split from one side of the image to the other. The fix models log brightness as
+// (phase step) x (heavy-phase label) + a smooth quadratic trend, fitted jointly and iterated with
+// the Otsu split, and divides out only the trend. Fitting the trend alone (without the label) also
+// took out real large grains (clean phantoms 1.000 -> 0.974), so the label term is required.
+export const PHASE_FLATTEN = true;
+// The fit is iterated from a first split, and a plain Otsu split of strongly shaded brightness follows
+// the shading rather than the phases; the fit can then settle on the wrong answer (stress held-out:
+// phase 0.818 shading, 0.834 combined). So it is also started from splits of the image relative to
+// its 32 px and 64 px neighbourhood, and the start whose joint model leaves the smallest residual is
+// kept (model selection by fit). A high-pass start on its own was worse on clean images (worst
+// 1.000 -> 0.93), which the residual rule avoids: 20 dev seeds, shading 0.984 -> 0.9999 (worst
+// 0.928 -> 1.000), every other condition unchanged.
+export const PHASE_STARTS = [32, 64];
+export function flattenShading(comp, n = N, iters = 3) {
+  const s = stats(comp);
+  if (!(s.min > 0)) return comp; // not a positive intensity image: leave it
+  const L = new Float32Array(n * n); for (let i = 0; i < n * n; i++) L[i] = Math.log(comp[i]);
+  const bx = i => (i % n) / n - 0.5, by = i => Math.floor(i / n) / n - 0.5;
+  const trend = [bx, by, i => bx(i) ** 2, i => bx(i) * by(i), i => by(i) ** 2];
+  const split = img => { const sm = blur(img, 1, n), t = otsu(sm), lab = new Uint8Array(n * n); for (let i = 0; i < n * n; i++) lab[i] = sm[i] > t ? 1 : 0; return lab; };
+  const fitFrom = lab => {
+    let cur = L, rss = Infinity;
+    for (let it = 0; it < iters; it++) {
+      const c = lsq([() => 1, i => lab[i], ...trend], L, () => true, n), o = new Float32Array(n * n); rss = 0;
+      for (let i = 0; i < n * n; i++) { let v = 0; for (let j = 0; j < 5; j++) v += c[j + 2] * trend[j](i); o[i] = L[i] - v; const r = o[i] - c[0] - c[1] * lab[i]; rss += r * r; }
+      cur = o; lab = split(cur);
+    }
+    return { cur, rss };
+  };
+  const starts = [L, ...PHASE_STARTS.map(R => { const lo = blur(L, R, n), h = new Float32Array(n * n); for (let i = 0; i < n * n; i++) h[i] = L[i] - lo[i]; return h; })];
+  let best = null; for (const st of starts) { const f = fitFrom(split(st)); if (!best || f.rss < best.rss - 1e-9) best = f; }
+  const o = new Float32Array(n * n); for (let i = 0; i < n * n; i++) o[i] = Math.exp(best.cur[i]);
+  return o;
+}
+export function phaseMap(comp, n = N, smooth = PHASE_SMOOTH, flatten = PHASE_FLATTEN) {
+  const c0 = flatten ? flattenShading(comp, n) : comp;
+  const c = smooth ? blur(c0, smooth, n) : c0, t = otsu(c), m = new Uint8Array(n * n);
+  for (let i = 0; i < n * n; i++) m[i] = c[i] > t ? 1 : 0;
+  return m;
+}
+export function otsu(a) {
+  const { min, max } = stats(a), bins = 256, h = new Float64Array(bins);
+  for (const v of a) if (Number.isFinite(v)) h[Math.min(bins - 1, Math.floor((v - min) / ((max - min) || 1) * bins))]++;
+  let tot = 0, sum = 0; for (let i = 0; i < bins; i++) { tot += h[i]; sum += i * h[i]; }
+  let wB = 0, sB = 0, best = -1, thr = 0;
+  for (let i = 0; i < bins; i++) {
+    wB += h[i]; if (!wB) continue; const wF = tot - wB; if (!wF) break;
+    sB += i * h[i]; const mB = sB / wB, mF = (sum - sB) / wF, v = wB * wF * (mB - mF) ** 2;
+    if (v > best) { best = v; thr = i; }
+  }
+  return min + (thr + 1) / bins * (max - min);
+}
+// Registration passes within 1 grid pixel; height and AFM-placement pass at r >= 0.9;
+// composition passes at >= 90 % of pixels in the right phase.
+// Each check also gets a 0..1 score: registration 1 - error / (2 x tolerance), floored at 0
+// (1 = exact, 0.5 = at the tolerance); height r (floored at 0); composition the share of pixels right.
+export function compareTruth({ px, afm, eds, truth, bsdHeight, afmAligned, afmMask, comp, trueHeight, trueComp, phaseSmooth = PHASE_SMOOTH, phaseFlatten = PHASE_FLATTEN }, n = N) {
+  const checks = [], tol = px;
+  const reg = (name, found, want) => {
+    if (!want) return;
+    if (!found) { checks.push({ name, kind: 'registration', note: 'no channel with this role was loaded', pass: false, score: 0, missing: true }); return; }
+    const err = Math.hypot(found[0] - want[0], found[1] - want[1]);
+    const mf = Math.hypot(...found), mw = Math.hypot(...want);
+    checks.push({ name, kind: 'registration', found, truth: want, error: err, unit: 'µm', errorPx: err / px, tolerance: tol,
+      factor: mw > 1e-9 ? mf / mw : null, pass: err <= tol, score: Math.max(0, 1 - err / (2 * tol)) });
+  };
+  reg('AFM offset', afm, truth.afmUm);
+  reg('EDS offset', eds, truth.edsUm);
+  const inner = new Uint8Array(n * n);
+  for (let y = 8; y < n - 8; y++) for (let x = 8; x < n - 8; x++) inner[y * n + x] = 1;
+  // Tilt is not recoverable (BSD integration and AFM levelling both remove it), so level the truth the same way.
+  const th = trueHeight ? planeLevel(trueHeight, n) : null;
+  if (th && bsdHeight) {
+    const f = fitHeight(bsdHeight, th, inner, n);
+    checks.push({ name: 'BSD height vs true height', kind: 'height', found: f.r, error: f.rmse, unit: 'nm', relief: f.relief,
+      relError: f.rmse / (f.relief || 1), pass: f.r >= 0.9, score: Math.max(0, f.r), note: 'after the best linear scale, both plane-levelled' });
+  }
+  if (th && afmAligned) {
+    const m = new Uint8Array(n * n); for (let i = 0; i < n * n; i++) m[i] = inner[i] && (!afmMask || afmMask[i]) ? 1 : 0;
+    const f = fitHeight(afmAligned, th, m, n);
+    checks.push({ name: 'AFM after registration vs true height', kind: 'height', found: f.r, error: f.rmse, unit: 'nm', relief: f.relief,
+      relError: f.rmse / (f.relief || 1), pass: f.r >= 0.9, score: Math.max(0, f.r), note: 'checks the placement and the plane levelling' });
+  }
+  if (trueComp && comp) {
+    const pm = phaseMap(comp, n, phaseSmooth, phaseFlatten), tt = 0.5 * (stats(trueComp).min + stats(trueComp).max);
+    let ok = 0, k = 0, inter = 0, uni = 0, np = 0, nt = 0;
+    for (let i = 0; i < n * n; i++) if (inner[i]) {
+      const a = pm[i] === 1, b = trueComp[i] > tt; k++; if (a === b) ok++; if (a && b) inter++; if (a || b) uni++; if (a) np++; if (b) nt++;
+    }
+    const acc = ok / k, precision = np ? inter / np : 1, recall = nt ? inter / nt : 1;
+    checks.push({ name: 'Heavy phase from BSD vs true phase', kind: 'composition', found: acc, iou: uni ? inter / uni : 1, unit: '%',
+      precision, recall, f1: precision + recall ? 2 * precision * recall / (precision + recall) : 0,
+      pass: acc >= 0.9, score: acc, note: 'BSD brightness smoothed 1 px, split at the Otsu threshold' });
+  }
+  const scored = checks.filter(c => !c.missing);
+  const passed = checks.filter(c => c.pass).length;
+  return { checks, passed, total: checks.length, correctness: checks.length ? passed / checks.length : null,
+    accuracy: scored.length ? scored.reduce((s, c) => s + c.score, 0) / scored.length : null, tolerancePx: 1, toleranceUm: tol };
+}
+
+/* ---------- read a .zip (stored or deflate) in the browser ---------- */
+export async function unzip(buf) {
+  const dv = new DataView(buf), u8 = new Uint8Array(buf);
+  let e = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error('not a zip file');
+  const count = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true);
+  const out = [], dec = new TextDecoder();
+  for (let k = 0; k < count; k++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('damaged zip directory');
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true), nlen = dv.getUint16(p + 28, true);
+    const xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true), loc = dv.getUint32(p + 42, true);
+    const name = dec.decode(u8.subarray(p + 46, p + 46 + nlen));
+    p += 46 + nlen + xlen + clen;
+    if (name.endsWith('/')) continue;
+    const start = loc + 30 + dv.getUint16(loc + 26, true) + dv.getUint16(loc + 28, true), raw = u8.slice(start, start + csize);
+    let data;
+    if (method === 0) data = raw;
+    else if (method === 8) data = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    else throw new Error(`${name}: zip compression method ${method} is not supported`);
+    out.push({ name, data });
+  }
+  return out;
+}

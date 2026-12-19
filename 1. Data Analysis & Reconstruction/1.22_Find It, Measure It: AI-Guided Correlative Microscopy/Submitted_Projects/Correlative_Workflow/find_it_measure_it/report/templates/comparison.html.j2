@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ c.title }}</title>
+{% include "style.html.j2" %}
+</head>
+<body>
+<h1>{{ c.title }}</h1>
+<p>The same workflow across the three samples: which signals support each conclusion and how confidence changes between channels and scales. Everything comes from the three <code>report.json</code> files, and each conclusion links to the sample report.</p>
+<h2>Requests</h2>
+<table>
+<tr><th>sample</th><th>request</th></tr>
+{% for a in c.samples %}
+<tr><td><a href="{{ a }}/report.html">{{ a }}</a></td><td>{{ c.requests[a] }}</td></tr>
+{% endfor %}
+</table>
+<h2>Expected outputs from the challenge statement</h2>
+<table>
+<tr><th>output</th>{% for a in c.samples %}<th>{{ a }}</th>{% endfor %}</tr>
+{% for s in c.capabilities.outputs %}
+<tr><td>{{ s.name }}</td>{% for a in c.samples %}<td>{% if s.samples[a].state == "value" %}value{% else %}not applicable: {% for k, m in s.samples[a].reasons.items() %}{{ k }}: {{ m }}{% if not loop.last %}; {% endif %}{% endfor %}{% endif %}</td>{% endfor %}</tr>
+{% endfor %}
+</table>
+<h2>Conclusions by state</h2>
+<table>
+<tr><th>sample</th>{% for e in c.capabilities.states %}<th>{{ e }}</th>{% endfor %}</tr>
+{% for a in c.samples %}
+<tr><td>{{ a }}</td>{% for e in c.capabilities.states %}<td class="num">{{ c.by_state[a][e] | num }}</td>{% endfor %}</tr>
+{% endfor %}
+</table>
+{% for s in c.sections %}
+{% set lines = s.samples.values() | map(attribute="conclusions") | sum(start=[]) %}
+{% set faltas = s.samples.values() | map(attribute="not_applicable") | sum(start=[]) %}
+{% set figures = s.samples.values() | map(attribute="figures") | sum(start=[]) %}
+{% if lines or faltas or figures %}
+<section id="section-{{ s.name }}">
+<h2>{{ s.title }}</h2>
+{% if s.criteria %}
+<p>Evaluation criteria: {{ s.criteria | join("; ") }}.</p>
+{% endif %}
+{% if lines or faltas %}
+<table>
+<tr><th>sample</th><th>conclusion</th><th>value</th><th>interval</th><th>channels</th><th>state</th><th>test</th></tr>
+{% for a in c.samples if a in s.samples %}
+{% for e in s.samples[a].conclusions %}
+<tr><td>{{ a }}</td><td><a href="{{ a }}/report.html#ev-{{ e.id }}">{{ e.conclusion }}</a></td><td class="num">{{ e.value | num }}</td><td class="num">{% if e.interval %}{{ e.interval[0] | num }} to {{ e.interval[1] | num }}{% else %}no published interval{% endif %}</td><td>{% for k in e.contributions %}{{ k }}{% if not loop.last %}, {% endif %}{% else %}none published{% endfor %}</td><td>{{ e.state }}</td><td>{{ e.test }}</td></tr>
+{% endfor %}
+{% for x in s.samples[a].not_applicable %}
+<tr><td>{{ a }}</td><td colspan="6">not applicable, {{ x.key }}: {{ x.reason }}</td></tr>
+{% endfor %}
+{% endfor %}
+</table>
+{% endif %}
+{% for a in c.samples if a in s.samples %}
+{% for f in s.samples[a].figures %}
+<figure><img src="{{ f.svg }}" alt="{{ f.caption }}"><figcaption>{{ a }}: {{ f.caption }}</figcaption></figure>
+{% endfor %}
+{% endfor %}
+</section>
+{% endif %}
+{% endfor %}
+<h2>Confidence by channel</h2>
+<p>Conclusions that cite the channel in the contributions, by state ({{ c.capabilities.states | join(", ") }}).</p>
+<table>
+<tr><th>channel</th>{% for a in c.samples %}<th>{{ a }}</th>{% endfor %}</tr>
+{% for channel, col in c.capabilities.by_channel.items() %}
+<tr><td>{{ channel }}</td>{% for a in c.samples %}<td>{% if col[a] is none %}no conclusion cites the channel{% else %}{% for e in c.capabilities.states %}{{ col[a][e] | num }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</td>{% endfor %}</tr>
+{% endfor %}
+</table>
+<h2>Confidence by scale</h2>
+<table>
+<tr><th>scale</th>{% for a in c.samples %}<th>{{ a }}</th>{% endfor %}</tr>
+{% for scale, col in c.capabilities.by_scale.items() %}
+<tr><td>{{ scale }}</td>{% for a in c.samples %}<td>{% if col[a] is none %}no conclusion at this scale{% else %}{% for e in c.capabilities.states %}{{ col[a][e] | num }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</td>{% endfor %}</tr>
+{% endfor %}
+</table>
+<p>Conclusions without published channel contribution: {% for a in c.samples %}{{ a }}, {{ c.capabilities.without_contribution[a][0] | num }} of {{ c.capabilities.without_contribution[a][1] | num }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>
+<h2>Contradictions with metadata</h2>
+<ul>
+{% for a in c.samples %}
+{% for x in c.findings[a] %}
+<li>{{ a }}, {{ x.kind }}: {{ x.detail }}</li>
+{% else %}
+<li>{{ a }}: none</li>
+{% endfor %}
+{% endfor %}
+</ul>
+<footer>Emergeware Technologies</footer>
+</body>
+</html>

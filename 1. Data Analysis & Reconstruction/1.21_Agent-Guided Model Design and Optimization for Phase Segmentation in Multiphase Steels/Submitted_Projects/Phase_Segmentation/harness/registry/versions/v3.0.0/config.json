@@ -1,0 +1,1002 @@
+{
+ "id": "v3.0.0",
+ "commit": "working tree on e223b42 (not committed)",
+ "branch": "feat/t5-t7-harness-v1-3",
+ "loop": "v2",
+ "base": "v1.2.1",
+ "status": "registered, runs pending (comparison run on the hub V100)",
+ "title": "Loop v2: one main agent session per track, researcher, analyst and critic as sub-agents, track memory, research phase, 2-3 cards per try, T7 skills",
+ "pinning": "No run yet. The comparison run against v1.2.1 on the hub V100 (seed 0, 4 tries, 8 min) is next.",
+ "date": "2026-12-18 04:37:31 +0100",
+ "author": "not committed yet",
+ "components": {
+  "orchestration": {
+   "loop": "v2 (one main agent session per track, run with --loop v2)",
+   "steps": [
+    "research phase (researcher, before try 1, once per track)",
+    "main agent session: picks its own order with its tools: ask_researcher, run_experiment, analyse_run, show_state, inspect_errors, finish"
+   ],
+   "revise": "a critic revise costs no run, once per try (loop_v2._run)",
+   "tries": 4,
+   "proposal_attempts": "no fixed rounds: one main agent session",
+   "model_call_limits": {
+    "main": 80,
+    "researcher": 10,
+    "analyst": 4,
+    "critic": 3
+   },
+   "researcher_calls_per_round": "the main agent's call budget",
+   "literature_calls_per_try": 4,
+   "research_phase_calls": 12,
+   "main_middleware": [
+    {
+     "type": "ContextEditingMiddleware",
+     "edits": [
+      {
+       "type": "ClearToolUsesEdit",
+       "trigger": 60000,
+       "clear_at_least": 0,
+       "keep": 3,
+       "clear_tool_inputs": false,
+       "exclude_tools": [
+        "run_experiment",
+        "show_state"
+       ],
+       "placeholder": "Cleared to save space. show_state has the notes of this track."
+      }
+     ]
+    }
+   ],
+   "memory": {
+    "class": "TrackMemory (source/src/mh3/agent/memory.py)",
+    "file": "agent_memory/<track>.jsonl"
+   }
+  },
+  "models": {
+   "B2": {
+    "main": "claude-opus-5-5",
+    "researcher": "claude-opus-5-5",
+    "critic": "claude-opus-5-5",
+    "analyst": "claude-opus-5-5"
+   },
+   "B3": {
+    "main": "claude-opus-5-5",
+    "researcher": "claude-sonnet-5-5",
+    "critic": "claude-sonnet-5-5",
+    "analyst": "claude-haiku-5-5"
+   },
+   "B3_why": {
+    "main": "plans the try and decides; the hardest reasoning",
+    "researcher": "reads passages and copies quotes; much text, moderate reasoning",
+    "critic": "checks method only; a different model than the proposer, so it is a second view",
+    "analyst": "summarises numbers that code already computed; routine"
+   },
+   "B3_choice": "fixed defaults, escalation after a failure",
+   "effort": {
+    "main": "medium",
+    "researcher": "low",
+    "critic": "low",
+    "analyst": "low"
+   },
+   "escalation_ladder": [
+    "claude-haiku-5-5",
+    "claude-sonnet-5-5",
+    "claude-opus-5-5"
+   ],
+   "prices_usd_per_mtok": {
+    "claude-opus-5-5": [
+     4.0,
+     20.0
+    ],
+    "claude-sonnet-5-5": [
+     2.0,
+     10.0
+    ],
+    "claude-haiku-5-5": [
+     0.1,
+     0.5
+    ]
+   }
+  },
+  "roles": {
+   "main": {
+    "skills": [
+     "propose",
+     "research",
+     "read-figure",
+     "model-choice"
+    ],
+    "tools": [
+     "ask_researcher",
+     "run_experiment",
+     "analyse_run",
+     "show_state",
+     "inspect_errors",
+     "finish"
+    ],
+    "sees": "self._state(for_main=True) + self._due_skill_text() + '\\n\\n' + how + 'Run an experiment with run_experiment. After a run, call analyse_run to learn what its errors show, and plan the next run from that. Call finish when the budget is spent or a further run would not teach anything.'"
+   },
+   "researcher": {
+    "skills": [
+     "research",
+     "read-figure"
+    ],
+    "tools": [],
+    "sees": "not called in this version"
+   },
+   "critic": {
+    "skills": [
+     "critic"
+    ],
+    "tools": [
+     "submit_review"
+    ],
+    "sees": "not called in this version"
+   },
+   "analyst": {
+    "skills": [
+     "analyse",
+     "read-error-map"
+    ],
+    "tools": [],
+    "sees": "not called in this version"
+   }
+  },
+  "skills": {
+   "analyse": {
+    "chars": 2346,
+    "loaded_by": [
+     "analyst"
+    ],
+    "on_demand": null,
+    "b3_only": false
+   },
+   "critic": {
+    "chars": 2358,
+    "loaded_by": [
+     "critic"
+    ],
+    "on_demand": null,
+    "b3_only": false
+   },
+   "failed-run": {
+    "chars": 1714,
+    "loaded_by": [],
+    "on_demand": "run_failed",
+    "b3_only": false
+   },
+   "last-try": {
+    "chars": 1748,
+    "loaded_by": [],
+    "on_demand": "one_run_left",
+    "b3_only": false
+   },
+   "model-choice": {
+    "chars": 1339,
+    "loaded_by": [],
+    "on_demand": null,
+    "b3_only": true
+   },
+   "propose": {
+    "chars": 3813,
+    "loaded_by": [
+     "main"
+    ],
+    "on_demand": null,
+    "b3_only": false
+   },
+   "read-error-map": {
+    "chars": 1998,
+    "loaded_by": [
+     "analyst"
+    ],
+    "on_demand": "run_ok",
+    "b3_only": false
+   },
+   "read-figure": {
+    "chars": 2285,
+    "loaded_by": [
+     "main",
+     "researcher"
+    ],
+    "on_demand": null,
+    "b3_only": false
+   },
+   "research": {
+    "chars": 4637,
+    "loaded_by": [
+     "main",
+     "researcher"
+    ],
+    "on_demand": null,
+    "b3_only": false
+   },
+   "stuck": {
+    "chars": 1636,
+    "loaded_by": [],
+    "on_demand": "two_without_gain",
+    "b3_only": false
+   }
+  },
+  "skill_manifest": {
+   "always": {
+    "main": [
+     "propose",
+     "research",
+     "read-figure"
+    ],
+    "researcher": [
+     "research",
+     "read-figure"
+    ],
+    "analyst": [
+     "analyse",
+     "read-error-map"
+    ],
+    "critic": [
+     "critic"
+    ]
+   },
+   "on_demand": {
+    "read-error-map": "run_ok",
+    "failed-run": "run_failed",
+    "stuck": "two_without_gain",
+    "last-try": "one_run_left"
+   },
+   "b3_only": [
+    "model-choice"
+   ]
+  },
+  "skill_check_problems": [],
+  "tools": [
+   {
+    "name": "ask_researcher",
+    "category": "main agent tool",
+    "role": "main",
+    "track": "B2 and B3",
+    "limit": "80 model calls of the main agent per track, shared",
+    "description": "Ask the researcher one literature question. It searches and reads papers with the literature calls left before the next run and returns claims with passage ids and quotes that code has checked. Passages it read can be cited in a card. Code checks every quote word for word.",
+    "schema": {
+     "question": {
+      "description": "one question for the literature",
+      "title": "Question",
+      "type": "string"
+     },
+     "kind": {
+      "description": "method: how a setting or method behaves in general, without material words; error: starts from an error seen in a run",
+      "enum": [
+       "method",
+       "error"
+      ],
+      "title": "Kind",
+      "type": "string"
+     }
+    }
+   },
+   {
+    "name": "run_experiment",
+    "category": "main agent tool",
+    "role": "main",
+    "track": "B2 and B3",
+    "limit": "80 model calls of the main agent per track, shared",
+    "description": "Run one experiment. Send two or three hypothesis cards that differ in strategy, each with its menu changes. Code checks every card (menu, not run before, quotes verbatim from passages the researcher returned, expected IoU gain at least the keep threshold, interactions when it changes several settings, every passage id cited in evidence) and drops a card that fails. A reviewer then checks the method of the cards left and picks one to run. A rejection costs no run. The picked card uses one training run (8 min). Returns the scores, the keep decision, the verdict on your prediction and where the errors sit.",
+    "schema": {
+     "cards": {
+      "description": "two or three cards for this run; a reviewer picks one to run",
+      "items": {
+       "$ref": "#/$defs/CardV3"
+      },
+      "maxItems": 3,
+      "minItems": 2,
+      "title": "Cards",
+      "type": "array"
+     },
+     "strategy_notes": {
+      "description": "how the cards differ in strategy",
+      "title": "Strategy Notes",
+      "type": "string"
+     }
+    }
+   },
+   {
+    "name": "analyse_run",
+    "category": "main agent tool",
+    "role": "main",
+    "track": "B2 and B3",
+    "limit": "80 model calls of the main agent per track, shared",
+    "description": "Ask the analyst what the errors of a finished run show. It reads the run's scores, where the errors sit and the notes of this track, and returns observations, candidate causes and an open question about the errors. It names no setting. Uses no training run.",
+    "schema": {
+     "run": {
+      "description": "the number of a finished run",
+      "title": "Run",
+      "type": "integer"
+     }
+    }
+   },
+   {
+    "name": "show_state",
+    "category": "main agent tool",
+    "role": "main",
+    "track": "B2 and B3",
+    "limit": "80 model calls of the main agent per track, shared",
+    "description": "The current best configuration, its scores, all runs so far, what is left of the budget and the\nnotes of this track.",
+    "schema": {}
+   },
+   {
+    "name": "inspect_errors",
+    "category": "main agent tool",
+    "role": "main",
+    "track": "B2 and B3",
+    "limit": "80 model calls of the main agent per track, shared",
+    "description": "Every validation field of a finished run, worst first: martensite IoU, true and predicted\nmartensite fraction. Shows whether errors are spread out or come from a few fields.",
+    "schema": {
+     "run": {
+      "title": "Run",
+      "type": "integer"
+     }
+    }
+   },
+   {
+    "name": "finish",
+    "category": "main agent tool",
+    "role": "main",
+    "track": "B2 and B3",
+    "limit": "80 model calls of the main agent per track, shared",
+    "description": "End the track: the budget is spent, or another run would not teach anything. Give a short summary.",
+    "schema": {
+     "summary": {
+      "title": "Summary",
+      "type": "string"
+     }
+    }
+   },
+   {
+    "name": "choose_model",
+    "category": "main agent tool",
+    "role": "main",
+    "track": "B3 only",
+    "limit": "80 model calls of the main agent per track, shared",
+    "description": "Set the model for the next calls of one sub-agent role: researcher, analyst or critic. Allowed models: claude-haiku-5-5, claude-opus-5-5, claude-sonnet-5-5. Give the reason in one line. It goes into the log. Your own model stays the same for the whole track. Uses no training run.",
+    "schema": {
+     "role": {
+      "enum": [
+       "researcher",
+       "analyst",
+       "critic"
+      ],
+      "title": "Role",
+      "type": "string"
+     },
+     "model": {
+      "title": "Model",
+      "type": "string"
+     },
+     "reason": {
+      "title": "Reason",
+      "type": "string"
+     }
+    }
+   },
+   {
+    "name": "submit_review",
+    "category": "structured output",
+    "role": "critic",
+    "limit": 3,
+    "description": "returns a CardReview (card.py)",
+    "schema": {
+     "description": "The critic's ranking of a card set. Check it with review_problems() before acting on it.",
+     "properties": {
+      "choice": {
+       "description": "index of the card to run, or -1 for none",
+       "minimum": -1,
+       "title": "Choice",
+       "type": "integer"
+      },
+      "verdict": {
+       "enum": [
+        "go",
+        "revise"
+       ],
+       "title": "Verdict",
+       "type": "string"
+      },
+      "issues": {
+       "description": "method problems only, one sentence each, naming the card index",
+       "items": {
+        "type": "string"
+       },
+       "title": "Issues",
+       "type": "array"
+      },
+      "ranking_reason": {
+       "description": "why the chosen card ranks above the others",
+       "title": "Ranking Reason",
+       "type": "string"
+      }
+     },
+     "required": [
+      "choice",
+      "verdict",
+      "ranking_reason"
+     ],
+     "title": "CardReview",
+     "type": "object"
+    }
+   },
+   {
+    "name": "train (not a tool)",
+    "category": "not a tool",
+    "role": "code",
+    "description": "runner.run_experiment: 480 s of training on the GPU, then prediction on val. Started by code after the critic says go; the agent cannot call or change it."
+   },
+   {
+    "name": "keep rule (not a tool)",
+    "category": "not a tool",
+    "role": "code",
+    "description": "config.keep_change: keep only if val martensite IoU rises >= KEEP_MIN_IOU_GAIN and fraction MAE gets worse by <= KEEP_MAX_FRAC_MAE_WORSE_PP. The reference is B0's mean over seeds."
+   },
+   {
+    "name": "verdict (not a tool)",
+    "category": "not a tool",
+    "role": "code",
+    "description": "card.verdict: confirmed / refuted / inconclusive for the card's own prediction; inside 2 x B0 std is inconclusive."
+   },
+   {
+    "name": "test set (no access)",
+    "category": "not a tool",
+    "role": "nobody",
+    "description": "There is no tool that reads the 7 test images. scripts/final_test.py runs once, by a human, after the team's yes."
+   }
+  ],
+  "tool_read_errors": null,
+  "system_prompt": {
+   "how": "briefing.md, then the role's skills from the manifest, joined by a blank line (loop_v2._agent); main_B3 adds the B3-only skills",
+   "chars": {
+    "main": 22927,
+    "researcher": 19112,
+    "critic": 14546,
+    "analyst": 16534,
+    "main_B3": 24268
+   }
+  },
+  "user_prompts": {
+   "main": "self._state(for_main=True) + self._due_skill_text() + '\\n\\n' + how + 'Run an experiment with run_experiment. After a run, call analyse_run to learn what its errors show, and plan the next run from that. Call finish when the budget is spent or a further run would not teach anything.'",
+   "researcher": "not called in this version",
+   "critic": "not called in this version",
+   "analyst": "not called in this version"
+  },
+  "card_schema": "HypothesisCard, CardSet, CardReview, Critique, Analysis in source/src/mh3/agent/card.py",
+  "card_schemas": {
+   "HypothesisCard": {
+    "$defs": {
+     "EvidenceItem": {
+      "properties": {
+       "passage": {
+        "description": "passage id exactly as read_paper returned it, e.g. W123/P12",
+        "title": "Passage",
+        "type": "string"
+       },
+       "quote": {
+        "description": "words copied verbatim from that passage",
+        "title": "Quote",
+        "type": "string"
+       },
+       "supports": {
+        "description": "the menu setting this quote supports, e.g. lr",
+        "title": "Supports",
+        "type": "string"
+       },
+       "expect": {
+        "description": "what this passage makes you expect for this try",
+        "title": "Expect",
+        "type": "string"
+       }
+      },
+      "required": [
+       "passage",
+       "quote",
+       "supports",
+       "expect"
+      ],
+      "title": "EvidenceItem",
+      "type": "object"
+     },
+     "SettingChange": {
+      "properties": {
+       "key": {
+        "enum": [
+         "arch",
+         "encoder",
+         "loss",
+         "martensite_weight",
+         "augment",
+         "crop",
+         "lr",
+         "postprocess"
+        ],
+        "title": "Key",
+        "type": "string"
+       },
+       "value": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "integer"
+         },
+         {
+          "type": "number"
+         }
+        ],
+        "description": "one option from the menu, as in the menu, e.g. 0.001 or flips",
+        "title": "Value"
+       }
+      },
+      "required": [
+       "key",
+       "value"
+      ],
+      "title": "SettingChange",
+      "type": "object"
+     }
+    },
+    "description": "One try. Fill every field; the run starts only after code has checked it.",
+    "properties": {
+     "changes": {
+      "description": "menu settings to change from the current best configuration",
+      "items": {
+       "$ref": "#/$defs/SettingChange"
+      },
+      "title": "Changes",
+      "type": "array"
+     },
+     "hypothesis": {
+      "description": "If [change], then [effect on the metric], because [mechanism].",
+      "title": "Hypothesis",
+      "type": "string"
+     },
+     "metric": {
+      "description": "the one score this try is meant to move",
+      "enum": [
+       "iou_martensite",
+       "iou_ferrite",
+       "miou",
+       "precision_martensite",
+       "recall_martensite",
+       "frac_mae_pp",
+       "boundary_err_rate",
+       "interior_err_rate",
+       "small_regions_missed",
+       "false_regions"
+      ],
+      "title": "Metric",
+      "type": "string"
+     },
+     "direction": {
+      "enum": [
+       "up",
+       "down"
+      ],
+      "title": "Direction",
+      "type": "string"
+     },
+     "expected_size": {
+      "description": "expected absolute change of that score, e.g. 0.01 for IoU, 0.5 for pp",
+      "title": "Expected Size",
+      "type": "number"
+     },
+     "falsified_if": {
+      "description": "the result that would show the hypothesis is wrong",
+      "title": "Falsified If",
+      "type": "string"
+     },
+     "evidence": {
+      "description": "empty if the idea is own reasoning",
+      "items": {
+       "$ref": "#/$defs/EvidenceItem"
+      },
+      "title": "Evidence",
+      "type": "array"
+     },
+     "own_reasoning": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "the reasoning, when no passage supports it",
+      "title": "Own Reasoning"
+     }
+    },
+    "required": [
+     "changes",
+     "hypothesis",
+     "metric",
+     "direction",
+     "expected_size",
+     "falsified_if"
+    ],
+    "title": "HypothesisCard",
+    "type": "object"
+   },
+   "CardSet": {
+    "$defs": {
+     "CardV3": {
+      "description": "One card for one run. Fill every field; code checks it before a reviewer sees it.",
+      "properties": {
+       "changes": {
+        "description": "menu settings to change from the current best configuration",
+        "items": {
+         "$ref": "#/$defs/SettingChangeV3"
+        },
+        "title": "Changes",
+        "type": "array"
+       },
+       "hypothesis": {
+        "description": "If [change], then [effect on the metric], because [mechanism].",
+        "title": "Hypothesis",
+        "type": "string"
+       },
+       "metric": {
+        "description": "the one score this try is meant to move",
+        "enum": [
+         "iou_martensite",
+         "iou_ferrite",
+         "miou",
+         "precision_martensite",
+         "recall_martensite",
+         "frac_mae_pp",
+         "boundary_err_rate",
+         "interior_err_rate",
+         "small_regions_missed",
+         "false_regions"
+        ],
+        "title": "Metric",
+        "type": "string"
+       },
+       "direction": {
+        "enum": [
+         "up",
+         "down"
+        ],
+        "title": "Direction",
+        "type": "string"
+       },
+       "expected_size": {
+        "description": "expected absolute change of that score, in the score's own unit (IoU as a fraction, fraction error in pp)",
+        "title": "Expected Size",
+        "type": "number"
+       },
+       "falsified_if": {
+        "description": "the result that would show the hypothesis is wrong",
+        "title": "Falsified If",
+        "type": "string"
+       },
+       "evidence": {
+        "description": "empty if the idea is own reasoning",
+        "items": {
+         "$ref": "#/$defs/EvidenceItemV3"
+        },
+        "title": "Evidence",
+        "type": "array"
+       },
+       "own_reasoning": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "the reasoning, when no passage supports it",
+        "title": "Own Reasoning"
+       },
+       "expected_iou_gain": {
+        "description": "expected change of martensite IoU against the current reference, as you believe it",
+        "title": "Expected Iou Gain",
+        "type": "number"
+       },
+       "interactions": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "default": null,
+        "description": "required when the card changes more than one setting: how the changes could interact",
+        "title": "Interactions"
+       },
+       "outside_menu": {
+        "description": "ideas you would try that the menu does not offer",
+        "items": {
+         "type": "string"
+        },
+        "title": "Outside Menu",
+        "type": "array"
+       }
+      },
+      "required": [
+       "changes",
+       "hypothesis",
+       "metric",
+       "direction",
+       "expected_size",
+       "falsified_if",
+       "expected_iou_gain"
+      ],
+      "title": "CardV3",
+      "type": "object"
+     },
+     "EvidenceItemV3": {
+      "properties": {
+       "passage": {
+        "description": "passage id exactly as read_paper returned it, e.g. W123/P12",
+        "title": "Passage",
+        "type": "string"
+       },
+       "quote": {
+        "description": "words copied verbatim from that passage",
+        "title": "Quote",
+        "type": "string"
+       },
+       "supports": {
+        "description": "the menu setting this quote supports, by its name in the menu",
+        "title": "Supports",
+        "type": "string"
+       },
+       "expect": {
+        "description": "what this passage makes you expect for this try",
+        "title": "Expect",
+        "type": "string"
+       }
+      },
+      "required": [
+       "passage",
+       "quote",
+       "supports",
+       "expect"
+      ],
+      "title": "EvidenceItemV3",
+      "type": "object"
+     },
+     "SettingChangeV3": {
+      "properties": {
+       "key": {
+        "enum": [
+         "arch",
+         "encoder",
+         "loss",
+         "martensite_weight",
+         "augment",
+         "crop",
+         "lr",
+         "postprocess"
+        ],
+        "title": "Key",
+        "type": "string"
+       },
+       "value": {
+        "anyOf": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "integer"
+         },
+         {
+          "type": "number"
+         }
+        ],
+        "description": "one option from the menu, written as in the menu",
+        "title": "Value"
+       }
+      },
+      "required": [
+       "key",
+       "value"
+      ],
+      "title": "SettingChangeV3",
+      "type": "object"
+     }
+    },
+    "description": "Two or three cards for one run. Code checks every card, then a reviewer picks one to run.",
+    "properties": {
+     "cards": {
+      "description": "two or three cards for this run; a reviewer picks one to run",
+      "items": {
+       "$ref": "#/$defs/CardV3"
+      },
+      "maxItems": 3,
+      "minItems": 2,
+      "title": "Cards",
+      "type": "array"
+     },
+     "strategy_notes": {
+      "description": "how the cards differ in strategy",
+      "title": "Strategy Notes",
+      "type": "string"
+     }
+    },
+    "required": [
+     "cards",
+     "strategy_notes"
+    ],
+    "title": "CardSet",
+    "type": "object"
+   },
+   "CardReview": {
+    "description": "The critic's ranking of a card set. Check it with review_problems() before acting on it.",
+    "properties": {
+     "choice": {
+      "description": "index of the card to run, or -1 for none",
+      "minimum": -1,
+      "title": "Choice",
+      "type": "integer"
+     },
+     "verdict": {
+      "enum": [
+       "go",
+       "revise"
+      ],
+      "title": "Verdict",
+      "type": "string"
+     },
+     "issues": {
+      "description": "method problems only, one sentence each, naming the card index",
+      "items": {
+       "type": "string"
+      },
+      "title": "Issues",
+      "type": "array"
+     },
+     "ranking_reason": {
+      "description": "why the chosen card ranks above the others",
+      "title": "Ranking Reason",
+      "type": "string"
+     }
+    },
+    "required": [
+     "choice",
+     "verdict",
+     "ranking_reason"
+    ],
+    "title": "CardReview",
+    "type": "object"
+   },
+   "Critique": {
+    "properties": {
+     "verdict": {
+      "enum": [
+       "go",
+       "revise"
+      ],
+      "title": "Verdict",
+      "type": "string"
+     },
+     "issues": {
+      "description": "method problems only; empty for go",
+      "items": {
+       "type": "string"
+      },
+      "title": "Issues",
+      "type": "array"
+     }
+    },
+    "required": [
+     "verdict"
+    ],
+    "title": "Critique",
+    "type": "object"
+   },
+   "Analysis": {
+    "description": "The analyst's answer in loop v2: errors, not settings (E4).",
+    "properties": {
+     "observations": {
+      "description": "what the numbers show, each with the number it rests on",
+      "items": {
+       "type": "string"
+      },
+      "title": "Observations",
+      "type": "array"
+     },
+     "candidate_causes": {
+      "description": "ranked; each with evidence for and against",
+      "items": {
+       "type": "string"
+      },
+      "title": "Candidate Causes",
+      "type": "array"
+     },
+     "open_question": {
+      "description": "the open question about the errors; name no setting",
+      "title": "Open Question",
+      "type": "string"
+     }
+    },
+    "required": [
+     "observations",
+     "candidate_causes",
+     "open_question"
+    ],
+    "title": "Analysis",
+    "type": "object"
+   }
+  },
+  "judge": {
+   "keep_min_iou_gain": 0.005,
+   "keep_max_frac_mae_worse_pp": 0.5,
+   "reference": "B0 mean over its seeds (of the run's own platform) for try 1, then the best kept try",
+   "noise_band": "2 x B0 std per score; a prediction inside it is inconclusive"
+  },
+  "search_space": {
+   "arch": [
+    "unet",
+    "unetplusplus",
+    "fpn"
+   ],
+   "encoder": [
+    "resnet18",
+    "resnet34",
+    "efficientnet-b0"
+   ],
+   "loss": [
+    "ce",
+    "ce+dice",
+    "focal+dice"
+   ],
+   "martensite_weight": [
+    1,
+    2,
+    4
+   ],
+   "augment": [
+    "none",
+    "flips",
+    "flips+brightness",
+    "flips+brightness+scale"
+   ],
+   "crop": [
+    256,
+    512
+   ],
+   "lr": [
+    0.0001,
+    0.0003,
+    0.001
+   ],
+   "postprocess": [
+    "none",
+    "closing"
+   ]
+  },
+  "b0_config": {
+   "arch": "unet",
+   "encoder": "resnet34",
+   "loss": "ce+dice",
+   "martensite_weight": 1,
+   "augment": "flips",
+   "crop": 512,
+   "lr": 0.0003,
+   "postprocess": "none"
+  },
+  "fixed": {
+   "encoder_weights": "imagenet",
+   "optimizer": "adamw",
+   "weight_decay": 0.0001,
+   "batch_size": 8,
+   "budget_s": 480,
+   "lr_schedule": "cosine over the time budget",
+   "amp": "on CUDA"
+  }
+ }
+}

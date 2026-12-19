@@ -1,0 +1,63 @@
+# {{ title }}
+
+## Requests
+
+{% for a in c.samples %}
+- {{ a }}: {{ c.requests[a] }}
+{% endfor %}
+
+## Expected outputs from the challenge statement
+
+| output |{% for a in c.samples %} {{ a }} |{% endfor %}
+
+|---|{% for a in c.samples %}---|{% endfor %}
+
+{% for s in c.capabilities.outputs %}
+| {{ s.name }} |{% for a in c.samples %} {% if s.samples[a].state == "value" %}value{% else %}not applicable: {% for k, m in s.samples[a].reasons.items() %}{{ k }}: {{ m }}{% if not loop.last %}; {% endif %}{% endfor %}{% endif %} |{% endfor %}
+
+{% endfor %}
+
+## Contradictions with the metadata
+
+{% for a in c.samples %}
+{% for x in c.findings[a] %}
+- {{ a }}, {{ x.kind }}: {{ x.detail }}
+{% else %}
+- {{ a }}: none
+{% endfor %}
+{% endfor %}
+
+## Where each line comes from
+
+Each block below is an entry from a sample's ledger, without summary or merging. The evidence is the value, the scale, and the per-channel contributions of the entry; the test is as the stage wrote it; the uncertainty is the interval that the stage published; the state is what the stage published in the ledger. This proof does not assign state nor describe the rule of each stage. What a sample does not allow is output as "not applicable", with the reason the stage recorded. Everything comes from `comparison.json`, assembled only from the three `report.json`.
+{% for s in c.sections %}
+{% set lines = s.samples.values() | map(attribute="conclusions") | sum(start=[]) %}
+{% set faltas = s.samples.values() | map(attribute="not_applicable") | sum(start=[]) %}
+{% if lines or faltas %}
+
+## {{ s.title }}
+{% if s.criteria %}
+
+Evaluation criteria: {{ s.criteria | join("; ") }}.
+{% endif %}
+{% for a in c.samples if a in s.samples %}
+{% for e in s.samples[a].conclusions %}
+
+### {{ e.conclusion }} ({{ a }}:{{ e.id }})
+
+- evidence: value {{ e.value | num }}, on the scale of {{ e.scale_um | num }} µm; channels: {% for k, v in e.contributions.items() %}{{ k }} ({{ v | num }}){% if not loop.last %}, {% endif %}{% else %}no published per-channel contribution{% endfor %}
+
+- test: {{ e.test }}
+- uncertainty: {% if e.interval %}from {{ e.interval[0] | num }} to {{ e.interval[1] | num }}{% else %}no published interval{% endif %}
+
+- state: {{ e.state }}
+{% endfor %}
+{% for x in s.samples[a].not_applicable %}
+
+### Not applicable: {{ x.key }} ({{ a }}:{{ x.stage }})
+
+- reason: {{ x.reason }}
+{% endfor %}
+{% endfor %}
+{% endif %}
+{% endfor %}

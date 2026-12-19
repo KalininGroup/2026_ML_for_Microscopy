@@ -1,0 +1,15 @@
+import json, numpy as np, matplotlib; matplotlib.use('Agg'); import matplotlib.pyplot as plt
+plt.rcParams.update({'font.family':['Arial','Liberation Sans'],'font.size':22})
+d=json.load(open('loop_results.json'))['polymer']; a=np.array(d['active']); r=np.array(d['random']); r=r.mean(0) if r.ndim>1 else r
+n=np.arange(len(a))
+fig,ax=plt.subplots(figsize=(12,7.5))
+ax.plot(n,a,'o-',lw=4,ms=9,color='#1D4E5F',label='Measure where the map is unsure')
+ax.plot(n,r,'s-',lw=4,ms=8,color='#9AA5AB',label='Measure at random places')
+ax.annotate(f'SEM only: {a[0]:.2f}',(0,a[0]),xytext=(2.5,0.5),fontsize=22,arrowprops=dict(arrowstyle='->',lw=2))
+ax.annotate(f'{a[10]:.2f}',(10,a[10]),xytext=(10,a[10]+0.05),ha='center',fontsize=24,color='#1D4E5F',weight='bold')
+ax.annotate(f'{r[10]:.2f}',(10,r[10]),xytext=(10,r[10]-0.07),ha='center',fontsize=24,color='#6B767C',weight='bold')
+ax.axvline(10,color='#F2A541',lw=3,ls='--',zorder=0); ax.text(10.4,0.43,'10 small patches = 8% of the area',fontsize=19,color='#B7791F')
+ax.set_xlabel('Number of 2×2 µm AFM (FIRE) patches measured'); ax.set_ylabel('Soft-domain map accuracy (F1)')
+ax.set_ylim(0.4,0.95); ax.set_xlim(-0.5,len(a)-0.5); ax.legend(loc='upper left',frameon=False,fontsize=20); ax.grid(alpha=0.3)
+ax.set_title('Polymer: where to measure next',fontsize=26)
+plt.tight_layout(); plt.savefig('simple_loop_polymer.png',dpi=100)

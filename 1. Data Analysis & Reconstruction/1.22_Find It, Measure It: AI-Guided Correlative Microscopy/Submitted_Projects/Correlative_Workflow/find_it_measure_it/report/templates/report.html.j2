@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Report: {{ r.sample }}</title>
+{% include "style.html.j2" %}
+</head>
+<body>
+<h1>Report: {{ r.sample }}</h1>
+<p>Request: {{ r.request }}</p>
+{% for s in r.sections %}
+<section id="section-{{ s.name }}">
+<h2>{{ s.title }}</h2>
+{% if s.name == "summary" %}
+<p>Conclusions in the ledger: {{ r.ledger | length }}{% for k, n in r.summary.by_state.items() %}; {{ k }}, {{ n }}{% endfor %}.</p>
+{% if r.summary.next_step %}
+<p>Next step: {{ r.summary.next_step.action.kind }} on {{ r.summary.next_step.action.target }}, to decide {{ r.summary.next_step.decide }}, at a cost of {{ r.summary.next_step.action.cost_s | num }} s.</p>
+{% else %}
+<p>Next step: none; the plan has no pending measurement.</p>
+{% endif %}
+<h3>Expected outputs from the challenge statement</h3>
+<table>
+<tr><th>output</th><th>origin in the challenge statement</th><th>state</th><th>where it is or why it is not applicable</th></tr>
+{% for x in r.outputs %}
+<tr><td>{{ x.name }}</td><td>{{ x.origin }}</td><td>{{ x.state }}</td><td>{% if x.state == "value" %}<code>{{ x.ref }}</code>{% if x.fraction is defined %}, in {{ (100 * x.fraction) | num }}% of conclusions{% endif %}{% for k, m in x.caveats.items() %}; {{ k }}: {{ m }}{% endfor %}{% else %}{% for k, m in x.reasons.items() %}{{ k }}: {{ m }}{% if not loop.last %}; {% endif %}{% endfor %}{% endif %}</td></tr>
+{% endfor %}
+</table>
+<h3>Evaluation criteria</h3>
+<table>
+<tr><th>criterion</th><th>sections</th></tr>
+{% for c in r.criteria %}
+<tr><td>{{ c.name }}</td><td>{% for n in c.sections %}<a href="#section-{{ n }}">{{ n }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</td></tr>
+{% endfor %}
+</table>
+{% elif s.name == "registration" %}
+<h3>Contradictions with the metadata</h3>
+<ul>
+{% for a in r.findings %}
+<li>{{ a.kind }}: {{ a.detail }}</li>
+{% else %}
+<li>none</li>
+{% endfor %}
+</ul>
+{% elif s.name == "materials" %}
+{% set estimates = r.results.state %}
+<h3>Sample state per pixel</h3>
+<table>
+<tr><th>ceiling</th>{% for k, n in estimates.pixel_states.items() %}<th>pixels {{ k }}</th>{% endfor %}</tr>
+<tr><td>{{ estimates.ceiling }}</td>{% for k, n in estimates.pixel_states.items() %}<td class="num">{{ n }}</td>{% endfor %}</tr>
+</table>
+{% if estimates.dice %}
+<p>Dice between the BSD eigenphases and the EDS classes: {{ estimates.dice.value | num }}, from {{ estimates.dice.interval[0] | num }} to {{ estimates.dice.interval[1] | num }}, against {{ estimates.dice.chance | num }} by chance.</p>
+{% endif %}
+{% elif s.name == "features" and r.results.feature_relief.features is defined %}
+<h3>Depth and RMS of features</h3>
+<table>
+<tr><th>feature</th><th>channel</th><th>depth (nm)</th><th>the same mask on the background (nm)</th><th>RMS (nm)</th><th>RMS over the background</th></tr>
+{% for d in r.results.feature_relief.features %}
+{% if d.not_applicable is defined %}
+<tr><td>{{ d.kind }} {{ d.index }}</td><td>{{ d.channel }}</td><td colspan="5">not applicable: {{ d.not_applicable }}</td></tr>
+{% else %}
+<tr><td>{{ d.kind }} {{ d.index }}</td><td>{{ d.channel }}</td>
+{% if d.depth_nm is defined %}
+<td class="num">{{ d.depth_nm | num }} ({{ d.depth_interval_nm[0] | num }} to {{ d.depth_interval_nm[1] | num }})</td>
+<td class="num">{% if d.null_nm %}median {{ d.null_nm[0] | num }}, maximum {{ d.null_nm[1] | num }}, in {{ d.n_null }} positions{% else %}no position away from features{% endif %}</td>
+{% else %}
+<td>not measured</td><td>not measured</td>
+{% endif %}
+<td class="num">{{ d.rms_nm | num }} ({{ d.rms_interval_nm[0] | num }} to {{ d.rms_interval_nm[1] | num }})</td><td class="num">{{ d.rms_over_background | num }}</td></tr>
+{% endif %}
+{% endfor %}
+</table>
+{% elif s.name == "capabilities" %}
+<table>
+<tr><th>channel</th>{% for k in r.summary.by_state %}<th>{{ k }}</th>{% endfor %}</tr>
+{% for c, n in r.capabilities.by_channel.items() | sort %}
+<tr><td>{{ c }}</td>{% for k in r.summary.by_state %}<td class="num">{{ n[k] }}</td>{% endfor %}</tr>
+{% endfor %}
+</table>
+<table>
+<tr><th>scale</th>{% for k in r.summary.by_state %}<th>{{ k }}</th>{% endfor %}</tr>
+{% for c, n in r.capabilities.by_scale.items() | sort %}
+<tr><td>{{ c }}</td>{% for k in r.summary.by_state %}<td class="num">{{ n[k] }}</td>{% endfor %}</tr>
+{% endfor %}
+</table>
+<p>Conclusions without a published channel contribution: {{ r.capabilities.without_contribution }} of {{ r.ledger | length }}.</p>
+{% elif s.name == "uncertainty" %}
+<table>
+<tr><th>conclusion</th><th>value</th><th>interval</th><th>channels</th><th>scale (µm)</th><th>state</th></tr>
+{% for e in r.ledger %}
+<tr id="ev-{{ e.id }}" data-id="{{ e.id }}"><td>{{ e.conclusion }}</td><td class="num">{{ e.value | num }}</td><td class="num">{% if e.interval %}{{ e.interval[0] | num }} to {{ e.interval[1] | num }}{% else %}no interval{% endif %}</td><td>{% for c in e.contributions %}{{ c }}{% if not loop.last %}, {% endif %}{% else %}none published{% endfor %}</td><td class="num">{{ e.scale_um | num }}</td><td>{{ e.state }}</td></tr>
+{% endfor %}
+</table>
+{% endif %}
+{% if s.conclusions %}
+<table>
+<tr><th>conclusion</th><th>value</th><th>state</th><th>test</th></tr>
+{% for id in s.conclusions %}
+<tr><td><a href="#ev-{{ id }}">{{ ev[id].conclusion }}</a></td><td class="num">{{ ev[id].value | num }}</td><td>{{ ev[id].state }}</td><td>{{ ev[id].test }}</td></tr>
+{% endfor %}
+</table>
+{% endif %}
+{% for f in r.figures if f.section == s.name %}
+<figure><img src="{{ f.svg }}" alt="{{ f.caption }}"><figcaption>{{ f.caption }}</figcaption></figure>
+{% endfor %}
+</section>
+{% endfor %}
+<footer>Emergeware Technologies</footer>
+</body>
+</html>

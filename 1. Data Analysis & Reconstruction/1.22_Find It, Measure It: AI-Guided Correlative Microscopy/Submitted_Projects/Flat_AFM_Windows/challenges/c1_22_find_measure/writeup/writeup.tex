@@ -1,0 +1,100 @@
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=1.7cm,top=1.5cm,bottom=1.6cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,graphicx,booktabs,xcolor,enumitem,caption,wrapfig}
+\usepackage[hidelinks]{hyperref}
+\definecolor{accent}{HTML}{A31515}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\setlist{nosep,leftmargin=1.2em}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\section}[1]{\par\medskip{\large\bfseries\color{accent}#1}\par\smallskip}
+\newcommand{\todo}[1]{\colorbox{yellow}{\textbf{#1}}}
+\pagestyle{plain}
+\begin{document}
+{\LARGE\bfseries Find it, measure it: one flat AFM window per material}\par\smallskip
+{\small Challenge 1.22 (Quantum Design USA) \quad Team: UCMerced-Team \quad Code: \href{https://github.com/teolima99/UCMerced-Team-microscopy-hackathon-3/tree/main/challenges/c1_22_find_measure}{GitHub folder}}\par
+\medskip
+\textbf{In one sentence:} from the fast electron images and the element maps, the program finds each material, keeps away from every edge, peak, valley and scratch, and sends the slow AFM to one flat window per material plus a control. \textbf{4--6 windows instead of 21--411} predict the roughness of the skipped ones within a factor 1.5 on brass (6 of 6) and wire (10 of 12), but not on the small film islands (7 of 15).
+
+\section{The problem}
+The data are real, from Quantum Design: a brass, a PS/LDPE polymer film (two areas) and a Nb$_3$Sn wire (two scales).
+Electron images are fast: SE (secondary electrons, which show the surface) and BSD (backscattered electrons, read by four quadrants).
+AFM (atomic force microscopy: a sharp tip that maps height) and EDS (energy-dispersive X-ray spectroscopy: element maps) are slow.
+The task is to recommend where the slow measurements are most useful.
+The rule we follow: \textbf{the slow, high-resolution scan goes to flat ground inside a material.}
+Edges, peaks and valleys are already seen by the SEM, a tip measures them badly, and EDS quantification assumes a flat surface.
+Two flat places with the same EDS teach the same thing, so the second is not needed.
+
+\section{What we did}
+\begin{enumerate}[leftmargin=1.4em]
+\item \textbf{Find} materials and objects: element maps, a pretrained network (SAM 2.1, an image segmentation model) for packed grains, classical filters for the rest.
+\item \textbf{Avoid} what has relief: high BSD slope signal, holes, raised bits, scratches, bare substrate, with a margin of 0.1\,\textmu m (0.75\,\textmu m where a border is known only from an element map, whose pixel is 0.44\,\textmu m on the brass).
+\item \textbf{Windows:} the largest squares (0.3--3\,\textmu m) that fit in what is left of each domain.
+\item \textbf{Materials:} windows whose element shares differ by less than 0.05 are one material. Windows that are a mix of two materials (blur of the map at a border) are dropped; those like no material are listed for a check. On the film the EDS sees mostly the silicon below, so the kind of domain from the electron images is used.
+\item \textbf{Measure} the flattest window of each material, then the one farthest from it (the control). Stop when the two agree within a factor 1.5, else go on, up to five.
+\end{enumerate}
+
+\section{Results}
+\begin{figure}[t]
+\begin{minipage}[b]{0.62\textwidth}\includegraphics[width=\linewidth]{flat.png}\end{minipage}\hfill
+\begin{minipage}[b]{0.355\textwidth}\caption{Flat targets on the four fields. Red: avoided. White: flat windows skipped. Coloured, numbered: windows measured (first and control), with the roughness of each material; dashed: proposed where the data set holds no AFM. Data: Quantum Design USA.}\end{minipage}
+\end{figure}
+
+\textbf{Do the few measured windows tell the roughness of the skipped ones?} Roughness is the rms height after removing a plane, in squares of the same size. A prediction is right when it is within a factor 1.5.
+
+\begin{center}\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+& Brass & Film, fine & Film, broad & Wire, 60\,\textmu m \\
+\midrule
+Flat windows found / AFM windows measured & 30 / 4 & 80 / 6 & 21 / 4 & 411 / 4 \\
+Skipped windows with AFM data & 6 & 15 & 3 & 12 \\
+\textbf{Our plan, right} & \textbf{6 of 6} & 7 of 15 & \textbf{3 of 3} & \textbf{10 of 12} \\
+Same number of random flat windows, any material & 99\,\% & 57\,\% & 87\,\% & 82\,\% \\
+Same number of random squares anywhere & 63\,\% & 43\,\% & 27\,\% & 12\,\% \\
+AFM time, plan / every candidate window in the AFM field & 155 / 362\,s & 201 / 665\,s & 139 / 258\,s & 139 / 578\,s \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{itemize}
+\item \textbf{Flatness is what matters.} Flat windows predict each other much better than random places do.
+\item \textbf{Grouping by material is no gain for roughness here:} random flat windows of any material do as well. Its value is the saved time, and a separate value for each material where they differ (wire: filaments 12.5\,nm, copper 25.3\,nm).
+\item \textbf{Film islands fail:} at 0.44\,\textmu m the readings spread from 1.0 to 2.8\,nm.
+\end{itemize}
+
+\textbf{Are the windows flat?} Median roughness of our windows against random windows of the same size in the same domain: brass 2.5 and 2.2\,nm against 3.4 and 3.1; film islands 1.4 against 2.4; wire filaments 14 against 29. A simple rule, the window of lowest contrast inside the same domain, is as flat except on the islands (ours 0.83 times, 95\,\% range 0.71--0.95).
+
+\textbf{Edges within 100\,nm?} Film islands, fine area: the outline lies 40\,nm from the AFM outline (median), but only 41\,\% of the islands stay within 100\,nm along nearly all their outline. Brass alloys: no, their border comes from an element map with 0.44\,\textmu m pixels. Wire: not checked.
+
+\textbf{Requests in words.} ``Find flat Zn-rich areas and recommend where to measure roughness'' gives the flat plan of that alloy; ``Cu-rich regions with notable surface relief'' keeps the relief search; ``tantalum-rich particles'' is refused, as Ta M and Si K are one peak (the two X-ray lines overlap).
+
+\textbf{Silicon or tantalum in the wire?} Only the particles inside the niobium barrier are used (7 and 38 in the two supplementary maps with full spectra). The shape of their peak fits silicon, not tantalum: chi-square 19 against 113 for all tantalum (23 points) and 72 against 322 (47 points); a tantalum share above 8 \% and 4 \% is excluded (95 \%), up to about a fifth if the energy scale were 3 eV off (lower chi-square is a better fit). Quantum Design leaves it open.
+
+\textbf{Height from the BSD:} our own integration explains as much of the AFM height as the instrument's map, no more.
+
+\textbf{Earlier plan:} AFM where the name of an object is least sure. Scored on the film it did not beat a line-by-line scan (0.593 against 0.598); it named 88\,\% of the objects of the fine area rightly from the fast images.
+
+\section{Why we believe it}
+The rule of the test (factor 1.5, rivals) was written before the run. On metal the materials come from the element maps; on the film from the electron images. The AFM is read only through a stage that logs every window.
+
+\section{Limits and open questions}
+\begin{enumerate}[leftmargin=1.4em]
+\item \textbf{Not a blind test:} we had seen the roughness of these windows once, in a first version of the same rule.
+\item \textbf{Roughness only.} Another property (stiffness, phase) may differ inside one EDS group; the film shows it, as its two polymers have the same EDS.
+\item \textbf{Few skipped windows with AFM data} (3--15 per field): the percentages are rough.
+\item \textbf{Is 12.5\,nm flat enough on the wire?} A NIST abstract (Newbury and Ritchie) asks for relief below 20\,nm in quantitative EDS with low-energy X-rays; we read this in a search excerpt, not in the full text. The filaments reach 60\,nm peak to valley.
+\item \textbf{Six wire windows of different composition} (two filaments richer in Nb, four squares of 0.3--0.4\,\textmu m) are listed, not explained: noise of the map or something real.
+\item \textbf{Perfect stage, assumed time of a move (30\,s).} Wire at 700\,\textmu m: windows of 9\,\textmu m, no AFM; edges cannot be placed to 100\,nm with 0.7\,\textmu m pixels.
+\item \textbf{Brass question still open:} inclusion, or a hole left by polishing?
+\end{enumerate}
+\vspace{-2pt}\textbf{Please check first:} the figure. Are these the places you would scan, and is one window per material enough?
+
+\section{Sources and credits}
+{\footnotesize
+SAM 2.1 (\url{https://github.com/facebookresearch/sam2}), Apache 2.0, not trained by us.
+Newbury and Ritchie, ``Quantitative SEM/EDS, step 1: what constitutes a sufficiently flat specimen?'', Microscopy and Microanalysis 19, suppl.~2 (2013); full text not opened by us.
+BSD height: Neggers et al., Strain 58 (2022). X-rays: Elam tables (\texttt{xraydb}); Bote and Salvat, NIST.
+\textbf{Data: Quantum Design USA}, who allow derived figures and numbers to be shared with credit. Their files are not included; the figures are not under our open licence.\par}
+ {\scriptsize\textit{Use of AI:} the code, the analyses and this text were written with an AI coding assistant (Claude Opus 5.5, Anthropic), directed by the team; the team set the goals, reviewed the results and approved this write-up.}
+\end{document}

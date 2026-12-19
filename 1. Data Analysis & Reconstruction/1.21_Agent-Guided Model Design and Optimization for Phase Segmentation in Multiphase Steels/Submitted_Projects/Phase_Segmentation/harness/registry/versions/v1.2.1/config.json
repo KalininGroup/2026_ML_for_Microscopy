@@ -1,0 +1,331 @@
+{
+ "id": "v1.2.1",
+ "commit": "3923a17",
+ "branch": "run/final-17-dec",
+ "title": "v1.2.0 plus two logging fixes; the official hub run",
+ "pinning": "Hub checkout verified with git log on the hub before the run (3923a17).",
+ "date": "2026-12-17 15:32:16 +0100",
+ "author": "David-Alexandru Donosa",
+ "components": {
+  "orchestration": {
+   "loop": "v1 (fixed pipeline, run with --loop v1)",
+   "steps": [
+    "propose (main)",
+    "research (researcher, via ask_researcher)",
+    "critic (go | revise, sees the card, not the author)",
+    "train (code, 480 s)",
+    "verdict (code)",
+    "analyse (analyst)"
+   ],
+   "revise": "a revise sends the card back 1 time; the revise round gets its previous card and the researcher's replies",
+   "tries": 4,
+   "proposal_attempts": 3,
+   "model_call_limits": {
+    "main": 12,
+    "researcher": 10,
+    "critic": 3,
+    "analyst": 3
+   },
+   "researcher_calls_per_round": 2,
+   "literature_calls_per_try": 4
+  },
+  "models": {
+   "B2": {
+    "main": "claude-opus-5-5",
+    "researcher": "claude-opus-5-5",
+    "critic": "claude-opus-5-5",
+    "analyst": "claude-opus-5-5"
+   },
+   "B3": {
+    "main": "claude-opus-5-5",
+    "researcher": "claude-sonnet-5-5",
+    "critic": "claude-sonnet-5-5",
+    "analyst": "claude-haiku-5-5"
+   },
+   "B3_why": {
+    "main": "plans the try and decides; the hardest reasoning",
+    "researcher": "reads passages and copies quotes; much text, moderate reasoning",
+    "critic": "checks method only; a different model than the proposer, so it is a second view",
+    "analyst": "summarises numbers that code already computed; routine"
+   },
+   "effort": {
+    "main": "medium",
+    "researcher": "low",
+    "critic": "low",
+    "analyst": "low"
+   },
+   "escalation_ladder": [
+    "claude-haiku-5-5",
+    "claude-sonnet-5-5",
+    "claude-opus-5-5"
+   ],
+   "prices_usd_per_mtok": {
+    "claude-opus-5-5": [
+     4.0,
+     20.0
+    ],
+    "claude-sonnet-5-5": [
+     2.0,
+     10.0
+    ],
+    "claude-haiku-5-5": [
+     0.1,
+     0.5
+    ]
+   }
+  },
+  "roles": {
+   "main": {
+    "skills": [
+     "propose",
+     "research"
+    ],
+    "tools": [
+     "submit_card",
+     "ask_researcher"
+    ],
+    "sees": "state (best config, reference scores, noise band, logbook, last analysis)"
+   },
+   "researcher": {
+    "skills": [
+     "research"
+    ],
+    "tools": [
+     "search_papers",
+     "read_paper"
+    ],
+    "sees": "only the question and the calls left"
+   },
+   "critic": {
+    "skills": [
+     "critic"
+    ],
+    "tools": [
+     "submit_review"
+    ],
+    "sees": "state and the card; not who wrote it"
+   },
+   "analyst": {
+    "skills": [
+     "analyse"
+    ],
+    "tools": [
+     "submit_analysis"
+    ],
+    "sees": "state, the card and the numbers code computed"
+   }
+  },
+  "skills": {
+   "analyse": {
+    "chars": 880,
+    "loaded_by": [
+     "analyst"
+    ]
+   },
+   "critic": {
+    "chars": 1058,
+    "loaded_by": [
+     "critic"
+    ]
+   },
+   "propose": {
+    "chars": 1566,
+    "loaded_by": [
+     "main"
+    ]
+   },
+   "research": {
+    "chars": 1248,
+    "loaded_by": [
+     "main",
+     "researcher"
+    ]
+   }
+  },
+  "tools": [
+   {
+    "name": "submit_card",
+    "category": "structured output",
+    "role": "main",
+    "limit": "3 per propose round",
+    "description": "Submit the hypothesis card for this try. Code checks it before any run.",
+    "schema": "HypothesisCard (card.py)"
+   },
+   {
+    "name": "ask_researcher",
+    "category": "delegation",
+    "role": "main",
+    "limit": "2 per propose round",
+    "description": "Ask the research assistant one literature question. It searches and reads papers (at most 4 literature calls per try in total) and returns passage ids with verbatim quotes.",
+    "schema": {
+     "question": "str"
+    }
+   },
+   {
+    "name": "submit_review",
+    "category": "structured output",
+    "role": "critic",
+    "limit": 2,
+    "description": "Submit your review.",
+    "schema": "Critique (card.py)"
+   },
+   {
+    "name": "submit_analysis",
+    "category": "structured output",
+    "role": "analyst",
+    "limit": 2,
+    "description": "Submit your analysis.",
+    "schema": "Analysis (card.py)"
+   },
+   {
+    "name": "search_papers",
+    "category": "literature",
+    "role": "researcher",
+    "limit": "4 literature calls per try, shared",
+    "description": "Search the scientific literature (OpenAlex by meaning and by keywords, plus arXiv). Returns up to 5 papers with an id, title, year, venue, times cited, whether the full text can be read, and the start of the abstract. Each call counts toward the literature calls of this try.",
+    "schema": {
+     "query": {
+      "type": "string",
+      "description": "What to look for, in your own words.",
+      "required": true
+     },
+     "why": {
+      "type": "string",
+      "description": "One sentence: the hypothesis or decision this search is for. Recorded, not used for the search.",
+      "required": true
+     }
+    }
+   },
+   {
+    "name": "read_paper",
+    "category": "literature",
+    "role": "researcher",
+    "limit": "4 literature calls per try, shared",
+    "description": "Read one paper, given an id from a search result (openalex:W..., arxiv:..., or a DOI). Returns the passages that best answer your question (up to 8, about 1,000 words), word for word, each with an id like W123/P12, its section and page when known, plus the list of sections and tables. Uses the open full text where it exists, otherwise the abstract, and says which. Each call counts toward the literature calls of this try. Only passages served by this tool can be cited.",
+    "schema": {
+     "paper_id": {
+      "type": "string",
+      "description": "Paper id from a search result.",
+      "required": true
+     },
+     "question": {
+      "type": "string",
+      "description": "What you want to learn from this paper.",
+      "required": true
+     },
+     "section": {
+      "type": "string",
+      "description": "Optional: only read sections whose name contains this text, e.g. a name from the section list of an earlier read.",
+      "required": false
+     }
+    }
+   },
+   {
+    "name": "train (not a tool)",
+    "category": "not a tool",
+    "role": "code",
+    "description": "runner.run_experiment: 480 s of training on the GPU, then prediction on val. Started by code after the critic says go; the agent cannot call or change it."
+   },
+   {
+    "name": "keep rule (not a tool)",
+    "category": "not a tool",
+    "role": "code",
+    "description": "config.keep_change: keep only if val martensite IoU rises >= KEEP_MIN_IOU_GAIN and fraction MAE gets worse by <= KEEP_MAX_FRAC_MAE_WORSE_PP. The reference is B0's mean over seeds."
+   },
+   {
+    "name": "verdict (not a tool)",
+    "category": "not a tool",
+    "role": "code",
+    "description": "card.verdict: confirmed / refuted / inconclusive for the card's own prediction; inside 2 x B0 std is inconclusive."
+   },
+   {
+    "name": "test set (no access)",
+    "category": "not a tool",
+    "role": "nobody",
+    "description": "There is no tool that reads the 7 test images. scripts/final_test.py runs once, by a human, after the team's yes."
+   }
+  ],
+  "system_prompt": {
+   "how": "briefing.md, then the role's skills, joined by a blank line (loop._agent)",
+   "chars": {
+    "main": 10142,
+    "researcher": 8574,
+    "critic": 8384,
+    "analyst": 8206
+   }
+  },
+  "user_prompts": {
+   "main": "{state}{previous card + researcher replies, revise round only}{Feedback on your previous card: ..., revise round only}\n\nPlan the next try and submit it with submit_card.",
+   "researcher": "Question: {question}\nLiterature calls left this try: {left}.",
+   "critic": "{state}\n\nProposed try (author not shown):\n{card as JSON}",
+   "analyst": "{state}\n\nThe try's card:\n{card as JSON}\n\nComputed by code:\n{decision, verdict, error pattern as JSON}"
+  },
+  "card_schema": "HypothesisCard, Critique, Analysis in source/src/mh3/agent/card.py",
+  "judge": {
+   "keep_min_iou_gain": 0.005,
+   "keep_max_frac_mae_worse_pp": 0.5,
+   "reference": "B0 mean over its seeds for try 1, then the best kept try",
+   "noise_band": "2 x B0 std per score; a prediction inside it is inconclusive"
+  },
+  "search_space": {
+   "arch": [
+    "unet",
+    "unetplusplus",
+    "fpn"
+   ],
+   "encoder": [
+    "resnet18",
+    "resnet34",
+    "efficientnet-b0"
+   ],
+   "loss": [
+    "ce",
+    "ce+dice",
+    "focal+dice"
+   ],
+   "martensite_weight": [
+    1,
+    2,
+    4
+   ],
+   "augment": [
+    "none",
+    "flips",
+    "flips+brightness",
+    "flips+brightness+scale"
+   ],
+   "crop": [
+    256,
+    512
+   ],
+   "lr": [
+    0.0001,
+    0.0003,
+    0.001
+   ],
+   "postprocess": [
+    "none",
+    "closing"
+   ]
+  },
+  "b0_config": {
+   "arch": "unet",
+   "encoder": "resnet34",
+   "loss": "ce+dice",
+   "martensite_weight": 1,
+   "augment": "flips",
+   "crop": 512,
+   "lr": 0.0003,
+   "postprocess": "none"
+  },
+  "fixed": {
+   "encoder_weights": "imagenet",
+   "optimizer": "adamw",
+   "weight_decay": 0.0001,
+   "batch_size": 8,
+   "budget_s": 480,
+   "lr_schedule": "cosine over the time budget",
+   "amp": "on CUDA"
+  }
+ }
+}

@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>phasewise · agent console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#07080a; --panel:#0d0f12; --panel-2:#111418; --line:#1c2026; --line-2:#262b33;
+  --fg:#e8eaed; --muted:#8b929c; --dim:#5b626c;
+  --mart:#f5a524;  /* martensite: warm */
+  --ferr:#3ec1d3;  /* ferrite: cool */
+  --ok:#34d399; --bad:#f87171; --warn:#fbbf24;
+  --ease-out:cubic-bezier(.23,1,.32,1);
+  --sans:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,"Cascadia Mono",Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 var(--sans);-webkit-font-smoothing:antialiased}
+body{background:
+  radial-gradient(900px 380px at 78% -60px,rgba(245,165,36,.10),transparent 70%),
+  radial-gradient(700px 360px at 10% -80px,rgba(62,193,211,.08),transparent 70%),var(--bg)}
+.grid-bg{position:fixed;inset:0;pointer-events:none;z-index:0;
+  background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);
+  background-size:48px 48px;opacity:.25;mask-image:radial-gradient(ellipse at 50% 0%,#000 0%,transparent 65%)}
+.wrap{position:relative;z-index:1;max-width:1480px;margin:0 auto;padding:0 28px}
+
+/* nav */
+nav{display:flex;align-items:center;justify-content:space-between;height:60px;border-bottom:1px solid var(--line)}
+.brand{display:flex;gap:10px;align-items:center;font-weight:600;letter-spacing:-.01em}
+.logo{width:22px;height:22px;border-radius:6px;background:conic-gradient(from 210deg,var(--ferr),var(--mart),var(--ferr));
+  box-shadow:0 0 18px rgba(245,165,36,.35)}
+.navlinks{display:flex;gap:22px;color:var(--muted);font-size:13px}
+.pill{font:500 11px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);
+  border:1px solid var(--line-2);border-radius:999px;padding:6px 10px;display:inline-flex;gap:8px;align-items:center}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--dim)}
+.dot.live{background:var(--ok);box-shadow:0 0 10px var(--ok);animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+
+/* hero */
+.hero{display:grid;grid-template-columns:1.05fr 1fr;gap:40px;align-items:center;padding:46px 0 34px}
+.eyebrow{font:500 12px/1 var(--mono);color:var(--mart);letter-spacing:.08em;text-transform:uppercase}
+h1{font-size:46px;line-height:1.05;letter-spacing:-.035em;margin:14px 0 14px;font-weight:600}
+h1 .grad{background:linear-gradient(92deg,var(--ferr),#fff 45%,var(--mart));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lede{color:var(--muted);font-size:16px;max-width:560px;margin:0}
+.stats{display:flex;gap:28px;margin-top:24px}
+.stat b{display:block;font:600 20px/1.1 var(--mono);letter-spacing:-.02em}
+.stat span{font-size:12px;color:var(--dim)}
+.ascii-card{position:relative;border:1px solid var(--line);border-radius:14px;background:linear-gradient(180deg,#0b0d10,#08090b);
+  overflow:hidden;box-shadow:0 30px 80px -30px rgba(0,0,0,.8)}
+.ascii-head{display:flex;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--line);font:11px var(--mono);color:var(--dim)}
+#ascii{margin:0;padding:14px 16px 26px;font:11.5px/1.15 var(--mono);white-space:pre;color:#3a414b;user-select:none}
+#ascii .m{color:var(--mart)} #ascii .m2{color:rgba(245,165,36,.55)} #ascii .f{color:rgba(62,193,211,.55)} #ascii .s{color:#fff;text-shadow:0 0 8px var(--mart)}
+.ascii-legend{position:absolute;right:12px;bottom:10px;display:flex;gap:12px;font:10px var(--mono);color:var(--dim)}
+.sw{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+
+/* console */
+.console{display:grid;grid-template-columns:300px minmax(0,1fr) 340px;gap:16px;padding-bottom:40px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px}
+.card h3{margin:0;padding:12px 14px;border-bottom:1px solid var(--line);font:500 11px/1 var(--mono);letter-spacing:.08em;
+  text-transform:uppercase;color:var(--muted);display:flex;justify-content:space-between;align-items:center}
+.card .body{padding:14px}
+.col{display:flex;flex-direction:column;gap:16px;min-width:0}
+label.f{display:block;font-size:12px;color:var(--muted);margin:12px 0 6px}
+label.f:first-child{margin-top:0}
+select,input[type=number]{width:100%;background:var(--panel-2);color:var(--fg);border:1px solid var(--line-2);border-radius:8px;
+  padding:8px 10px;font:13px var(--mono);outline:none;transition:border-color 150ms ease}
+select:focus-visible,input:focus-visible,button:focus-visible{border-color:var(--ferr);box-shadow:0 0 0 3px rgba(62,193,211,.18)}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--panel-2);border:1px solid var(--line-2);border-radius:9px;padding:3px;position:relative}
+.seg button{position:relative;z-index:1;background:none;border:0;color:var(--muted);font:500 13px var(--sans);padding:7px;border-radius:6px;cursor:pointer;transition:color 150ms ease}
+.seg button[aria-pressed=true]{color:var(--fg)}
+.seg .thumb{position:absolute;top:3px;bottom:3px;left:3px;width:calc(50% - 3px);border-radius:6px;background:#1b2027;
+  border:1px solid var(--line-2);transition:transform 220ms var(--ease-out)}
+.seg[data-v=B3] .thumb{transform:translateX(100%)}
+.hint{font-size:11.5px;color:var(--dim);margin-top:6px}
+.row{display:flex;gap:8px;align-items:center}
+.toggle{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:12.5px;color:var(--muted)}
+.sw-t{appearance:none;width:32px;height:18px;border-radius:999px;background:#232831;position:relative;cursor:pointer;transition:background 160ms ease;margin:0}
+.sw-t::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#cfd3d8;transition:transform 200ms var(--ease-out)}
+.sw-t:checked{background:var(--ferr)}
+.sw-t:checked::after{transform:translateX(14px)}
+.btn{width:100%;margin-top:16px;border:0;border-radius:9px;padding:11px;font:600 13.5px var(--sans);cursor:pointer;color:#0a0a0a;
+  background:linear-gradient(180deg,#fff,#d9dde2);box-shadow:0 0 0 1px rgba(255,255,255,.1),0 8px 24px -8px rgba(245,165,36,.45);
+  transition:transform 150ms var(--ease-out),opacity 150ms ease}
+.btn:active{transform:scale(.97)}
+.btn[disabled]{opacity:.45;cursor:default;transform:none}
+
+/* pipeline */
+.pipe{list-style:none;margin:0;padding:6px 0}
+.pipe li{display:flex;align-items:center;gap:10px;padding:9px 14px;color:var(--dim);font-size:13px;position:relative}
+.pipe li .ic{width:18px;font:12px var(--mono);text-align:center}
+.pipe li.on{color:var(--fg)}
+.pipe li.on .ic{color:var(--mart)}
+.pipe li.done{color:var(--muted)}
+.pipe li.done .ic{color:var(--ok)}
+.pipe li .sub{margin-left:auto;font:11px var(--mono);color:var(--dim)}
+.tries{display:flex;flex-direction:column;gap:8px}
+.try{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:9px 10px;border:1px solid var(--line);border-radius:9px;background:var(--panel-2);
+  transition:opacity 250ms var(--ease-out),transform 250ms var(--ease-out)}
+@starting-style{.try{opacity:0;transform:translateY(4px)}}
+.try .n{font:500 11px var(--mono);color:var(--dim)}
+.try .c{font:12px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.badge{font:500 10.5px/1 var(--mono);padding:4px 7px;border-radius:5px;border:1px solid var(--line-2);color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.badge.keep{color:var(--ok);border-color:rgba(52,211,153,.35);background:rgba(52,211,153,.07)}
+.badge.revert{color:var(--warn);border-color:rgba(251,191,36,.3);background:rgba(251,191,36,.06)}
+.badge.failed{color:var(--bad);border-color:rgba(248,113,113,.35);background:rgba(248,113,113,.07)}
+.badge.run{color:var(--ferr);border-color:rgba(62,193,211,.35)}
+
+/* stream */
+.stream{height:calc(100vh - 140px);min-height:640px;display:flex;flex-direction:column}
+#feed{flex:1;overflow:auto;padding:14px;display:flex;flex-direction:column;gap:12px;scroll-behavior:smooth}
+.empty{margin:auto;text-align:center;color:var(--dim);font-size:13px}
+.empty pre{font:12px/1.2 var(--mono);color:var(--line-2);margin:0 0 12px}
+.turn{border:1px solid var(--line);border-radius:10px;background:var(--panel-2);overflow:hidden;
+  transition:opacity 260ms var(--ease-out),transform 260ms var(--ease-out)}
+@starting-style{.turn{opacity:0;transform:translateY(6px)}}
+.turn-h{display:flex;gap:10px;align-items:center;padding:9px 12px;border-bottom:1px solid var(--line);font-size:12.5px}
+.role{font:600 11px/1 var(--mono);text-transform:uppercase;letter-spacing:.06em;padding:4px 7px;border-radius:5px}
+.role.main{color:var(--mart);background:rgba(245,165,36,.1)}
+.role.researcher{color:#a78bfa;background:rgba(167,139,250,.1)}
+.role.critic{color:var(--ferr);background:rgba(62,193,211,.1)}
+.role.analyst{color:var(--ok);background:rgba(52,211,153,.1)}
+.model{font:12px var(--mono);color:var(--muted)}
+.why{margin-left:auto;font-size:11.5px;color:var(--dim);max-width:45%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.turn-b{padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+.reason{font:12.5px/1.55 var(--sans);color:#9aa3ad;border-left:2px solid #2a2f37;padding:2px 0 2px 10px;font-style:italic}
+.reason::before{content:"reasoning summary";display:block;font:500 10px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--dim);font-style:normal;margin-bottom:2px}
+.text{white-space:pre-wrap}
+.tool{border:1px solid var(--line);border-radius:8px;background:#0a0c0f;font:12px/1.5 var(--mono);overflow:hidden}
+.tool-h{display:flex;justify-content:space-between;padding:6px 10px;border-bottom:1px solid var(--line);color:var(--muted)}
+.tool-h b{color:var(--fg);font-weight:500}
+.tool pre{margin:0;padding:8px 10px;white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto;color:#b9c0c8}
+.tool .out{border-top:1px dashed var(--line);color:var(--muted)}
+.chk{font:12px var(--mono);padding:6px 10px;border-radius:7px}
+.chk.ok{color:var(--ok);background:rgba(52,211,153,.06)}
+.chk.no{color:var(--bad);background:rgba(248,113,113,.06)}
+.sys{display:flex;gap:10px;align-items:center;font:12px var(--mono);color:var(--dim);padding:2px 2px}
+.sys::before{content:"";flex:0 0 14px;height:1px;background:var(--line-2)}
+.hcard{border:1px solid rgba(245,165,36,.25);border-radius:10px;padding:12px 14px;background:linear-gradient(180deg,rgba(245,165,36,.05),transparent)}
+.hcard .k{font:500 10.5px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--mart)}
+.hcard .h{font-size:14.5px;margin:6px 0 10px;letter-spacing:-.005em}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font:12px var(--mono);color:var(--muted)}
+.kv b{color:var(--fg);font-weight:500}
+.verdict{border-radius:10px;padding:12px 14px;border:1px solid var(--line-2);display:flex;gap:14px;align-items:center}
+.verdict .big{font:600 22px var(--mono);letter-spacing:-.02em}
+.cursor::after{content:"▍";color:var(--mart);animation:blink 1s steps(2) infinite;margin-left:1px}
+@keyframes blink{50%{opacity:0}}
+
+/* telemetry */
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line)}
+.metric{background:var(--panel);padding:12px 14px}
+.metric span{font-size:11.5px;color:var(--dim)}
+.metric b{display:block;font:600 19px/1.2 var(--mono);letter-spacing:-.02em;margin-top:2px;font-variant-numeric:tabular-nums}
+.bars{display:flex;flex-direction:column;gap:9px}
+.bar{display:grid;grid-template-columns:76px 1fr 64px;gap:10px;align-items:center;font:11.5px var(--mono);color:var(--muted)}
+.bar i{display:block;height:6px;border-radius:3px;background:#1a1e24;overflow:hidden}
+.bar i em{display:block;height:100%;width:0;border-radius:3px;transition:width 400ms var(--ease-out)}
+.bar .v{text-align:right;color:var(--fg);font-variant-numeric:tabular-nums}
+.train-top{display:flex;justify-content:space-between;font:12px var(--mono);color:var(--muted);margin-bottom:8px}
+.prog{height:6px;background:#1a1e24;border-radius:3px;overflow:hidden}
+.prog em{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--ferr),var(--mart));transition:width 600ms linear}
+svg.spark{width:100%;height:84px;display:block;margin-top:10px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{font:11.5px var(--mono);padding:4px 8px;border-radius:6px;border:1px solid var(--line-2);color:var(--muted)}
+.chip b{color:var(--fg);font-weight:500}
+.routes{font:11.5px/1.5 var(--mono);color:var(--muted);max-height:170px;overflow:auto;display:flex;flex-direction:column;gap:6px}
+.routes div span{color:var(--dim)}
+.iou{display:flex;align-items:baseline;gap:8px}
+.iou b{font:600 30px/1 var(--mono);letter-spacing:-.03em}
+.iou .delta{font:12px var(--mono)}
+.band{position:relative;height:28px;margin-top:22px}
+.band .axis{position:absolute;left:0;right:0;top:13px;height:2px;background:#1a1e24}
+.band .noise{position:absolute;top:8px;height:12px;background:rgba(139,146,156,.18);border-radius:3px}
+.band .mk{position:absolute;top:4px;width:2px;height:20px;border-radius:1px}
+.band .lbl{position:absolute;top:-16px;font:10px var(--mono);color:var(--dim);transform:translateX(-50%)}
+footer{display:flex;justify-content:space-between;padding:14px 0 28px;border-top:1px solid var(--line);color:var(--dim);font:12px var(--mono)}
+footer a{color:var(--muted)}
+.toast{position:fixed;right:20px;bottom:20px;background:#1a0f10;border:1px solid rgba(248,113,113,.4);color:#fecaca;
+  padding:10px 14px;border-radius:10px;font:12.5px var(--mono);max-width:420px;z-index:5;transition:opacity 200ms ease,transform 200ms var(--ease-out)}
+@starting-style{.toast{opacity:0;transform:translateY(8px)}}
+@media (max-width:1200px){.console{grid-template-columns:280px 1fr}.col.right{grid-column:1/-1}.hero{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:reduce){*{transition-duration:1ms!important;animation:none!important}}
+</style>
+</head>
+<body>
+<div class="grid-bg"></div>
+<div class="wrap">
+  <nav>
+    <div class="brand"><div class="logo"></div>phasewise <span class="pill" style="margin-left:6px">agent console</span></div>
+    <div class="navlinks"><span>Runs</span><span>Traces</span><span>Skills</span><span>Docs</span></div>
+    <span class="pill"><span class="dot" id="live"></span><span id="liveTxt">idle</span></span>
+  </nav>
+
+  <section class="hero">
+    <div>
+      <div class="eyebrow">MH3 · Challenge 1.21 · DP800 dual-phase steel</div>
+      <h1>Research agents that segment steel, <span class="grad">and show their work.</span></h1>
+      <p class="lede">An LLM plans each experiment as a falsifiable hypothesis, a critic checks the method, a U-Net trains for 8 minutes, and code judges the result against seed noise. Every token, tool call, and training step lands here and in a plain-text trace.</p>
+      <div class="stats">
+        <div class="stat"><b>0.803</b><span>B0 martensite IoU</span></div>
+        <div class="stat"><b>±0.002</b><span>seed noise</span></div>
+        <div class="stat"><b>4 × 8 min</b><span>tries per track</span></div>
+        <div class="stat"><b>4</b><span>literature calls / try</span></div>
+      </div>
+    </div>
+    <div class="ascii-card" aria-hidden="true">
+      <div class="ascii-head"><span>sem_field_017.png → phase map</span><span id="asciiTick">frame 0000</span></div>
+      <pre id="ascii"></pre>
+      <div class="ascii-legend"><span><i class="sw" style="background:var(--ferr)"></i>ferrite</span><span><i class="sw" style="background:var(--mart)"></i>martensite</span></div>
+    </div>
+  </section>
+
+  <section class="console">
+    <div class="col">
+      <div class="card">
+        <h3>Run setup <span id="mode"></span></h3>
+        <div class="body">
+          <label class="f">Track</label>
+          <div class="seg" id="seg" data-v="B2" role="group" aria-label="Track">
+            <span class="thumb"></span>
+            <button aria-pressed="true" data-v="B2">B2 · one model</button>
+            <button aria-pressed="false" data-v="B3">B3 · per role</button>
+          </div>
+          <div id="b2box">
+            <label class="f" for="b2model">Model for every role</label>
+            <select id="b2model"></select>
+          </div>
+          <div id="b3box" hidden></div>
+          <div class="hint" id="trackHint">Same workflow, tools and skills in both tracks; only the model allocation differs.</div>
+          <label class="f" for="tries">Tries</label>
+          <input id="tries" type="number" min="1" max="4" value="4">
+          <div class="toggle"><span>Literature tool (Nick's)</span><input type="checkbox" class="sw-t" id="lit" checked></div>
+          <div class="toggle"><span>Fake training (no GPU)</span><input type="checkbox" class="sw-t" id="fake"></div>
+          <button class="btn" id="start">Start run</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Pipeline <span id="tryNo">—</span></h3>
+        <ul class="pipe" id="pipe">
+          <li data-s="propose"><span class="ic">○</span>Propose hypothesis<span class="sub"></span></li>
+          <li data-s="critic"><span class="ic">○</span>Critic review<span class="sub"></span></li>
+          <li data-s="train"><span class="ic">○</span>Train U-Net<span class="sub"></span></li>
+          <li data-s="verdict"><span class="ic">○</span>Score &amp; verdict<span class="sub"></span></li>
+          <li data-s="analyse"><span class="ic">○</span>Analyse errors<span class="sub"></span></li>
+        </ul>
+      </div>
+      <div class="card"><h3>Tries <span id="triesCount">0 / 4</span></h3><div class="body tries" id="triesList"><span class="hint">No tries yet.</span></div></div>
+    </div>
+
+    <div class="card stream">
+      <h3>Live agent stream <span id="streamInfo">waiting</span></h3>
+      <div id="feed"><div class="empty"><pre id="emptyArt"></pre>Pick models and start a run. Every step streams here.</div></div>
+    </div>
+
+    <div class="col right">
+      <div class="card">
+        <h3>Usage <span>this run</span></h3>
+        <div class="metrics">
+          <div class="metric"><span>Tokens in</span><b id="mIn">0</b></div>
+          <div class="metric"><span>Tokens out</span><b id="mOut">0</b></div>
+          <div class="metric"><span>LLM calls</span><b id="mCalls">0</b></div>
+          <div class="metric"><span>Cost (upper bound)</span><b id="mCost">$0.000</b></div>
+        </div>
+        <div class="body bars" id="roleBars"></div>
+      </div>
+      <div class="card">
+        <h3>Training <span id="trainState">idle</span></h3>
+        <div class="body">
+          <div class="train-top"><span id="trainChange">—</span><span id="trainT">0 / 480 s</span></div>
+          <div class="prog"><em id="trainProg"></em></div>
+          <svg class="spark" id="spark" viewBox="0 0 300 84" preserveAspectRatio="none"></svg>
+          <div class="train-top" style="margin:6px 0 0"><span>loss</span><span id="trainLoss">—</span></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Martensite IoU <span>vs B0</span></h3>
+        <div class="body">
+          <div class="iou"><b id="iou">0.803</b><span class="delta" id="iouDelta">reference</span></div>
+          <div class="band" id="band"></div>
+        </div>
+      </div>
+      <div class="card"><h3>Skills loaded</h3><div class="body chips" id="skills"><span class="hint">none yet</span></div></div>
+      <div class="card"><h3>Model routing</h3><div class="body routes" id="routes"><span class="hint">none yet</span></div></div>
+    </div>
+  </section>
+
+  <footer><span id="tracePath">trace: —</span><a href="/api/trace" id="dl">download .txt trace</a></footer>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+const fmt = n => n >= 1e6 ? (n/1e6).toFixed(2)+"M" : n >= 1e3 ? (n/1e3).toFixed(1)+"k" : String(n);
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+let META = {models:[], prices:{}, roles:[], b3_defaults:{}, b2_default:""};
+
+/* ---------- ASCII microstructure: value noise thresholded into two phases ---------- */
+const AW = 84, AH = 20, RAMP = " .·:-=+*#%@";
+function hash(x, y){ let h = (Math.imul(x, 374761393) + Math.imul(y, 668265263)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+function noise(x, y){ const xi = Math.floor(x), yi = Math.floor(y), xf = x-xi, yf = y-yi;
+  const s = t => t*t*(3-2*t), a = hash(xi,yi), b = hash(xi+1,yi), c = hash(xi,yi+1), d = hash(xi+1,yi+1);
+  return a + (b-a)*s(xf) + (c-a)*s(yf) + (a-b-c+d)*s(xf)*s(yf); }
+let frame = 0;
+function asciiFrame(){
+  const t = frame*0.04, scan = (frame*0.6) % (AW+20) - 10; let out = "";
+  for (let y = 0; y < AH; y++){ let line = "";
+    for (let x = 0; x < AW; x++){
+      const v = Math.min(0.999, 0.6*noise(x*0.11+t, y*0.22-t*0.5) + 0.4*noise(x*0.27-t*0.7, y*0.5+t));
+      // left of the scan line: segmented into martensite (#, +) and ferrite (.); right: raw SEM intensity
+      if (Math.floor(scan) === x) line += '<span class="s">|</span>';
+      else if (x < scan) line += v > 0.62 ? '<span class="m">#</span>' : v > 0.57 ? '<span class="m2">+</span>' : '<span class="f">.</span>';
+      else line += RAMP[Math.min(RAMP.length-1, Math.floor(v*RAMP.length))];
+    } out += line + "\n"; }
+  $("#ascii").innerHTML = out; $("#asciiTick").textContent = "frame " + String(frame).padStart(4, "0"); frame++;
+}
+asciiFrame(); if (!reduce) setInterval(asciiFrame, 90);
+$("#emptyArt").textContent = "+---------+    +--------+    +-------+    +---------+\n| propose | -> | critic | -> | train | -> | verdict |\n+---------+    +--------+    +-------+    +---------+";
+
+/* ---------- setup form ---------- */
+const SPIN = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"; let spinI = 0;
+function setTrack(v){ $("#seg").dataset.v = v; document.querySelectorAll("#seg button").forEach(b => b.setAttribute("aria-pressed", b.dataset.v === v));
+  $("#b2box").hidden = v !== "B2"; $("#b3box").hidden = v !== "B3"; }
+document.querySelectorAll("#seg button").forEach(b => b.onclick = () => setTrack(b.dataset.v));
+const short = m => m.replace("claude-", "");
+async function init(){
+  try { META = await (await fetch("/api/meta")).json(); } catch { $("#mode").textContent = "offline"; }
+  const opts = sel => META.models.forEach(m => sel.append(new Option(`${short(m)} · $${META.prices[m][0]}/$${META.prices[m][1]}`, m)));
+  opts($("#b2model")); $("#b2model").value = META.b2_default;
+  META.roles.forEach(r => { const l = el("label", "f", r); const s = el("select"); s.id = "rm_" + r; opts(s); s.value = META.b3_defaults[r]; $("#b3box").append(l, s); });
+  if (META.demo) $("#mode").textContent = "demo";
+  const q = new URLSearchParams(location.search); if (q.get("track")) setTrack(q.get("track"));
+  if (META.running || new URLSearchParams(location.search).has("upto")) connect();
+}
+$("#start").onclick = async () => {
+  const track = $("#seg").dataset.v;
+  const body = {track, tries: +$("#tries").value, literature: $("#lit").checked, fake_run: $("#fake").checked,
+    b2_model: track === "B2" ? $("#b2model").value : null,
+    role_models: track === "B3" ? Object.fromEntries(META.roles.map(r => [r, $("#rm_" + r).value])) : null};
+  const r = await fetch("/api/start", {method: "POST", body: JSON.stringify(body)});
+  const j = await r.json(); if (!r.ok) return toast(j.error || "could not start");
+  resetView(); connect();
+};
+
+/* ---------- run state ---------- */
+let S, cur = null, turnByRole = {};
+function resetView(){
+  S = {in:0, out:0, calls:0, cost:0, byRole:{}, roleModel:{}, tries:0, total:4, ref:0.803, noise:0.004, best:null, loss:[], skills:{}};
+  $("#feed").innerHTML = ""; $("#triesList").innerHTML = ""; $("#routes").innerHTML = ""; $("#skills").innerHTML = "";
+  $("#spark").innerHTML = ""; cur = null; turnByRole = {}; renderUsage(); drawBand();
+}
+let ES = null;
+function connect(){
+  if (ES) ES.close(); if (!S) resetView();
+  const upto = +new URLSearchParams(location.search).get("upto") || 0; let n = 0;
+  ES = new EventSource("/events");
+  ES.onmessage = m => { handle(JSON.parse(m.data)); if (upto && ++n >= upto) { ES.close(); live(false, "paused"); } };
+  ES.onerror = () => {};
+  live(true, "running"); $("#start").disabled = true;
+}
+function live(on, txt){ $("#live").classList.toggle("live", on); $("#liveTxt").textContent = txt; }
+function toast(t){ const d = el("div", "toast", t); document.body.append(d); setTimeout(() => d.remove(), 6000); }
+const feed = () => $("#feed");
+function push(node){ const f = feed(); const stick = f.scrollHeight - f.scrollTop - f.clientHeight < 80;
+  f.append(node); if (stick) f.scrollTop = f.scrollHeight; }
+function sys(txt){ push(el("div", "sys", txt)); }
+
+function step(name){
+  const order = ["propose","critic","train","verdict","analyse"], i = order.indexOf(name);
+  document.querySelectorAll("#pipe li").forEach((li, j) => { li.classList.toggle("on", j === i); li.classList.toggle("done", j < i);
+    li.querySelector(".ic").textContent = j < i ? "✓" : j === i ? SPIN[0] : "○"; });
+}
+setInterval(() => { const on = $("#pipe li.on .ic"); if (on && !reduce) on.textContent = SPIN[spinI++ % SPIN.length]; }, 80);
+
+function newTurn(ev){
+  const t = el("div", "turn"), h = el("div", "turn-h"), b = el("div", "turn-b");
+  h.append(el("span", "role " + ev.role, ev.role), el("span", "model", short(ev.model || "")), el("span", "why", ev.why || ""));
+  t.append(h, b); push(t);
+  const turn = {node: t, body: b, reason: null, text: null, tools: {}};
+  turnByRole[ev.role] = turn; return turn;
+}
+function turnOf(role){ return turnByRole[role] || newTurn({role, model: S.roleModel[role]}); }
+function appendStream(role, kind, txt){
+  const turn = turnOf(role);
+  if (!turn[kind]) { turn[kind] = el("div", kind === "reason" ? "reason cursor" : "text cursor"); turn.body.append(turn[kind]); }
+  if (kind === "text" && turn.reason) turn.reason.classList.remove("cursor");
+  turn[kind].append(txt); const f = feed(); if (f.scrollHeight - f.scrollTop - f.clientHeight < 120) f.scrollTop = f.scrollHeight;
+}
+function pretty(s){ try { return JSON.stringify(JSON.parse(s.replace(/'/g, '"')), null, 1); } catch { return s; } }
+
+function renderUsage(){
+  $("#mIn").textContent = fmt(S.in); $("#mOut").textContent = fmt(S.out); $("#mCalls").textContent = S.calls; $("#mCost").textContent = "$" + S.cost.toFixed(3);
+  const box = $("#roleBars"); box.innerHTML = ""; const max = Math.max(1e-9, ...Object.values(S.byRole).map(r => r.cost));
+  const col = {main:"var(--mart)", researcher:"#a78bfa", critic:"var(--ferr)", analyst:"var(--ok)"};
+  (META.roles.length ? META.roles : ["main","researcher","critic","analyst"]).forEach(r => { const u = S.byRole[r] || {cost:0, tok:0};
+    const row = el("div", "bar"); const i = el("i"), em = el("em"); em.style.background = col[r]; em.style.width = (100*u.cost/max) + "%"; i.append(em);
+    row.append(el("span", null, r), i, el("span", "v", "$" + u.cost.toFixed(3))); box.append(row); });
+}
+function drawSpark(){
+  const L = S.loss; if (L.length < 2) return; const mx = Math.max(...L), mn = Math.min(...L), W = 300, H = 84;
+  const pts = L.map((v, i) => [i/(L.length-1)*W, H-6-(v-mn)/(mx-mn||1)*(H-14)]);
+  const d = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
+  $("#spark").innerHTML = `<defs><linearGradient id="g" x1="0" x2="1"><stop offset="0" stop-color="#3ec1d3"/><stop offset="1" stop-color="#f5a524"/></linearGradient>
+    <linearGradient id="f" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#f5a524" stop-opacity=".18"/><stop offset="1" stop-color="#f5a524" stop-opacity="0"/></linearGradient></defs>
+    <path d="${d} L${W} ${H} L0 ${H}Z" fill="url(#f)"/><path d="${d}" fill="none" stroke="url(#g)" stroke-width="1.6"/>`;
+}
+function drawBand(val){
+  const lo = S.ref - 0.03, hi = S.ref + 0.03, x = v => Math.max(0, Math.min(100, (v-lo)/(hi-lo)*100));
+  let h = `<div class="axis"></div><div class="noise" style="left:${x(S.ref-S.noise)}%;width:${x(S.ref+S.noise)-x(S.ref-S.noise)}%"></div>
+    <div class="mk" style="left:${x(S.ref)}%;background:#8b929c"></div><span class="lbl" style="left:${x(S.ref)}%">ref</span>`;
+  if (val != null) h += `<div class="mk" style="left:${x(val)}%;background:var(--mart);box-shadow:0 0 10px var(--mart)"></div>`;
+  $("#band").innerHTML = h;
+}
+
+/* ---------- event handling ---------- */
+function handle(ev){
+  switch (ev.kind){
+  case "run_config": resetView(); setTrack(ev.track); $("#tracePath").textContent = "trace: " + ev.trace; $("#streamInfo").textContent = ev.track + (ev.demo ? " · demo" : ""); sys(`run ${ev.track} started`); break;
+  case "remote_gpu": $("#streamInfo").textContent += " · GPU " + ev.gpu; sys(`training on remote GPU: ${ev.gpu} · torch ${ev.torch} · ${ev.url}`); break;
+  case "track_start": S.total = ev.tries; $("#triesCount").textContent = `${ev.done} / ${ev.tries}`; break;
+  case "try_start": {
+    S.tries = ev.attempt; $("#tryNo").textContent = `try ${ev.attempt} / ${S.total}`; turnByRole = {};
+    if (ev.reference && ev.reference.iou_martensite) { S.ref = ev.reference.iou_martensite; }
+    if (ev.noise && ev.noise.iou_martensite) S.noise = ev.noise.iou_martensite;
+    $("#iou").textContent = S.ref.toFixed(3); $("#iouDelta").textContent = "reference"; drawBand();
+    if ($("#triesList .hint")) $("#triesList").innerHTML = "";
+    cur = el("div", "try"); cur.append(el("span", "n", "#" + ev.attempt), el("span", "c", "planning…"), el("span", "badge run", "live"));
+    $("#triesList").append(cur); sys(`try ${ev.attempt} · reference IoU ${S.ref.toFixed(3)}`); break; }
+  case "step": step(ev.step); break;
+  case "skill": if (!S.skills[ev.skill]) { if ($("#skills .hint")) $("#skills").innerHTML = ""; S.skills[ev.skill] = el("span", "chip"); $("#skills").append(S.skills[ev.skill]); }
+    S.skills[ev.skill].dataset.n = (+S.skills[ev.skill].dataset.n || 0) + 1; S.skills[ev.skill].innerHTML = `<b>${ev.skill}</b> ×${S.skills[ev.skill].dataset.n}`; break;
+  case "agent_start": S.roleModel[ev.role] = ev.model; newTurn(ev);
+    if ($("#routes .hint")) $("#routes").innerHTML = "";
+    { const d = el("div"); d.innerHTML = `${ev.role} → <b>${short(ev.model)}</b><br><span>${ev.why}</span>`; $("#routes").prepend(d); } break;
+  case "llm_start": S.calls++; renderUsage(); break;
+  case "reasoning": appendStream(ev.role, "reason", ev.text); break;
+  case "token": appendStream(ev.role, "text", ev.text); break;
+  case "tool_start": { const turn = turnOf(ev.role), box = el("div", "tool"), hd = el("div", "tool-h");
+    hd.innerHTML = `<span>⏵ <b>${ev.tool}</b></span><span>running</span>`; const pre = el("pre", null, pretty(ev.input)); box.append(hd, pre); turn.body.append(box); turn.lastTool = box; turn.text = null; turn.reason = null; push(el("span")); break; }
+  case "tool_end": { const turn = turnOf(ev.role); if (turn.lastTool) { turn.lastTool.querySelector(".tool-h span:last-child").textContent = "done";
+    turn.lastTool.append(el("pre", "out", ev.output)); } break; }
+  case "check": { const turn = turnOf(ev.tool === "submit_card" ? "main" : ev.tool === "submit_review" ? "critic" : "analyst");
+    turn.body.append(el("div", "chk " + (ev.ok ? "ok" : "no"), ev.ok ? "✓ code check passed: on the menu, new, evidence verified" : "✗ rejected by code: " + ev.problems.join("; "))); break; }
+  case "llm_end": { const m = S.roleModel[ev.role], p = META.prices[m] || [0, 0], c = (ev.tokens_in*p[0] + ev.tokens_out*p[1]) / 1e6;
+    S.in += ev.tokens_in; S.out += ev.tokens_out; S.cost += c; const r = S.byRole[ev.role] = S.byRole[ev.role] || {cost:0}; r.cost += c; renderUsage();
+    const t = turnByRole[ev.role]; if (t) t.node.querySelectorAll(".cursor").forEach(n => n.classList.remove("cursor")); break; }
+  case "card": { const c = ev.card, h = el("div", "hcard");
+    h.innerHTML = `<div class="k">hypothesis card</div><div class="h"></div><div class="kv"></div>`; h.querySelector(".h").textContent = c.hypothesis;
+    const kv = h.querySelector(".kv"); [["change", c.changes.map(x => `${x.key} = ${x.value}`).join(", ")], ["predicts", `${c.metric} ${c.direction === "up" ? "↑" : "↓"} ${c.expected_size}`],
+      ["falsified if", c.falsified_if], ["evidence", c.evidence.length ? c.evidence.map(e => e.passage).join(", ") : "own reasoning"]].forEach(([k, v]) => { kv.append(el("span", null, k)); const b = el("b", null, v); kv.append(b); });
+    push(h); if (cur) cur.children[1].textContent = c.changes.map(x => `${x.key}=${x.value}`).join(" "); break; }
+  case "critique": if (ev.critique) sys(`critic: ${ev.critique.verdict}` + (ev.critique.issues.length ? " · " + ev.critique.issues.join("; ") : "")); break;
+  case "train_start": S.loss = []; $("#spark").innerHTML = ""; $("#trainState").textContent = "training"; $("#trainChange").textContent = Object.entries(ev.change).map(([k, v]) => `${k}=${v}`).join(" ");
+    $("#trainProg").style.width = "0%"; sys("training started · 8 min budget · one GPU job at a time"); break;
+  case "train": { const m = ev.line.match(/epoch (\d+) steps (\d+) loss ([\d.]+) t (\d+)\/(\d+)s/); if (!m) break;
+    S.loss.push(+m[3]); $("#trainLoss").textContent = (+m[3]).toFixed(4) + ` · epoch ${m[1]}`; $("#trainT").textContent = `${m[4]} / ${m[5]} s`;
+    $("#trainProg").style.width = Math.min(100, 100*m[4]/m[5]) + "%"; drawSpark(); break; }
+  case "train_end": $("#trainState").textContent = ev.status; $("#trainProg").style.width = "100%";
+    if (ev.val && ev.val.iou_martensite != null) { const v = ev.val.iou_martensite, d = v - S.ref; $("#iou").textContent = v.toFixed(3);
+      $("#iouDelta").textContent = (d >= 0 ? "+" : "") + d.toFixed(4); $("#iouDelta").style.color = Math.abs(d) <= S.noise ? "var(--muted)" : d > 0 ? "var(--ok)" : "var(--bad)"; drawBand(v); }
+    sys(`training ${ev.status} · run ${ev.run_id}`); break;
+  case "verdict": { step("verdict"); const v = el("div", "verdict"), dec = ev.decision;
+    v.style.borderColor = dec === "keep" ? "rgba(52,211,153,.35)" : "rgba(251,191,36,.3)";
+    v.innerHTML = `<span class="big" style="color:${dec === "keep" ? "var(--ok)" : "var(--warn)"}">${dec}</span><span class="kv"><span>prediction</span><b></b><span>rule</span><b></b></span>`;
+    const bs = v.querySelectorAll("b"); bs[0].textContent = ev.verdict ? `${ev.verdict.verdict} (Δ ${ev.verdict.delta}, noise ±${ev.verdict.noise_band})` : "—"; bs[1].textContent = ev.reason;
+    push(v); if (cur) { cur.lastChild.className = "badge " + dec; cur.lastChild.textContent = dec; } break; }
+  case "analysis": if (ev.analysis) sys("open question: " + (ev.analysis.open_question ?? ev.analysis.next_question)); break;
+  case "try_end": $("#triesCount").textContent = `${ev.attempt} / ${S.total}`; if (ev.status !== "ok" && cur) { cur.lastChild.className = "badge failed"; cur.lastChild.textContent = "failed"; }
+    document.querySelectorAll("#pipe li").forEach(li => { li.classList.remove("on"); li.classList.add("done"); li.querySelector(".ic").textContent = "✓"; }); break;
+  case "track_end": sys(ev.best ? `best kept: try ${ev.best.try} · IoU ${ev.best.val.iou_martensite.toFixed(3)}` : "nothing beat the reference"); break;
+  case "llm_error": case "tool_error": case "crash": toast(ev.error); sys("error: " + ev.error); break;
+  case "done": live(false, "finished"); $("#start").disabled = false; if (ES) ES.close(); break;
+  }
+}
+init();
+</script>
+</body>
+</html>

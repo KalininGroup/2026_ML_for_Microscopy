@@ -1,0 +1,74 @@
+diff --git a/src/mh3/agent/loop.py b/src/mh3/agent/loop.py
+index 2dc8a33..113ea3d 100644
+--- a/src/mh3/agent/loop.py
++++ b/src/mh3/agent/loop.py
+@@ -273,11 +273,12 @@ class AgentLoop:
+         state = state_text(self.track, rows, best_cfg, ref_short, self.noise, self.tries - t + 1, analysis)
+         self.emit("try_start", track=self.track, attempt=t, config=best_cfg, reference=ref_short, noise=self.noise)
+ 
+-        held, feedback, previous, critique, critiques, research = {}, None, "", None, [], []
++        held, feedback, previous, critique, critiques, research, rejected = {}, None, "", None, [], [], []
+         for rnd in range(CRITIC_ROUNDS + 1):
+             self.emit("step", step="propose", round=rnd)
+             held = self._propose(state, best_cfg, rows, feedback, previous)
+             research += held["research"]
++            rejected += held.get("rejected", [])  # every round, not only the last one
+             card = held.get("obj")
+             if card is None:
+                 break
+@@ -296,7 +297,7 @@ class AgentLoop:
+ 
+         row = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "track": self.track, "try": t, "seed": 0,
+                "actor": f"agent-{self.track}", "human_minutes": 0, "critique": critiques,
+-               "rejected_cards": held.get("rejected", [])}
++               "rejected_cards": rejected}
+         card = held.get("obj")
+         if card is None:  # decision D7: counts as a try, like a crash
+             row.update(status="failed", decision="failed", run_id=None, val=None, gpu_seconds=0.0, change={},
+@@ -335,7 +336,7 @@ class AgentLoop:
+                 numbers = {"decision": row["decision"], "decision_reason": row["decision_reason"],
+                            "prediction_verdict": row["verdict"], **error_pattern(res.val, ref_val, self.noise)}
+                 if self.lit is not None:
+-                    row["outcomes"] = self.lit.record_outcome(t, ref_val, val)
++                    row["outcomes"] = self.lit.record_outcome(t, ref_val, val, held.get("citations", []))
+             self.emit("verdict", decision=row["decision"], reason=row["decision_reason"], verdict=row["verdict"])
+             self.emit("step", step="analyse")
+             row["analysis"] = self._analyse(state, card, numbers)
+diff --git a/src/mh3/agent/loop_v2.py b/src/mh3/agent/loop_v2.py
+index 2bc85a1..2dc4a15 100644
+--- a/src/mh3/agent/loop_v2.py
++++ b/src/mh3/agent/loop_v2.py
+@@ -325,7 +325,7 @@ class AgentLoopV2:
+                        verdict=verdict(card.model_dump(), ref, val, self.noise),
+                        errors=error_pattern(res.val, ref, self.noise), per_image=res.val.get("per_image"))
+             if self.lit is not None:
+-                row["outcomes"] = self.lit.record_outcome(t, ref, val)
++                row["outcomes"] = self.lit.record_outcome(t, ref, val, citations)
+         self.emit("step", step="verdict")
+         self.emit("verdict", decision=row["decision"], reason=row["decision_reason"], verdict=row["verdict"])
+         if self.lit is not None:
+diff --git a/src/mh3/literature/session.py b/src/mh3/literature/session.py
+index fdd7c14..11881af 100644
+--- a/src/mh3/literature/session.py
++++ b/src/mh3/literature/session.py
+@@ -239,12 +239,15 @@ class LiteratureSession:
+             self._log_evidence({"item": i, "status": "accepted", "try": tn, **cite})
+         return EvidenceResult(not problems, problems, citations, warnings)
+ 
+-    def record_outcome(self, try_number: int, before: dict, after: dict) -> list[dict]:
+-        """After a try: did the expectations of its accepted quotes come true? Uses metric and direction."""
++    def record_outcome(self, try_number: int, before: dict, after: dict,
++                       citations: list[dict] | None = None) -> list[dict]:
++        """After a try: did the expectations of its accepted quotes come true? Uses metric and direction.
++        Pass the citations of the card that was run: the evidence file also holds the accepted quotes of
++        cards that were rejected or revised in the same try, and those were never tested."""
+         out = []
+-        for row in self._rows(self.evidence_path):
+-            if row.get("status") != "accepted" or row.get("try") != try_number:
+-                continue
++        rows = citations if citations is not None else [
++            r for r in self._rows(self.evidence_path) if r.get("status") == "accepted" and r.get("try") == try_number]
++        for row in rows:
+             m, d = row.get("metric"), (row.get("direction") or "").lower()
+             if not m or d not in ("up", "down") or m not in before or m not in after:
+                 continue
