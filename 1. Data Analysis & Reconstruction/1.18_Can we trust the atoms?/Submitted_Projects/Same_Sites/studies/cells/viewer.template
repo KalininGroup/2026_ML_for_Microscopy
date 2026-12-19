@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>One centre, four corners · Same Sites</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:1170px;padding:24px clamp(15px,4vw,47px);background:#f6f5f0;color:#153739;font:16px/1.49 system-ui,sans-serif}
+header{display:flex;justify-content:space-between;gap:12px;border-bottom:1px solid #bfcbc5;padding-bottom:13px;font-size:13px;font-weight:650;letter-spacing:.1em;color:#006962}
+h1{font:500 clamp(31px,5vw,51px)/1.08 Georgia,serif;letter-spacing:-.03em;margin:20px 0 8px}p{margin:0 0 11px;max-width:85ch}
+nav,fieldset{display:flex;flex-flow:row wrap;gap:10px;align-items:end}nav{margin:20px 0}fieldset{border:0;padding:8px 0;gap:16px}
+label,button{font-size:14px;font-weight:630}select,button{font:inherit;border:1px solid #879e95;border-radius:6px;min-width:0;padding:8px 10px;color:inherit;background:#fff}
+select{max-width:100%;display:block;width:100%;margin-top:4px;font-size:15px;font-weight:450}label{min-width:0}nav label:nth-child(2){flex:1;min-width:min(217px,100%)}button{cursor:pointer}button:hover{background:#e8f4ed}
+section{display:grid;grid-template-columns:1.04fr 1fr;gap:26px;align-items:start}figure{margin:0}canvas{width:100%;display:block;height:auto;border-radius:8px}#im{background:#082c2b}input{width:17px;height:17px;accent-color:#006962;vertical-align:middle}
+aside{background:white;border:1px solid #ccd5ce;padding:16px 21px;border-radius:8px}h2{font-size:22px;margin:6px 0 7px;line-height:1.24}
+#field{font:600 14px/1.3 ui-monospace,monospace;color:#10766c}#desc{min-height:3em;font-size:15px}
+footer,figcaption,small{font-size:14px;color:#425b5f}footer{margin-top:18px;border-top:1px solid #c8d4cd;padding-top:13px}
+a{color:#065e59}table{border-collapse:collapse;width:100%;font-size:14px}td,th{border-bottom:1px solid #e1e9e4;text-align:right;font-variant-numeric:tabular-nums;padding:6px 0}
+th:first-child,td:first-child{text-align:left}#v{max-width:345px;margin:4px auto}#stats{margin-top:8px}
+@media(max-width:740px){body{padding-top:12px}section{grid-template-columns:1fr;gap:12px}header{font-size:11px}aside{padding:14px}nav{margin:12px 0}nav label:nth-child(2){flex-basis:100%}#desc{min-height:0}figure,aside{min-width:0}h1{margin-top:12px}}
+</style>
+<header><span>SAME SITES &nbsp; / &nbsp; 1.18</span><span>Sm-BFO &nbsp; · &nbsp; 13 FIELDS</span></header>
+<main><h1>One centre, four corners</h1><p>Does smoothing preserve the same five sites and their displacement? Compare detections on the raw image. The vector plot measures the centre from the average position of the four corners.</p>
+<nav aria-label="Choose a cell">
+<label>Detector<select id="net"><option value="unet">U-Net</option><option value="starter">Starter</option></select></label>
+<label>Inspect<select id="filter"></select></label>
+<label>Field<select id="scope"></select></label>
+<label>Unit row<select id="unit"></select></label>
+<div><button id="prev" aria-label="Previous cell">←</button> <button id="next" aria-label="Next cell">→</button></div></nav>
+<section><figure><canvas id="im" width="900" height="900" role="img" aria-label="Unit in raw image"></canvas>
+<fieldset><label><input id="ref" type="checkbox" checked> Reference +</label><label><input id="raw" type="checkbox" checked> Raw ○</label><label><input id="smooth" type="checkbox" checked> Smoothed □</label></fieldset>
+<figcaption id="caption"></figcaption><div id="stats"></div></figure>
+<aside aria-live="polite"><div id="field"></div><h2 id="outcome"></h2><p id="desc"></p>
+<canvas id="v" width="690" height="370" aria-label="Displacement vectors in picometres" role="img"></canvas>
+<table><thead><tr><th>Readout</th><th>x (pm)</th><th>y (pm)</th><th>Error (pm)</th></tr></thead><tbody id="metrics"></tbody></table>
+<p id="info"></p><small>The ring shows the 10 pm study tolerance around the fitted vector. A small error by itself cannot establish site identity.</small></aside></section>
+<footer>These windows show raw intensities scaled from the 0.5th to the 99.5th percentile of each field. Right and down are positive. The vector is the negative of the supplied Pxy after axis conversion. The reference nominates the requested centre. A dash means the five-point vector is unavailable. Each row number is a zero-based unit index in the source file. <a href="results/cells.csv">Full results</a> · <a href="https://doi.org/10.5281/zenodo.4555979">Ghosh et al., source data</a>.</footer></main>
+<script>
+const data=/*CELLS*/;
+const $=s=>document.getElementById(s);
+const explain={missing_center:['Missing raw centre','The reference centre had no assigned detection within two pixels.'],no_link:['Incomplete after smoothing','At least one raw point could not be linked to a unique filtered detection within one pixel.'],wrong_raw_set:['Wrong raw neighbours','The four closest detections did not match all four supplied corner sites.'],filtered_assignment:['Filtered site mismatch','A linked detection did not keep its original reference identity.'],error_over_10:['Displacement outside tolerance','All five sites agree with the reference, but the filtered displacement differs by more than 10 pm.'],usable:['Same sites, inside tolerance','All five site assignments survived. The filtered displacement is within 10 pm of the fitted reference.']};
+const imgs={},lower=pts=>pts.length===5&&pts.every(Boolean),phases=Object.keys(explain);
+const sub=(v,w)=>v.map((q,i)=>q-w[i]),plus=(v,w)=>v.map((q,i)=>q+w[i]),mean=a=>a.reduce(plus,[0,0]).map(x=>x/a.length);
+const color=['#49ecff','#ffcd46','#f88bfa'],paper=['#006976','#914e05','#973899'];
+let list=[],j=0,picked,cur;
+const option=(text,val)=>new Option(text,val);
+function reset(){let key=$('net').value,cases=[];for(const [f,d]of Object.entries(data))d[key].forEach((v,i)=>cases.push([f,i,v]));const views={change:'Closest site changed, vector passed',stable:'Closest site unchanged, vector failed',...Object.fromEntries(phases.map(k=>[k,explain[k][0]])),all:'All cells'};
+const ids=Object.keys(views);const matches=(rec,k)=>k==='all'||(k==='change'&&rec[2][6]&&rec[2][0]==='usable')||(k==='stable'&&!rec[2][8]&&rec[2][0]==='error_over_10')||rec[2][0]===k;
+$('filter').replaceChildren(...ids.map(k=>[k,cases.filter(r=>matches(r,k)).length]).filter(([k,n])=>n).map(([k,n])=>option(views[k]+' · '+n.toLocaleString('en-US'),k)));
+$('filter').onchange=()=>{list=cases.filter(r=>matches(r,$('filter').value));$('scope').replaceChildren(...[...new Set(list.map(r=>r[0]))].map(f=>option(f,f)));go(0)};
+$('filter').onchange()}
+function go(i){j=(i+list.length)%list.length;const [f,k,r]=list[j];$('scope').value=f;$('unit').replaceChildren(...list.map((v,q)=>v[0]===f?option(data[f].cells[v[1]],q):null).filter(Boolean));$('unit').value=j;
+if(!imgs[f]){const img=new Image();imgs[f]=img;img.onload=()=>{if(list[j][0]===f)paint()};img.src='data:image/png;base64,'+data[f].image}
+if(imgs[f].naturalWidth)paint()}
+$('prev').onclick=()=>go(j-1);$('next').onclick=()=>go(j+1);$('net').onchange=reset;$('scope').onchange=()=>go(list.findIndex(r=>r[0]===$('scope').value));$('unit').onchange=()=>go(Number($('unit').value));
+for(const k of ['ref','raw','smooth'])$(k).onchange=paint;
+function paint(){
+ const [f,i,row]=list[j],entry=data[f],pm=entry.pm,cls=row[0],unit=entry.cells[i];
+ const sets=[entry.ref[i],row[1],row[2]],ck=[$('ref').checked,$('raw').checked,$('smooth').checked],lab=['Reference','Raw','Smoothed'];
+ const vs=sets.map(a=>lower(a)?sub(a[0],mean(a.slice(1))).map(v=>v*pm):null),img=imgs[f];
+ const pixels=Math.ceil(960/pm),origin=sets[0][0].map(x=>Math.floor(x-pixels/2)),scale=900/pixels;
+ const ctx=$('im').getContext('2d');ctx.imageSmoothingEnabled=false;ctx.drawImage(img,origin[0],origin[1],pixels,pixels,0,0,900,900);
+ function point(pt){return sub(pt,origin).map(x=>(x+.5)*scale)}
+ function stroke(c,w){ctx.lineWidth=w+4;ctx.strokeStyle='#08242a';ctx.stroke();ctx.lineWidth=w;ctx.strokeStyle=c;ctx.stroke()}
+ if(ck[0]){ctx.beginPath();sets[0].slice(1).forEach((a,k)=>{if(!k)ctx.moveTo(...point(a));else ctx.lineTo(...point(a))});ctx.closePath();stroke(color[0],2)}
+ if(row[7])for(const k of [1,2]){
+    if(!ck[k])continue;
+    const c=sets[k][0],dist=q=>Math.hypot(q[0]-c[0],q[1]-c[1]);
+    const near=sets[k].slice(1).sort((a,b)=>dist(a)-dist(b))[0];
+    ctx.beginPath();ctx.setLineDash(k===2?[16,12]:[]);ctx.moveTo(...point(c));ctx.lineTo(...point(near));stroke(color[k],4);ctx.setLineDash([]);
+ }
+ sets.forEach((v,k)=>{if(ck[k])v.forEach((p,a)=>{if(!p)return;let [x,y]=point(p),rr=[10,16,22][k]+(a?0:4);ctx.beginPath();
+ if(k===0){ctx.moveTo(x-rr,y);ctx.lineTo(x+rr,y);ctx.moveTo(x,y-rr);ctx.lineTo(x,y+rr)}
+ if(k===1)ctx.arc(x,y,rr,0,Math.PI*2);if(k===2)ctx.rect(x-rr,y-rr,2*rr,2*rr);stroke(color[k],3.7)})});
+ const start=44;ctx.beginPath();ctx.moveTo(start,848);ctx.lineTo(start+200*scale/pm,848);stroke('white',7);ctx.fillStyle='white';ctx.lineWidth=6;ctx.strokeStyle='#08242a';ctx.font='600 25px system-ui';ctx.strokeText('200 pm',start,822);ctx.fillText('200 pm',start,822);
+ const k=$('v').getContext('2d'),halfw=345,hh=181;
+ const radius=Math.max(40,Math.ceil((Math.max(...vs.filter(Boolean).flat().map(x=>Math.abs(x)))+14)/10)*10),fac=145/radius;
+ function shift(p){return [halfw+p[0]*fac,hh+p[1]*fac]}
+ k.fillStyle='#f6f7f5';k.fillRect(0,0,690,370);k.strokeStyle='#a5bcbc';k.lineWidth=2;k.beginPath();k.moveTo(halfw,18);k.lineTo(halfw,349);k.moveTo(40,hh);k.lineTo(650,hh);k.stroke();
+ k.font='23px system-ui';k.fillStyle='#345555';k.fillText('+'+radius+' pm',halfw+12,351);k.fillText('x →',608,165);k.fillText('y ↓',halfw+12,39);
+ if(ck[0]){k.strokeStyle=paper[0];k.setLineDash([6,6]);k.beginPath();k.arc(...shift(vs[0]),10*fac,0,2*Math.PI);k.stroke();k.setLineDash([])}
+ for(let m=0;m<3;m++){if(!vs[m]||!ck[m])continue;
+ let [x,y]=shift(vs[m]);k.strokeStyle=paper[m];k.lineWidth=4;k.beginPath();k.moveTo(halfw,hh);k.lineTo(x,y);k.stroke();k.beginPath();if(m===2)k.rect(x-8,y-8,16,16);else k.arc(x,y,m===0?12:6,0,2*Math.PI);k.stroke()}
+ $('metrics').innerHTML=vs.map((v,q)=>'<tr><th style="color:'+paper[q]+'">'+lab[q]+'</th>'+[0,1].map(a=>'<td>'+(v?v[a].toFixed(2):'—')+'</td>').join('')+'<td>'+(v&&q?row[q+2].toFixed(2):'—')+'</td></tr>').join('');
+ $('field').textContent=f+' / row '+unit+' / '+pm+' pm per pixel';
+ $('outcome').textContent=explain[cls][0];$('desc').textContent=explain[cls][1];
+ $('caption').textContent='Raw intensity window. The outlined quadrilateral joins the fitted corners. On exact sets, lines point to the closest corner. Gold is raw and dashed pink is smoothed.';
+ $('stats').textContent='Case '+(j+1)+' of '+list.length.toLocaleString('en-US')+' in this selection.';
+ $('info').textContent=row[7]?(row[6]?'A different one of the same four corners became closer.':'No strict change among these four corners.'):'Only exact five-site matches enter the closest-neighbour comparison.';
+ $('im').setAttribute('aria-label',f+' row '+unit+'. '+$('desc').textContent)
+}
+reset();
+</script></html>

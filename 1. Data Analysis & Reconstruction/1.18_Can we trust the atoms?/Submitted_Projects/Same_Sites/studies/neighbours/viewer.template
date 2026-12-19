@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Which pair failed? · Same Sites</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;background:#f4f3ee;color:#192f34;font:16px/1.53 system-ui,sans-serif;max-width:1180px;padding:24px clamp(14px,4vw,48px)}
+header{display:flex;justify-content:space-between;align-items:center;font-size:.81rem;font-weight:650;letter-spacing:.11em;text-transform:uppercase;border-bottom:1px solid #b5c5c3;padding-bottom:14px}
+h1{font:500 clamp(31px,5vw,51px)/1.07 Georgia,serif;letter-spacing:-.03em;margin:23px 0 10px}
+p{margin:5px 0 15px;max-width:80ch}h2{font-size:21px;line-height:1.28;margin:0 0 11px}select,button{font:inherit;background:white;border:1px solid #789194;border-radius:6px;padding:8px;color:inherit;min-width:0;max-width:100%}button{cursor:pointer;padding:9px 16px}button:hover{background:#dfeceb}
+nav{display:flex;gap:14px;flex-wrap:wrap;align-items:end;margin:18px 0}
+label{font-size:14px;font-weight:650}select{font-size:16px;display:block;margin-top:3px;font-weight:400;width:100%}
+nav label:first-child{width:min(360px,100%)}nav label:nth-child(2){flex:1;min-width:min(210px,100%)}nav div{display:flex;gap:8px}
+.grid{display:grid;grid-template-columns:1.15fr 1fr;gap:clamp(16px,3vw,40px);align-items:start}
+section{min-width:0}figure{margin:0}canvas{width:100%;height:auto;display:block;border-radius:8px;background:#0e1c20}
+aside{background:white;border:1px solid #cad4d0;padding:20px;border-radius:8px}
+small,footer,figcaption{color:#425c62;font-size:14px}footer{margin-top:24px;padding-top:15px;border-top:1px solid #bdcdcc}a{color:#0d6267}
+fieldset{display:flex;gap:16px;flex-wrap:wrap;border:0;padding:8px 0;margin:0}input{accent-color:#00695c;width:17px;height:17px;vertical-align:middle}
+dl{margin:15px 0 12px}dt,dd{margin:0}dl div{display:flex;justify-content:space-between;gap:8px;border-block-start:1px solid #dde5e4;padding:8px 0}dd{font-variant-numeric:tabular-nums;font-weight:650;white-space:nowrap}strong{color:#005d5a}#field{font:600 14px/1.5 ui-monospace,monospace;margin:0 0 12px;color:#10656a;overflow-wrap:anywhere}#key{display:flex;flex-wrap:wrap;gap:4px 15px;font-size:14px}#key b{font-size:18px;text-shadow:0 0 2px #123}
+@media(max-width:720px){body{padding-top:15px}.grid{grid-template-columns:1fr}nav{gap:9px}nav label:first-child{width:100%}aside{padding:15px}header{font-size:11px}h1{margin-top:14px}}
+</style>
+<header><span>Same Sites &nbsp; / &nbsp; 1.18</span><span>Wei &nbsp; · &nbsp; U-Net</span></header>
+<main><h1>Which spacing would you keep?</h1>
+<p>Inspect the gold pair on the raw image. Toggle the reference marks to see what the supplied coordinates support. All examples come from the earlier pixel model’s 11,162 selections.</p>
+<nav aria-label="Choose a case">
+<label>Recorded outcome<select id="reason"></select></label>
+<label>Image and raw pair<select id="case"></select></label>
+<div><button id="prev" aria-label="Previous image">←</button><button id="next" aria-label="Next image">→</button></div>
+</nav>
+<div class="grid"><section><figure><canvas id="view" width="920" height="920" role="img" aria-label="Raw intensity window with the selected pair"></canvas>
+<fieldset><label><input id="marks" type="checkbox" checked> Raw detections</label><label><input id="refs" type="checkbox" checked> References</label><label><input id="links" type="checkbox"> Filtered endpoints</label></fieldset>
+<figcaption id="caption"></figcaption></figure></section>
+<aside aria-live="polite"><div id="field"></div><h2 id="title"></h2><p id="why"></p><div id="key"></div><dl id="values"></dl><small id="count"></small></aside></div>
+<footer>One example per field and outcome, the middle record in original order (lower middle for an even count). Distances are in native pixels. The raw view uses the window’s 1st and 99th percentiles for display. Scoring uses the original coordinates and intensities. A missing annotation does not prove a false physical peak. <a href="results/wei-unet-pairs.csv">Read all 22,284 linked pairs</a> · <a href="https://doi.org/10.18126/E73H-3W6N">Wei et al.</a></footer>
+</main>
+<script>
+const data=__EMBED__;
+const $=id=>document.getElementById(id);
+const reasons={
+ordering:["Neighbour order changed","Both endpoints match reference sites. Even after we remove all unmatched reference sites, each endpoint has a closer neighbour. The red lines show closer sites that also had raw matches."],
+missing_competitor:["A closer site had no raw match","Both endpoints match. The reference graph rejects their edge. If we leave out sites without a raw match, the edge reappears."],
+no_reference:["An endpoint has no nearby label","At least one detection has no reference site within two pixels. Changing the assignment alone cannot cover both endpoints."],
+shared_only:["Both detections need one label","The two detections compete for the same single reference within the matching radius. Only one can use it."],
+alternative:["The assignment matters","A different maximum-cardinality assignment could match both endpoints. It may have a larger total distance. We retain the official assignment."],
+identity:["The filtered link lost its site","The raw assignments form a valid reference edge. At least one linked filtered detection does not retain the same assigned site."],
+spacing:["The distance changed too much","The assignments survive both reads, but the filtered length differs from the reference by more than 0.5 pixel."],
+usable:["The pair passed all checks","The same reference neighbours matched at both reads. The filtered separation is within 0.5 pixel of the reference. This checks agreement with labels."]};
+let list=[],id=0;
+function option(t,v){return new Option(t,v)}
+for(const [v,[t]]of Object.entries(reasons)){const n=data.filter(d=>d.why===v).reduce((a,d)=>a+d.count,0);if(n)$('reason').add(option(t+' · '+n.toLocaleString('en-US'),v))}
+function refresh(){list=data.filter(d=>d.why===$('reason').value);$('case').replaceChildren(...list.map((d,i)=>option(d.id+' · '+d.material+' · #'+d.edge,i)));go(0)}
+function go(i){id=(i+list.length)%list.length;$('case').selectedIndex=id;paint()}
+$('prev').onclick=()=>go(id-1);$('next').onclick=()=>go(id+1);$('case').onchange=e=>go(e.target.selectedIndex);$('reason').onchange=refresh;
+for (let key of ['refs','marks','links'])$(key).onchange=paint;
+function paint(){
+ const d=list[id],n=d.n,c=$('view'),g=c.getContext('2d'),img=document.createElement('canvas'),s=c.width/n;
+ img.width=n;img.height=n;const ctx=img.getContext('2d'),pix=ctx.createImageData(n,n),str=atob(d.image);
+ for(let i=0;i<str.length;i++){let p=4*i;pix.data[p]=pix.data[p+1]=pix.data[p+2]=str.charCodeAt(i);pix.data[p+3]=255}ctx.putImageData(pix,0,0);
+ g.fillStyle='#192e35';g.fillRect(0,0,c.width,c.height);let [a,b,w,h]=d.box;g.imageSmoothingEnabled=false;g.drawImage(img,a,b,w,h,a*s,b*s,w*s,h*s);
+ const tx=x=>(x+.5)*s, gold='#ffcf45',blue='#6decff',red='#ff8080',green='#87ff95';let key=[];
+ function stroke(color,width){g.lineWidth=width+3;g.strokeStyle='#071c23';g.stroke();g.lineWidth=width;g.strokeStyle=color;g.stroke()}
+ function dot([x,y],r,ink){g.beginPath();g.arc(tx(x),tx(y),r,0,2*Math.PI);stroke(ink,3)}
+ function line([p,q],ink){g.beginPath();g.moveTo(tx(p[0]),tx(p[1]));g.lineTo(tx(q[0]),tx(q[1]));stroke(ink,4)}
+ function cross([a,b],r,ink){let x=tx(a),y=tx(b);g.beginPath();g.moveTo(x-r,y);g.lineTo(x+r,y);g.moveTo(x,y-r);g.lineTo(x,y+r);stroke(ink,3)}
+ function add(t,col){key.push('<span><b style="color:'+col+'">●</b> '+t+'</span>')}
+ if($('marks').checked){d.raw.forEach(p=>dot(p,9,'white'));add('Raw detection','white')}
+ line(d.pair,gold);d.pair.forEach(p=>dot(p,16,gold));add('Raw pair',gold);
+ if($('refs').checked){for(let seg of d.closer)line(seg,red);d.labels.forEach(p=>cross(p,8,blue));d.missing.forEach(p=>cross(p,12,red));d.matched.forEach(p=>dot(p,22,blue));add('Reference (+), assigned pair (rings)',blue);add('Reference without a raw match (+)',red);if(d.closer.length)add('Closer reference (line)',red)}
+ if($('links').checked){d.links.forEach(p=>dot(p,6,green));add('Filtered detection',green)}
+ $('key').innerHTML=key.join('');
+ $('title').textContent=reasons[d.why][0];$('why').textContent=reasons[d.why][1];
+ $('field').textContent=d.id+' / edge '+d.edge+' / '+d.material;
+ const vals=[['Raw neighbour margin',d.gap],['Reference distance excess',d.excess===''?'':Math.max(0,d.excess)],['Larger distance to nearest label',d.distance],['Absolute filtered error',d.error===''?'':Math.abs(d.error)]];
+ $('values').innerHTML=vals.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+(v===''?'—':Number(v).toFixed(3)+' px')+'</dd></div>').join('');
+ $('count').textContent='Field '+(id+1)+' of '+list.length+' with this outcome. This field contributed '+d.count+(d.count===1?' pair.':' pairs.')+' A dash means no finite value was available for that check.';
+ $('caption').textContent=n+' × '+n+' px window. The origin is ('+d.origin.join(', ')+') in the full image. Dark teal marks the area outside the image.';
+ c.setAttribute('aria-label',$('field').textContent+'. '+$('why').textContent);
+}refresh();
+</script></html>

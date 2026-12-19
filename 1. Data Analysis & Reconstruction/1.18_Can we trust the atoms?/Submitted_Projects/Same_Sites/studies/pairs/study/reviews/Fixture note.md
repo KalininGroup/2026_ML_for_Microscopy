@@ -1,0 +1,1 @@
+The first manufactured test with duplicate coordinates exposed an invalid self-edge in the faster nearest-pair search. Put coincident rows through the explicit tie search. Retain the dense comparison on manufactured duplicates. No study predictions were read for this correction.

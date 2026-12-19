@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>AtomAudit: project summary</title>
+<style>
+@page{size:Letter;margin:0.5in 0.55in}
+*{box-sizing:border-box}
+body{font:8.6pt/1.33 "Helvetica Neue",Helvetica,Arial,sans-serif;color:#15171a;margin:0}
+h1{font-size:18pt;margin:0;line-height:1.12;letter-spacing:-.01em}
+.sub{color:#5a6068;font-size:9.2pt;margin:3px 0 7px}
+.bar{height:4px;background:#1f5fae;margin:0 0 8px}
+h2{font-size:9.8pt;margin:7px 0 2px;color:#1f5fae;break-after:avoid}
+p{margin:0 0 5px}
+ul{margin:0 0 4px;padding-left:13px}li{margin-bottom:1.5px}
+table{border-collapse:collapse;width:100%;font-size:7.9pt;margin:3px 0 5px}
+th,td{border-bottom:1px solid #e3e5e8;padding:2px 4px;text-align:left;vertical-align:top}
+th{color:#5a6068;font-weight:600}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.answer{background:#f3f6fa;border-left:4px solid #1f5fae;padding:6px 10px;margin:4px 0 6px}
+.answer p{margin:0 0 3px}
+figure{margin:3px 0 6px;break-inside:avoid}figure img{width:100%;display:block}
+figcaption{font-size:7.9pt;color:#5a6068;margin-top:2px}
+.cols{column-count:2;column-gap:18px}
+.cols h2:first-child{margin-top:0}
+.cols figure,.cols table,.cols li{break-inside:avoid}
+.tag{font-size:7pt;font-weight:700;color:#fff;background:#5a6068;border-radius:2px;padding:0 3px;letter-spacing:.03em;vertical-align:1px}
+.neg{background:#b0413e}
+.refs{font-size:7.6pt;color:#5a6068}
+.pb{break-before:page}
+b.k{color:#1f5fae}
+</style></head><body>
+<h1>AtomAudit — sharper is not always truer: auditing atomic-column loss in enhanced STEM</h1>
+<div class="sub">Microscopy Hackathon 3 · Challenge 1.18 “Can we trust the atoms?” (FZ Jülich) · Team: <i>[team names]</i> · Code: <i>[GitHub commit link]</i></div>
+<div class="bar"></div>
+
+<div class="answer">
+<p><b>Question.</b> When atomic columns are located in a denoised or enhanced STEM image, which measurements survive, where do they fail, and can the failures be flagged without the reference coordinates?</p>
+<p><b>Answer.</b> On real images, enhancement mostly <b>erases</b> real columns rather than inventing them, and the usual position-error metric hides it. AtomAudit asks the <b>raw</b> image what the enhanced read-out dropped. Fitted only on synthetic validation scenes and then frozen, it flags lost columns precisely on two independent experimental sets (47 of 51 lost columns recovered one-to-one on ParticleLocSeg, 96% of flags next to a lost column) and ranks which images to trust: on 94 Wei benchmark images, the most trusted half contains <b>4</b> failed images instead of <b>16</b> with the starter’s confidence. It works with any enhancer and needs no new network.</p>
+</div>
+
+<div class="cols">
+<h2>Protocol (frozen before scoring the test sets)</h2>
+<ul>
+<li><b>One fixed atom finder</b> for every method: the starter’s local-maxima/centroid read-out with its default parameters, 2-px one-to-one matching, image failure = F1 &lt; 0.8. A test proves our faster implementation gives output identical to the starter’s.</li>
+<li><b>Ten enhancements</b>: raw, Gaussian σ = 0.5/1/2, median, total variation, wavelet, non-local means, bilateral, BM3D. Strengths follow a noise estimate, never the references.</li>
+<li><b>Training</b>: synthetic validation only (96 ParticleLocSeg noise-ladder scenes × 12 noise levels, the starter’s scene-grouped split). Models and thresholds are then frozen.</li>
+<li><b>Three test sets, reported separately</b>: synthetic test (404 scenes × 12 = 4,848 images), the 10 ParticleLocSeg experimental images, and the Wei atom-locating benchmark (94 images, 25 materials, 64 label groups; checksum-identical to the starter’s audited copy). Every confidence interval resamples whole scenes or label groups.</li>
+</ul>
+
+<h2>Finding 1 — enhancement erases columns <span class="tag">MEASURED</span></h2>
+<figure><img src="../outputs/report/figures/key_overlay_experimental.png" alt="">
+<figcaption>Real ParticleLocSeg image 00003. Gaussian σ=1 (right) loses columns on the nanoparticle, where a missing column would be read as a vacancy or step. Magenta × = AtomAudit review candidates. The 6 “extra” columns lie on the frame, where references omit truncated columns.</figcaption></figure>
+<p>On the 10 experimental images, recall for columns 8–10 px apart falls from <b>0.968</b> (raw) to <b>0.895</b> (σ=1) and <b>0.653</b> (σ=2). Pooled F1 drops 0.944 → 0.927 (Δ −0.016, 95% CI −0.025 to −0.006). Yet matched-only position error <i>improves</i> (0.410 → 0.261 px): it is potentially affected by selection bias, because the hardest columns are the ones removed. 94–100% of experimental “extra” columns sit within 2 px of the frame; interior extras are 0–3 per method. On noise-dominated synthetic data the sign flips: σ=1 raises F1 0.829 → 0.956. Whether to enhance depends on the image.</p>
+
+<h2>Finding 2 — the raw image knows what was lost <span class="tag">MEASURED</span></h2>
+<p>Permissive raw-image candidates with no detection within 2 px are scored by a small gradient-boosted model (raw matched-filter z, prominence, local gap, frame distance). We report <b>precision</b> (flags within 2 px of a lost reference column) and <b>distinct recovery</b> (flags matched one-to-one, so each lost column counts once).</p>
+<figure><img src="../outputs/report/figures/key_audit.png" alt="">
+<figcaption>Same frozen audit on every set. Inside the training scale the flags are precise; recovery is high on ParticleLocSeg but low on Wei, where most lost columns produce no raw candidate. Above 14 px spacing the audit fails.</figcaption></figure>
+<table>
+<tr><th>Set, pipeline</th><th class="n">Flags</th><th class="n">Near a lost col.</th><th class="n">Recovered</th><th class="n">AUROC</th></tr>
+<tr><td>ParticleLocSeg, σ=1</td><td class="n">50</td><td class="n">48</td><td class="n">47 / 51</td><td class="n">0.991</td></tr>
+<tr><td>ParticleLocSeg, σ=2</td><td class="n">117</td><td class="n">114</td><td class="n">113 / 118</td><td class="n">0.996</td></tr>
+<tr><td>Wei ≤14 px*, σ=2</td><td class="n">395</td><td class="n">388</td><td class="n">384 / 2,776</td><td class="n">0.939</td></tr>
+<tr><td>Wei all 94, σ=2</td><td class="n">503</td><td class="n">432</td><td class="n">428 / 6,785</td><td class="n">0.787</td></tr>
+<tr><td>Synthetic test, σ=1</td><td class="n">20,749</td><td class="n">9,985</td><td class="n">9,419 / 22,454</td><td class="n">0.941</td></tr>
+</table>
+<p style="font-size:7.8pt;color:#5a6068">*Stratum defined from reference spacing, for analysis only; at inference the tool estimates spacing itself and warns outside 7.7–16 px.</p>
+</div>
+
+<div class="pb"></div>
+<div class="cols">
+<h2>Finding 3 — knowing which images to trust <span class="tag">MEASURED</span></h2>
+<p>Image confidence is an <b>estimated F1</b> = 2Σp<sub>true</sub> / (N + Σp<sub>true</sub> + Σp<sub>missed</sub>), combining a per-column trust ranking score (raw z, bootstrap persistence and scatter of the whole enhance→detect pipeline, agreement with raw detection, spacing, frame distance) with the audit’s expected missed columns. It is a ranking score, not a calibrated probability.</p>
+<figure><img src="../outputs/report/figures/key_wei_ranking.png" alt="">
+<figcaption>Wei, all 94 images, Gaussian σ=2 (36 failures). Accepting images in order of confidence, AtomAudit accepts only 4 failures among its 56 most trusted images; the starter confidence accepts 12 by 25% and 16 by 50%. At 75% the advantage disappears (17 vs 19).</figcaption></figure>
+<ul>
+<li><b>Wei σ=2</b>: AURC 0.437 (starter) → <b>0.165</b> (oracle 0.087). Reliable images among the top 25%: 12 → 20 of 24.</li>
+<li><b>Ablation (frozen models, re-scored)</b>: removing the audit term (trust only) gives AURC 0.374; the audit term is worth ΔAURC −0.210 [−0.279, −0.020]. TV: −0.067 [−0.104, −0.001]; σ=1: −0.083 [−0.133, +0.015] (CI includes 0); raw: no gain.</li>
+<li><b>Synthetic test</b>: within 0.002–0.011 AURC of the oracle for every method (starter 0.075–0.249). Per-column trust AUROC 0.93–0.97 vs 0.39–0.68 for the starter score.</li>
+<li><b>Learned audit vs raw z alone</b> at the same flag budget: more lost columns found everywhere (Wei σ=2: 428 vs 380; synthetic σ=1: 9,419 vs 7,309). <span class="tag neg">MIXED</span> But on Wei raw z ranks the full candidate list better (AUROC 0.80–0.87 vs 0.68–0.79): the learned model is a better <i>review list</i>, not a uniformly better ranking.</li>
+</ul>
+
+<h2>The tool</h2>
+<p><code>python -m trustatoms.infer image.npy</code> runs the checksum-pinned release model on one image and writes challenge-format coordinates with a trust ranking score per column, a review list of possible missed columns, an overlay and <code>report.json</code> (status <code>ok</code> / <code>review</code> / <code>invalid_input</code>; scale warning from an autocorrelation spacing estimate). <code>python -m trustatoms.reproduce_experimental</code> reruns it on the public images through the official scorer and matches the shipped numbers exactly.</p>
+
+<h2>Honest negatives and limits <span class="tag neg">LIMITATION</span></h2>
+<ul>
+<li><b>Recovery on Wei is low</b> (6% overall, 14% in scale): most lost columns leave no raw candidate. Above 14 px spacing the audit fails (AUROC 0.55).</li>
+<li><b>ParticleLocSeg has no failed images</b>, so image ranking is tested on Wei (64 label groups) and synthetic data only.</li>
+<li><b>References are not physical truth</b>; scores are rankings, not calibrated uncertainty (Wei estimated-F1 MAE 0.12–0.31).</li>
+<li><b>Exploratory, not headline</b>: adding flags back raises ParticleLocSeg F1 (0.927 → 0.960) but not synthetic σ=1; a raw/σ=1 noise gate gains only +0.0025 on synthetic and does not beat always-smooth on Wei.</li>
+<li>Synthetic training scenes are procedural lattices; conclusions cover these ten methods and this read-out.</li>
+</ul>
+
+<h2>What is new</h2>
+<p>Denoising networks for low-SNR nanoparticle TEM have been built and evaluated before (Vincent et al. 2021). AtomAudit does not propose a better denoiser. It <b>detects reference-supported enhancement omissions from raw STEM evidence and prioritizes images whose column measurements warrant acceptance or human review, without requiring a new enhancement network</b>, and it shows that matched-only error can reward enhancements that delete columns.</p>
+
+<h2>Reproducibility</h2>
+<p>Public code with README, executed notebook, pinned environment, model card and checksummed model. 39 tests (identity with the starter detector, scene-grouped splits, official scorer, invalid input, model tampering); CI runs the tests and the experimental reproduction. Full pipeline: <code>python -m trustatoms.pipeline</code> (~1.5 h on 4 cores).</p>
+
+<p class="refs"><b>Data and references.</b> ParticleLocSeg: H. Eliasson, Zenodo doi:10.5281/zenodo.10887716 (CC BY 4.0); Eliasson &amp; Erni, npj Comput. Mater. (2024), doi:10.1038/s41524-024-01360-0. Wei benchmark: Wei, Blaiszik, Morgan, Voyles, Materials Data Facility doi:10.18126/E73H-3W6N; Microsc. Microanal. 29(2), 552–562 (2023). Vincent et al., Microsc. Microanal. (2021), doi:10.1017/S1431927621012678. Starter: DL4EM/michack3-trustworthy-atoms (MIT).</p>
+</div>
+</body></html>

@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Same Sites · Displacement check</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;background:#f5f4ed;color:#172e32;font:16px/1.45 system-ui,sans-serif;max-width:1180px;padding:24px}
+header{display:flex;justify-content:space-between;font:600 12px monospace;letter-spacing:1px;border-bottom:1px solid #aeb8b6;padding:8px 0}
+h1{font:500 clamp(31px,4vw,47px)/1.08 Georgia;margin:20px 0 8px}h2{font-size:20px;margin:6px 0 12px}
+p{margin:8px 0 16px}label,button,select{font:inherit}button,select{border:1px solid #839895;background:white;border-radius:6px;color:#142e33;padding:8px 12px;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:#153d42;color:white}button:disabled{opacity:.55}
+.controls,.legend,.buttons{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
+main{display:grid;grid-template-columns:1.55fr 1fr;gap:22px;align-items:start}
+canvas{display:block;width:100%;height:auto;background:black;border-radius:5px}
+#overview{cursor:crosshair;touch-action:manipulation}
+#detail{max-width:270px;margin:auto}aside{background:white;border:1px solid #d5dad5;padding:16px;border-radius:9px}
+small,.small{font-size:14px;color:#415b5b}.legend span{display:inline-block;font-size:14px;font-weight:650;padding:4px 8px;border-radius:5px}
+.a{background:#a7f1e7}.r{background:#ffe5a0}.h{background:#ffc2cb}
+.flex{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #dde4de;padding:7px 0}
+strong{font-variant-numeric:tabular-nums}#truth{background:#edf3f0;padding:10px;border-radius:5px;margin:7px 0}
+#flag{font-size:14px;font-weight:600;padding:6px 9px;border-radius:5px}
+footer{padding-top:12px;border-top:1px solid #aeb8b6;margin-top:22px;font-size:14px}
+@media(max-width:740px){body{padding:12px}main{grid-template-columns:1fr;gap:8px}header{font-size:10px}#detail{max-width:220px}label{font-size:14px}button,select{padding:7px;font-size:14px}}
+</style></head>
+<body><header><span>SAME SITES &nbsp; / &nbsp; 1.18</span><span>STEM &nbsp; · &nbsp; 5 SITES</span></header>
+<h1>Which displacement needs a second look?</h1>
+<p id="lead"></p>
+<div class="controls"><label>Field <select id="field"></select></label><label>Show <select id="filter"><option value="-1">All estimates</option><option value="0">Below tolerance</option><option value="1">Review</option><option value="2">High risk</option></select></label>
+<button id="prev" aria-label="Previous cell">←</button><button id="next" aria-label="Next cell">→</button><button id="reveal" aria-pressed="false">Reveal reference</button></div>
+<main><section><canvas id="overview" width="1024" height="1024" aria-label="Raw intensity image with predicted risk markers"></canvas>
+<div class="legend"><span class="a" id="a"></span><span class="r" id="r"></span><span class="h" id="h"></span></div>
+<p class="small" id="legend"></p>
+<p class="small" id="rate"></p></section>
+<aside><h2 id="name">Select a cell</h2>
+<canvas id="detail" width="420" height="420" aria-label="Selected cell showing its centre and four surrounding sites"></canvas>
+<p class="small">White lines join the five filtered detections. The background shows the raw image.</p>
+<div id="flag"></div>
+<div class="flex">Predicted error <strong id="est"></strong></div>
+<div class="flex">Upper radius, 90% target <strong id="upper"></strong></div>
+<div class="flex">Measured vector (x, y) <strong id="vector"></strong></div>
+<div id="truth" hidden></div>
+<p class="small">The radius describes error in a two-dimensional vector. It does not certify the five site identities. The 10 pm tolerance is a study choice. Verify every decision.</p>
+</aside></main>
+<footer id="source"></footer>
+<script>
+const data=__PAYLOAD__, $=s=>document.getElementById(s), fields=data.fields, im=new Image();
+let f,rows=[],idx=0,show=false;
+const palette=['#4bf9e6','#ffd157','#ff738b'], cats=['Below tolerance','Review','High risk'], css=['a','r','h'];
+const cat=p=>p.u<=10?0:p.m<=10?1:2, pm=n=>n.toFixed(2)+' pm';
+$('lead').textContent=data.intro;$('source').textContent=data.source;
+for(const [i,t] of fields.entries())$('field').add(new Option(t.name,i));
+$('reveal').hidden=!data.labeled;
+function load(){ f=fields[+$('field').value];im.onload=filter;im.src=f.src }
+function filter(){idx=0;rows=f.points.filter(p=>+$('filter').value<0||cat(p)==+$('filter').value);draw()}
+function draw(){
+ const p=rows[idx], c=$('overview'),ct=c.getContext('2d'), n=1024;
+ c.height=Math.round(n*im.height/im.width);
+ ct.drawImage(im,0,0,n,c.height);const s=n/im.width;
+ let counts=[0,0,0];for(const q of f.points)counts[cat(q)]++;
+ css.forEach((v,i)=>$(v).textContent=['○ ','△ ','× '][i]+cats[i]+' · '+counts[i]);
+ for(const q of rows){
+   const x=(q.z[0][0]+.5)*s,y=(q.z[0][1]+.5)*s,r=Math.max(2.6,Math.min(7,s*2.7)),kind=cat(q);
+   ct.beginPath();if(kind==0)ct.arc(x,y,r,0,Math.PI*2);
+   else if(kind==1){ct.moveTo(x,y-r);ct.lineTo(x-r,y+r);ct.lineTo(x+r,y+r);ct.closePath()}
+   else{ct.moveTo(x-r,y-r);ct.lineTo(x+r,y+r);ct.moveTo(x-r,y+r);ct.lineTo(x+r,y-r)}
+   ct.strokeStyle='#0009';ct.lineWidth=5;ct.stroke();ct.strokeStyle=palette[kind];ct.lineWidth=2.7;ct.stroke()
+ }
+ $('legend').textContent='Select a marker or use the arrows. The circle means the upper radius is at most 10 pm. The triangle means only the point estimate is within tolerance. The cross means both exceed it.';
+ $('rate').textContent='Scale '+f.scale+' pm/px · '+rows.length+' displayed of '+f.points.length+' linked queries.';
+ $('prev').disabled=$('next').disabled=!p;
+ const d=$('detail'),g=d.getContext('2d'); g.clearRect(0,0,420,420);
+ $('truth').hidden=!show||!p;
+ if(!p){$('name').textContent='No matching cells';$('flag').textContent='Choose another filter.';$('flag').className='';for(const k of ['est','upper','vector'])$(k).textContent='—';return}
+ const [x,y]=p.z[0],w=64*15.625/f.scale;
+ ct.beginPath();ct.arc((x+.5)*s,(y+.5)*s,16,0,2*Math.PI);ct.lineWidth=3;ct.strokeStyle='#fff';ct.stroke();
+ g.drawImage(im,x+.5-w/2,y+.5-w/2,w,w,0,0,420,420);
+ for(let [a,b] of p.z){
+    a=210+(a-x)*420/w;b=210+(b-y)*420/w;
+    g.beginPath();g.moveTo(210,210);g.lineTo(a,b);g.strokeStyle='white';g.lineWidth=1.5;g.stroke();
+    g.beginPath();g.arc(a,b,7,0,2*Math.PI);g.fillStyle=palette[cat(p)];g.fill();g.stroke()
+ }
+ $('name').textContent='Cell '+p.id+' · '+(idx+1)+' of '+rows.length;
+ $('flag').textContent=cats[cat(p)]+' · Experimental estimate';$('flag').className=css[cat(p)];
+ $('est').textContent=pm(p.m);$('upper').textContent=pm(p.u);$('vector').textContent='('+p.v.map(a=>a.toFixed(1)).join(', ')+') pm';
+ if(show&&data.labeled){
+   $('truth').textContent='Fitted discrepancy '+pm(p.e)+'. '+(p.e<=p.u?'Inside':'Outside')+' the radius. '+(p.ok?'All five sites match.':'Site identity failed.')+' '+(p.ok&&p.e<=10?'Usable.':'Outside the acceptance rule.');
+   const yes=rows.filter(q=>q.e<=q.u).length,good=rows.filter(q=>q.ok&&q.e<=10).length;
+   $('rate').textContent+=' '+yes+' inside the predicted radius. '+good+' usable with the right sites and ≤10 pm error.'
+ }
+}
+$('field').onchange=load;$('filter').onchange=filter;
+function step(i){if(rows.length){idx=(idx+i+rows.length)%rows.length;draw()}}
+$('next').onclick=()=>step(1);$('prev').onclick=()=>step(-1);
+$('reveal').onclick=()=>{show=!show;$('reveal').setAttribute('aria-pressed',String(show));$('reveal').textContent=show?'Hide reference':'Reveal reference';draw()};
+$('overview').onclick=ev=>{if(!rows.length)return;const box=ev.target.getBoundingClientRect(),x=(ev.clientX-box.left)*im.width/box.width-.5,y=(ev.clientY-box.top)*im.height/box.height-.5;
+ let best=Infinity;rows.forEach((p,i)=>{const a=Math.hypot(p.z[0][0]-x,p.z[0][1]-y);if(a<best){best=a;idx=i}});draw()};
+load();
+</script></body></html>

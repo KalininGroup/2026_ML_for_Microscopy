@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Una confianza con garantía</title>
+<meta name="claude:search" content="Explicación didáctica de la propuesta de confianza conformal del equipo para el reto 1.18: el detector de átomos no cambia, solo se cambia la columna image_confidence por un score entrenado en sintético y certificado con Clopper-Pearson. Incluye demo interactiva del panel de vistas, calculadora de la garantía en vivo, gráfica de riesgo-cobertura real (AUROC 0.984 vs 0.611) y resultados en las 10 imágenes experimentales.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@300;400;500;600&family=Barlow+Semi+Condensed:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light;--paper:#fff;--ink:#1e1e1e;--ink2:#4a4a4a;--muted:#6f6f6f;--rule:#cfcfcf;--soft:#f4f4f4;--c1:#6475e0;--c2:#f27fa0;--c3:#5fd3d3;--c4:#f0d43a;--c5:#3ed98a;--bad:#d9433f;--sans:"Barlow","Segoe UI",system-ui,sans-serif;--cond:"Barlow Semi Condensed","Barlow","Arial Narrow",sans-serif}
+*{box-sizing:border-box;min-width:0}html{scroll-padding-top:60px;scroll-behavior:smooth}
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.55 var(--sans);overflow-x:clip}
+h1,h2,h3,p,figure{margin:0}h1,h2,h3{font-weight:300;line-height:1.05;text-wrap:balance}
+nav{position:sticky;top:0;z-index:9;background:#fff;border-bottom:1px solid var(--ink);display:flex;overflow-x:auto;padding:0 max(3vw,16px)}
+nav a{flex:none;font:500 .95rem var(--cond);color:var(--ink2);text-decoration:none;padding:13px 12px;border-bottom:3px solid transparent}nav a:hover{color:var(--ink);border-color:var(--ink)}
+.doc{max-width:1160px;margin:auto;padding:0 max(3vw,16px) 80px}
+header{padding:36px 0 28px;display:grid;gap:14px}h1{font-size:clamp(2.7rem,7vw,5.2rem);letter-spacing:-.015em;line-height:.95}
+.sub{font-size:clamp(1.15rem,2.2vw,1.45rem);font-weight:300;color:var(--ink2);max-width:56ch}
+section{padding-top:64px;display:grid;gap:24px}
+section>h2{font-size:clamp(1.9rem,4vw,2.9rem);border-top:1px solid var(--ink);padding-top:16px;position:relative}section>h2::before{content:"";position:absolute;top:-1px;left:0;width:84px;height:5px;background:var(--c)}
+h3{font-size:1.45rem;font-weight:400}.t{max-width:66ch;color:var(--ink2)}.t b,.card b{color:var(--ink)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}.three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}.four{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px}
+.card{border-top:4px solid var(--c);padding-top:10px;display:grid;gap:6px;align-content:start}.card p{color:var(--ink2);font-size:1rem;line-height:1.45}.big{font-size:2.5rem;font-weight:300;line-height:1}
+.lab{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:32px;align-items:center;background:#111;color:#fff;margin:0 calc(50% - 50vw);padding:32px max(3vw,16px,calc(50vw - 580px + 3vw))}
+.lab p{color:#d0d0d0}canvas{display:block;width:100%;aspect-ratio:1;background:#000;image-rendering:pixelated}.side{display:grid;gap:18px;align-content:start}
+.state{font-size:clamp(1.6rem,3vw,2.3rem);font-weight:300;line-height:1.1;min-height:2.3em}.cnt{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.cnt div{border-top:4px solid var(--c);padding-top:6px;font-size:.95rem;color:#d0d0d0;line-height:1.25}.cnt b{display:block;font-weight:300;font-size:2.4rem;color:#fff;line-height:1.05;font-variant-numeric:tabular-nums}
+label{font:500 1.05rem var(--cond)}input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:44px;background:none;margin:0;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:6px;background:linear-gradient(90deg,var(--c5),var(--c4),var(--bad))}input[type=range]::-moz-range-track{height:6px;background:linear-gradient(90deg,var(--c5),var(--c4),var(--bad))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-10px;background:#fff;border:3px solid #1e1e1e;border-radius:50%;box-shadow:0 0 0 2px #fff}input[type=range]::-moz-range-thumb{width:22px;height:22px;background:#fff;border:3px solid #1e1e1e;border-radius:50%}
+.ends{display:flex;justify-content:space-between;font-size:.95rem;color:#bbb;margin-top:-8px}
+.btns{display:flex;flex-wrap:wrap;gap:8px}button{font:500 1rem var(--cond);min-height:44px;padding:8px 15px;border:1px solid currentColor;background:none;color:inherit;cursor:pointer}button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}.lab button[aria-pressed=true]{background:#fff;color:#111}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid var(--c1);outline-offset:2px}
+.q{font-size:clamp(1.7rem,4.2vw,3rem);font-weight:300;line-height:1.12;max-width:24ch}.q+p{max-width:60ch}
+figcaption{font-size:1rem;color:var(--ink2);padding-top:8px}
+.bars{display:grid;gap:9px}.bars>div{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 3.6em;gap:12px;align-items:center;line-height:1.2}.bars i{display:block;height:20px;background:#b9b9b9}.bars .hi i{background:var(--k,var(--c1))}.bars .hi{font-weight:600}.bars b{font-weight:500;font-variant-numeric:tabular-nums}
+.flow{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:34px}.flow>div{position:relative;display:grid;gap:8px;align-content:start;font-size:1rem;line-height:1.4;color:var(--ink2)}.flow>div:not(:last-child)::after{content:"→";position:absolute;right:-28px;top:calc(50% - 2.8em);font-size:1.6rem;color:var(--ink)}.flow b{color:var(--ink);font-weight:600;font-size:1.08rem;line-height:1.2}.flow span b{font-size:inherit;line-height:inherit}
+.flow pre{margin:0;font:500 .95rem/1.5 ui-monospace,Consolas,monospace;background:var(--soft);aspect-ratio:1;padding:12px;overflow:hidden;color:var(--ink);display:flex;align-items:center}
+.note{background:var(--soft);padding:14px 16px;max-width:76ch;font-size:1rem;color:var(--ink2)}
+.steps{display:grid;gap:0;margin:0;padding:0;list-style:none}.steps li{display:grid;grid-template-columns:7.5em minmax(0,1fr);gap:16px;border-top:1px solid var(--rule);padding:12px 0}.steps b{font-weight:600}
+.scroll{overflow-x:auto}.scroll svg{display:block;width:100%;min-width:640px;height:auto}svg text{font-family:var(--sans);fill:var(--ink)}
+table{border-collapse:collapse;width:100%;max-width:760px;font-size:1rem}th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--rule)}th{font:600 .95rem var(--cond);color:var(--ink2);white-space:nowrap}td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}tr.ok td:last-child{color:#128a4f;font-weight:600}
+.calc{background:#111;color:#fff;margin:0 calc(50% - 50vw);padding:30px max(3vw,16px,calc(50vw - 580px + 3vw));display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:32px;align-items:center}
+.calc p{color:#d0d0d0}.calc .out{display:grid;gap:10px}.calc .big2{font-size:clamp(2.2rem,5vw,3.4rem);font-weight:300;line-height:1;font-variant-numeric:tabular-nums}
+.verdict{font:600 1.15rem var(--cond);padding:10px 14px;border:2px solid currentColor;display:inline-block}
+.good{color:#3ed98a}.bad{color:#ff7b78}
+@media(max-width:820px){.flow>div{grid-template-rows:auto 1fr}.lab,.two,.calc{grid-template-columns:minmax(0,1fr)}.three{grid-template-columns:minmax(0,1fr)}.four{grid-template-columns:repeat(2,minmax(0,1fr))}.flow{grid-template-columns:minmax(0,1fr);gap:30px}.flow>div{grid-template-columns:110px minmax(0,1fr)}.flow>div>:first-child{grid-row:span 2}.flow>div:not(:last-child)::after{content:"↓";right:auto;left:46px;top:auto;bottom:-32px}.flow pre{font-size:.72rem;padding:7px}.bars>div{grid-template-columns:minmax(0,9em) minmax(0,1fr) 3.2em;font-size:.98rem}.steps li{grid-template-columns:minmax(0,1fr);gap:2px}}
+</style></head><body>
+<nav aria-label="Secciones"><a href="#problema">El problema</a><a href="#idea">La idea</a><a href="#como">Cómo funciona</a><a href="#resultados">Resultados</a><a href="#garantia">La garantía, en vivo</a><a href="#sigue">Qué sigue</a></nav>
+<div class="doc">
+
+<header id="problema"><h1>Una confianza con garantía</h1><p class="sub">Nuestro método no toca el buscador de átomos: solo cambia la columna <b>image_confidence</b>. Mueve el deslizador y mira qué columnas dejan de ser estables cuando la imagen empeora.</p></header>
+
+<div class="lab"><canvas id="cv" width="128" height="128" role="img" aria-label="Simulación de columnas atómicas con ruido ajustable y detección de estabilidad"></canvas>
+<div class="side"><div class="state" id="st" aria-live="polite"></div>
+<div><label for="nz">Ruido (pocos electrones)</label><input id="nz" type="range" min="0" max="100" value="12" step="1"><div class="ends"><span>Imagen limpia</span><span>Casi solo ruido</span></div></div>
+<div class="cnt"><div style="--c:var(--c1)"><b id="tot"></b>columnas vistas</div><div style="--c:var(--c5)"><b id="ok"></b>estables</div><div style="--c:var(--bad)"><b id="un"></b>inestables</div></div>
+<div class="btns"><button id="sc">Otra escena</button><button id="mk" aria-pressed="true">Marcar columnas</button></div>
+<p style="font-size:.95rem">Verde: la columna aparece en casi todas las <b>vistas</b> (suavizados y ruido distintos) y no se mueve. Rojo: cambia de parecer entre vistas — ahí no confíes.</p></div></div>
+
+<section id="idea" style="--c:var(--c2)"><h2>El problema: la confianza que traía el starter no servía</h2>
+<p class="t">El starter ordena las imágenes por una <b>mediana de prominencias locales</b>: cuánto destaca cada pico sobre su entorno. Es un buen indicador de que la imagen tiene picos claros, pero <b>no es una probabilidad</b> y nadie la había calibrado. En las 6000 imágenes del test oficial:</p>
+<div class="two"><div class="card" style="--c:var(--bad)"><h3>Confianza sin calibrar</h3><p>Ordenando por esa confianza y reteniendo el 25 % de las imágenes, <b>19 % de las aceptadas fallan</b> (F1 &lt; 0.8). Casi lo mismo que elegir al azar.</p></div>
+<div class="card" style="--c:var(--c5)"><h3>¿Qué mide el AUROC?</h3><p>Puntuación de 0 a 1: <b>0,5 = lanzar una moneda</b> al distinguir buenas de malas; 1,0 = perfecto. Es el número que usamos para comparar confianzas.</p></div></div>
+<h3>Nuestra confianza vs la del starter (test oficial, 4848 imágenes)</h3>
+<div class="bars" style="--k:var(--c5)"><div class="hi"><span>confstem (nuestra)</span><i style="width:98.4%"></i><b>0,984</b></div><div><span>starter (prominencia)</span><i style="width:61.1%"></i><b>0,611</b></div></div>
+<p class="note">Y no solo ordena mejor: <b>da una cota</b>. Si aceptamos las imágenes con score por encima del umbral, podemos afirmar "menos del 10 % fallan" <b>con un 95 % de probabilidad</b>. Esa es la idea de todo el método.</p></section>
+
+<section id="como" style="--c:var(--c5)"><h2>Cómo funciona, en cinco pasos</h2>
+<p class="t">El buscador de átomos del starter está <b>congelado</b>: mismos parámetros, mismas imágenes. Lo único que cambia es cómo puntúamos cada imagen.</p>
+<div class="flow">
+<div><pre>1 imagen
+cruda</pre><b>1. Entra la imagen</b><span>La toma tal cual sale del microscopio. Sin limpiar.</span></div>
+<div><pre>11 vistas
+suavizado
+ruido
++0,5 px</pre><b>2. Se mira desde 11 vistas</b><span>Escaleras de suavizado, ruido del tamaño del que la imagen ya tiene, y desplazamientos de medio píxel. Arriba, el demo interactivo.</span></div>
+<div><pre>σ̂  ρ̂x
+persistencia
+deriva
+densidad</pre><b>3. Se miden 11 señales</b><span>Ninguna necesita la respuesta exacta: ruido, correlación, fracción de columnas que aguantan en las vistas, cuánto se mueven…</span></div>
+<div><pre>11 números
+↓
+0,91</pre><b>4. Regresión logística</b><span>Un modelo minúsculo (doce pesos) que convierte esas señales en <b>P(imagen fallida)</b>. Entrenado solo en sintético, con escenas separadas.</span></div>
+<div><pre>umbral
+0,614
+✓ cota 7,7 %</pre><b>5. Calibración y garantía</b><span>El umbral se elige en validación y se <b>certifica</b> en un corte de calibración independiente con Clopper-Pearson. Ese número es el que viaja al CSV.</span></div>
+</div>
+<div class="three"><div class="card" style="--c:var(--c1)"><h3>Una sola vez</h3><p>Todo el ajuste y la calibración pasan <b>antes</b> de mirar las imágenes experimentales. Después, se congela el <code>config.json</code> y solo se infiere.</p></div><div class="card" style="--c:var(--c4)"><h3>Sin datos externos</h3><p>Solo el ladder sintético oficial del reto (6000 imágenes). Las 10 experimentales <b>nunca</b> se usan para entrenar ni calibrar.</p></div><div class="card" style="--c:var(--c3)"><h3>Compatible con todo</h3><p>Se aplica igual si la imagen entra cruda, con BM3D o con NAFNet: es una columna más del CSV, no un método nuevo de limpieza.</p></div></div></section>
+
+<section id="resultados" style="--c:var(--c3)"><h2>Resultados</h2>
+<h3>Si retenemos las imágenes más fiables, ¿cuántas fallan?</h3>
+<p class="t">Cada punto: al aceptar el X % de imágenes mejor puntuadas, qué porcentaje de ellas tiene F1 &lt; 0.8. <b>Más abajo es mejor.</b> Test oficial del reto, 4848 imágenes sintéticas.</p>
+<div class="scroll"><svg id="rc" viewBox="0 0 720 400" role="img" aria-label="Curva riesgo-cobertura: nuestra confianza mantiene el riesgo cerca de cero hasta el 50 por ciento de cobertura; la del starter rondaba el 20 por ciento desde el principio"></svg></div>
+<div class="two"><div class="card" style="--c:var(--c5)"><h3>Separación real del score</h3><p>Distribución de nuestro score en el test oficial: verdes = imágenes fiables, rojas = fallidas. Se separan casi sin solaparse.</p><svg id="hist" viewBox="0 0 480 260" role="img" aria-label="Histograma del score para imágenes fiables y fallidas, con poca superposición"></svg></div>
+<div class="card" style="--c:var(--c1)"><h3>La tabla de la garantía</h3><p>Calibración de 228 imágenes, δ = 0,05. Para cada nivel de riesgo pedido (α), el umbral y la cota que salió calculada:</p>
+<table><thead><tr><th>Riesgo pedido</th><th class="num">Umbral</th><th class="num">Aceptadas</th><th class="num">Riesgo observado</th><th class="num">Cota con 95 %</th></tr></thead>
+<tbody id="cal"></tbody></table>
+<p style="font-size:.95rem;color:var(--ink2)">Las tres cotas cumplen su α. Es la diferencia entre decir "creo que falla poco" y <b>"falla menos de X, con un 95 % de confianza"</b>.</p></div></div>
+<h3>Las 10 imágenes experimentales (solo inferencia, con el scorer oficial)</h3>
+<div class="four"><div class="card" style="--c:var(--c1)"><span class="big">0,944</span><p>F1 global: 677 aciertos, 56 inventados, 25 perdidos.</p></div><div class="card" style="--c:var(--c3)"><span class="big">0,41 px</span><p>Error medio de posición — muy por debajo del radio de 2 px.</p></div><div class="card" style="--c:var(--c5)"><span class="big">0 %</span><p>Imágenes fallidas en <b>todas</b> las coberturas: ni una.</p></div><div class="card" style="--c:var(--c4)"><span class="big">0,953</span><p>F1 si solo aceptamos el 30 % mejor: el orden <b>sí</b> mejora lo que aceptamos.</p></div></div>
+<p class="note">Detalle honesto: en estas 10 imágenes <b>no hay ninguna fallida</b>, así que ahí no podemos demostrar que el ranking separa bien — esa validación es sintética (4848 imágenes, 1327 fallidas). En experimental solo sostiene el <b>orden</b>, no el umbral numérico.</p></section>
+
+<section id="garantia" style="--c:var(--c4)"><h2>La garantía, en vivo</h2>
+<p class="q">¿De dónde sale ese "menos del 10 % con 95 % de confianza"?</p>
+<p class="t">De un intervalo binomial exacto (Clopper-Pearson, 1934): mirando cuántas de las aceptadas fallaron en calibración, calculamos la <b>peor tasa de fallo compatible con los datos</b>. Mueve los controles: verás que con muchas aceptadas y pocos fallos la cota aprieta, y con muestras pequeñas se despeina — por eso la calibración usa 228 imágenes, no 20.</p>
+<div class="calc"><div class="side">
+<div><label for="na">Imágenes aceptadas en calibración: <span id="nav"></span></label><input id="na" type="range" min="10" max="300" value="168" step="1"></div>
+<div><label for="kf">De ellas, fallidas (F1 &lt; 0,8): <span id="kf"></span></label><input id="kfr" type="range" min="0" max="60" value="7" step="1"></div>
+<div><label for="al">Riesgo que queremos prometer (α): <span id="alv"></span></label><input id="al" type="range" min="5" max="50" value="10" step="1"></div>
+<div class="btns" id="presets"><button data-key="0.1">Nuestro caso α=10 %</button><button data-key="0.2">Nuestro caso α=20 %</button><button data-key="0.3">Nuestro caso α=30 %</button><button data-n="20" data-k="2" data-a="10">Muestra pequeña</button></div>
+</div><div class="out">
+<p>Con δ = 0,05 (95 % de confianza), la peor tasa de fallo compatible con estos datos es:</p>
+<div class="big2" id="cp">—</div>
+<div class="verdict" id="vd">—</div>
+<p id="expl"></p></div></div>
+<p class="note">¿Por qué no vale "el riesgo observado"? Porque 7 fallos en 168 es un 4,2 % <b>observado</b>; el azar podría haber sido amable con esta muestra. La cota del 7,7 % es el número al que se atreve uno a afirmar <b>antes de ver la siguiente imagen</b>. El umbral se elige en un corte de datos (validación) y se certifica en otro (calibración): por eso la garantía no se rompe aunque hayamos probado varios umbrales.</p></section>
+
+<section id="sigue" style="--c:var(--c2)"><h2>Qué queda y qué hay que declarar</h2>
+<ul class="steps"><li><b>Ya está</b><span>Paquete <code>confstem</code> con 15 tests, entrenado y calibrado en el ladder oficial; CSV de predicción generado; <code>config.json</code> congelado en la rama <code>feature/conformal-confidence</code>.</span></li><li><b>Hoy, noche</b><span>Comparación final raw vs BM3D vs NAFNet con el mismo detector (trabajo de otros compañeros) y elección del realce con el que entra nuestra capa de confianza.</span></li><li><b>Jueves 17</b><span>Una sola pasada en las 10 experimentales, figura de fallo, vídeo de 2 minutos y entrega.</span></li></ul>
+<div class="three"><div class="card" style="--c:var(--c4)"><h3>Garantía = distribución sintética</h3><p>Clopper-Pearson habla del ladder de calibración. En experimental el umbral numérico <b>no está certificado</b>: lo que transfiere es el ranking (y las 10 reales ya lo confirman ordenando bien).</p></div><div class="card" style="--c:var(--bad)"><h3>Punto ciego conocido</h3><p>Una columna ausente en <b>todas</b> las vistas no deja inestabilidad que medir. Lo compensamos con features de densidad, pero está declarado.</p></div><div class="card" style="--c:var(--c1)"><h3>No vendemos humo</h3><p>Nuestra promesa es una <b>cota sobre imágenes aceptadas</b>, no "esta imagen es correcta". Si el umbral no certifica, se dice: no se acepta, no se maquilla.</p></div></div>
+<p class="t" style="padding-top:10px">Repositorio: <code>github.com/fznumber/reto-trustworthy-atoms</code>, rama <code>feature/conformal-confidence</code>. Datos de entrenamiento declarados: solo el ladder sintético del reto, splits agrupados por escena (evaluation.md:5, :38).</p></section>
+</div>
+<script>
+const D={"n": 4848, "model": [[0, 0.0], [1, 2.5], [2, 2.5], [2, 1.67], [3, 1.25], [4, 1.0], [5, 0.83], [6, 0.71], [7, 0.62], [7, 0.56], [8, 0.5], [9, 0.45], [10, 0.42], [11, 0.38], [12, 0.36], [12, 0.33], [13, 0.31], [14, 0.29], [15, 0.28], [16, 0.26], [17, 0.25], [17, 0.24], [18, 0.23], [19, 0.22], [20, 0.21], [21, 0.2], [21, 0.19], [22, 0.19], [23, 0.18], [24, 0.17], [25, 0.17], [26, 0.24], [26, 0.23], [27, 0.23], [28, 0.29], [29, 0.29], [30, 0.28], [31, 0.27], [31, 0.26], [32, 0.26], [33, 0.25], [34, 0.24], [35, 0.24], [35, 0.23], [36, 0.23], [37, 0.22], [38, 0.27], [39, 0.37], [40, 0.36], [40, 0.36], [41, 0.35], [42, 0.34], [43, 0.34], [44, 0.33], [45, 0.32], [45, 0.32], [46, 0.31], [47, 0.31], [48, 0.3], [49, 0.3], [50, 0.29], [50, 0.29], [51, 0.36], [52, 0.4], [53, 0.39], [54, 0.38], [54, 0.49], [55, 0.49], [56, 0.48], [57, 0.47], [58, 0.46], [59, 0.53], [59, 0.59], [60, 0.65], [61, 0.71], [62, 0.77], [63, 0.79], [64, 0.78], [64, 0.9], [65, 0.98], [66, 1.09], [67, 1.23], [68, 1.43], [68, 1.78], [69, 2.11], [70, 2.35], [71, 2.7], [72, 3.19], [73, 3.75], [73, 4.33], [74, 5.06], [75, 5.71], [76, 6.3], [77, 6.99], [78, 7.69], [78, 8.32], [79, 9.11], [80, 9.9], [81, 10.64], [82, 11.44], [83, 12.2], [83, 12.97], [84, 13.82], [85, 14.64], [86, 15.46], [87, 16.24], [87, 16.98], [88, 17.76], [89, 18.52], [90, 19.24], [91, 19.98], [92, 20.7], [92, 21.41], [93, 22.1], [94, 22.79], [95, 23.46], [96, 24.12], [97, 24.76], [97, 25.4], [98, 26.03], [99, 26.65], [100, 27.25], [100, 27.37]], "baseline": [[0, 0.0], [1, 100.0], [2, 78.75], [2, 63.33], [3, 53.12], [4, 46.5], [5, 41.25], [6, 37.5], [7, 34.06], [7, 31.67], [8, 29.75], [9, 27.95], [10, 26.88], [11, 25.96], [12, 26.07], [12, 25.0], [13, 24.53], [14, 23.82], [15, 23.19], [16, 22.89], [17, 22.62], [17, 21.79], [18, 21.36], [19, 20.98], [20, 20.73], [21, 20.6], [21, 20.0], [22, 19.81], [23, 19.29], [24, 19.31], [25, 19.17], [26, 19.11], [26, 19.06], [27, 19.02], [28, 18.97], [29, 19.0], [30, 19.03], [31, 18.72], [31, 18.82], [32, 18.72], [33, 18.69], [34, 18.48], [35, 18.69], [35, 19.01], [36, 19.2], [37, 19.28], [38, 19.46], [39, 19.36], [40, 19.53], [40, 19.74], [41, 19.9], [42, 19.85], [43, 20.1], [44, 20.19], [45, 20.28], [45, 20.32], [46, 20.27], [47, 20.26], [48, 20.26], [49, 20.51], [50, 20.62], [50, 20.82], [51, 20.77], [52, 20.99], [53, 21.02], [54, 21.12], [54, 21.06], [55, 21.16], [56, 21.14], [57, 20.94], [58, 21.07], [59, 21.2], [59, 21.18], [60, 21.1], [61, 21.15], [62, 21.4], [63, 21.45], [64, 21.69], [64, 21.83], [65, 22.06], [66, 22.16], [67, 22.13], [68, 22.26], [68, 22.38], [69, 22.5], [70, 22.59], [71, 22.73], [72, 22.99], [73, 23.04], [73, 23.12], [74, 23.25], [75, 23.43], [76, 23.45], [77, 23.47], [78, 23.59], [78, 23.66], [79, 23.85], [80, 23.92], [81, 24.06], [82, 24.17], [83, 24.23], [83, 24.33], [84, 24.46], [85, 24.64], [86, 24.74], [87, 24.81], [87, 24.79], [88, 24.81], [89, 24.84], [90, 24.98], [91, 25.11], [92, 25.32], [92, 25.33], [93, 25.44], [94, 25.7], [95, 25.8], [96, 25.95], [97, 26.24], [97, 26.55], [98, 26.87], [99, 27.02], [100, 27.29], [100, 27.37]], "auroc": {"model": 0.984219133471322, "baseline": 0.6110042297619173}, "cal": {"0.1": {"thr": 0.614, "acc": 168, "n": 228, "risk": 0.0417, "bound": 0.0768, "k": 7}, "0.2": {"thr": 0.54, "acc": 185, "n": 228, "risk": 0.1081, "bound": 0.1532, "k": 20}, "0.3": {"thr": 0.272, "acc": 218, "n": 228, "risk": 0.2431, "bound": 0.2957, "k": 53}}, "hist": {"ok": [0, 0, 0, 0, 4, 55, 236, 730, 1735, 761], "fail": [12, 68, 152, 140, 327, 363, 218, 38, 7, 2]}};
+/* ---------- utilidades ---------- */
+const $=id=>document.getElementById(id);
+function lgamma(x){const g=7,p=[0.99999999999980993,676.5203681218851,-1259.1392167224028,771.32342877765313,-176.61502916214059,12.507343278686905,-0.13857109526572012,9.9843695780195716e-6,1.5056327351493116e-7];if(x<0.5)return Math.log(Math.PI/Math.sin(Math.PI*x))-lgamma(1-x);x-=1;let a=p[0];const t=x+7.5;for(let i=1;i<p.length;i++)a+=p[i]/(x+i);return .5*Math.log(2*Math.PI)+(x+.5)*Math.log(t)-t+Math.log(a)}
+function binomCDF(k,n,p){if(p<=0)return 1;if(p>=1)return k>=n?1:0;let s=0;const lp=Math.log(p),lq=Math.log1p(-p),lc=lgamma(n+1);for(let i=0;i<=k;i++)s+=Math.exp(lc-lgamma(i+1)-lgamma(n-i+1)+i*lp+(n-i)*lq);return Math.min(1,s)}
+function cpUpper(k,n,delta){if(k>=n)return 1;let lo=0,hi=1;for(let i=0;i<60;i++){const m=(lo+hi)/2;if(binomCDF(k,n,m)>delta)lo=m;else hi=m}return (lo+hi)/2}
+
+/* ---------- demo: panel de vistas ---------- */
+const N=128;
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+let rng=mulberry32(7),atoms=[];
+function makeScene(){rng=mulberry32(Math.floor(Math.random()*1e9));atoms=[];for(let y=8;y<N-6;y+=12)for(let x=8;x<N-6;x+=12)atoms.push([x+rng()*3-1.5,y+rng()*3-1.5]);render()}
+function sceneImage(noise){const img=new Float32Array(N*N);for(const[a,b]of atoms){const i0=Math.max(0,Math.floor(a-6)),i1=Math.min(N,Math.ceil(a+7)),j0=Math.max(0,Math.floor(b-6)),j1=Math.min(N,Math.ceil(b+7));for(let y=j0;y<j1;y++)for(let x=i0;x<i1;x++){const d2=(x-a)**2+(y-b)**2;if(d2<40)img[y*N+x]+=Math.exp(-d2/(2*1.45**2))}}const r=mulberry32(1234);for(let i=0;i<N*N;i++)img[i]+=r()*noise;return img}
+function pct(img,q){const s=Array.from(img).sort((a,b)=>a-b);return s[Math.min(s.length-1,Math.floor(q*s.length))]}
+function scale(img){const lo=pct(img,.01),hi=pct(img,.995),d=Math.max(hi-lo,1e-6);const o=new Float32Array(img.length);for(let i=0;i<img.length;i++)o[i]=Math.min(1,Math.max(0,(img[i]-lo)/d));return o}
+function blur(src,r){let a=Float32Array.from(src),b=new Float32Array(N*N);for(let pass=0;pass<2;pass++){for(let y=0;y<N;y++)for(let x=0;x<N;x++){let s=0,c=0;for(let k=-r;k<=r;k++){const xx=x+k;if(xx>=0&&xx<N){s+=a[y*N+xx];c++}}b[y*N+x]=s/c}for(let y=0;y<N;y++)for(let x=0;x<N;x++){let s=0,c=0;for(let k=-r;k<=r;k++){const yy=y+k;if(yy>=0&&yy<N){s+=b[yy*N+x];c++}}a[y*N+x]=s/c}}return a}
+function detect(img,thr){const cand=[];for(let y=2;y<N-2;y++)for(let x=2;x<N-2;x++){const v=img[y*N+x];if(v<thr)continue;let mx=true;for(let dy=-2;dy<=2&&mx;dy++)for(let dx=-2;dx<=2;dx++){if((dx||dy)&&img[(y+dy)*N+x+dx]>v){mx=false;break}}if(mx)cand.push([x,y,v])}cand.sort((p,q)=>q[2]-p[2]);const kept=[];for(const p of cand){let ok=true;for(const q of kept)if((q[0]-p[0])**2+(q[1]-p[1])**2<16){ok=false;break}if(ok)kept.push(p)}return kept}
+function render(){const nzv=+$("nz").value;const amp=nzv/100*0.75;const sc=scale(sceneImage(amp));const base=detect(sc,.45);
+const r2=mulberry32(99);const mkNoise=sig=>{const v=new Float32Array(N*N);for(let i=0;i<N*N;i++)v[i]=sc[i]+(r2()+r2()+r2()-1.5)*2*sig;return v};
+const views=[blur(sc,1),mkNoise(.05+.28*nzv/100),mkNoise(.08+.42*nzv/100)];
+let stable=0,distSum=0,distN=0;const marks=base.map(p=>{let hit=0,ds=0;
+for(const v of views){let best=99;for(const q of detect(v,.35)){const d=(q[0]-p[0])**2+(q[1]-p[1])**2;if(d<best)best=d}
+if(best<=4){hit++;ds+=Math.sqrt(best)}}
+const drift=hit?ds/hit:9;distSum+=ds;distN+=hit;
+const s=(hit>=3&&drift<=1.5);if(s)stable++;return[p,s,drift]});
+const ctx=$("cv").getContext("2d");const im=ctx.createImageData(N,N);for(let i=0;i<N*N;i++){const v=Math.round(255*Math.min(1,sc[i]**.85));im.data[i*4]=im.data[i*4+1]=im.data[i*4+2]=v;im.data[i*4+3]=255}ctx.putImageData(im,0,0);
+if($("mk").getAttribute("aria-pressed")==="true"){for(const[p,s]of marks){ctx.beginPath();ctx.arc(p[0]+.5,p[1]+.5,2.6,0,7);ctx.strokeStyle=s?"#3ed98a":"#ff5252";ctx.lineWidth=1.4;ctx.stroke()}}
+$("tot").textContent=base.length;$("ok").textContent=stable;$("un").textContent=base.length-stable;
+const frac=base.length?stable/base.length:0,pctUn=Math.round(100*(1-frac));
+const driftTxt=distN?("deriva media "+(distSum/distN).toFixed(2).replace(".",",")+" px"):"";
+$("st").textContent= pctUn<=5? "Limpia: casi todo lo que se ve es estable." : pctUn<=20? pctUn+" % de las columnas duda entre vistas ("+driftTxt+")." : pctUn<=50? pctUn+" % cambia entre vistas ("+driftTxt+"). Medir aquí es arriesgado." : "Casi nada aguanta las vistas ("+driftTxt+"): esta imagen no sirve para medir.";}
+$("nz").addEventListener("input",render);$("sc").addEventListener("click",makeScene);$("mk").addEventListener("click",e=>{const b=e.currentTarget;b.setAttribute("aria-pressed",b.getAttribute("aria-pressed")!=="true");render()});
+
+/* ---------- gráfica riesgo-cobertura ---------- */
+(function(){const svg=$("rc"),W=720,H=400,m={l:64,r:16,t:18,b:46},pw=W-m.l-m.r,ph=H-m.t-m.b;
+const X=v=>m.l+v/100*pw,Y=v=>m.t+ph-v/30*ph;
+let s=`<rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}" fill="#fafafa"/>`;
+for(let y=0;y<=30;y+=5){s+=`<line x1="${m.l}" x2="${W-m.r}" y1="${Y(y)}" y2="${Y(y)}" stroke="#e2e2e2"/><text x="${m.l-8}" y="${Y(y)+4}" font-size="13" text-anchor="end">${y} %</text>`}
+for(let x=0;x<=100;x+=25){s+=`<line y1="${m.t}" y2="${m.t+ph}" x1="${X(x)}" x2="${X(x)}" stroke="#eee"/><text x="${X(x)}" y="${m.t+ph+22}" font-size="13" text-anchor="middle">${x} %</text>`}
+s+=`<text x="${m.l+pw/2}" y="${H-8}" font-size="14" text-anchor="middle">imágenes aceptadas (cobertura)</text><text x="16" y="${m.t+ph/2}" font-size="14" transform="rotate(-90 16 ${m.t+ph/2})" text-anchor="middle">riesgo: % con F1 &lt; 0,8</text>`;
+const line=(pts,color,dash)=>{let d="M";pts.forEach((p,i)=>d+=(i?"L":"")+X(p[0]).toFixed(1)+" "+Y(Math.min(p[1],30)).toFixed(1)+" ");return `<path d="${d}" fill="none" stroke="${color}" stroke-width="3"${dash?' stroke-dasharray="7 5"':''}/>`};
+s+=line(D.baseline,"#d9433f",true)+line(D.model,"#1f77b4",false);
+s+=`<g font-size="14" font-weight="600"><rect x="${m.l+16}" y="${m.t+14}" width="14" height="4" fill="#1f77b4"/><text x="${m.l+38}" y="${m.t+20}">confstem (nuestra): AUROC ${D.auroc.model.toFixed(3).replace(".",",")}</text><rect x="${m.l+16}" y="${m.t+40}" width="14" height="4" fill="#d9433f"/><text x="${m.l+38}" y="${m.t+46}">starter: AUROC ${D.auroc.baseline.toFixed(3).replace(".",",")}</text></g>`;
+svg.innerHTML=s})();
+
+/* ---------- histograma ---------- */
+(function(){const svg=$("hist"),W=480,H=260,m={l:44,r:10,t:12,b:40},pw=W-m.l-m.r,ph=H-m.t-m.b;
+const mx=Math.max(...D.hist.ok,...D.hist.fail)||1,bw=pw/10;let s="";
+for(let i=0;i<10;i++){const x=m.l+i*bw;const ho=D.hist.ok[i]/mx*ph,hf=D.hist.fail[i]/mx*ph;
+s+=`<rect x="${x+3}" y="${m.t+ph-ho}" width="${bw/2-4}" height="${ho}" fill="#3ed98a"/><rect x="${x+bw/2+1}" y="${m.t+ph-hf}" width="${bw/2-4}" height="${hf}" fill="#d9433f"/>`;
+if(i%2===0)s+=`<text x="${x+bw/2}" y="${m.t+ph+18}" font-size="12" text-anchor="middle">${(i/10).toFixed(1)}</text>`}
+s+=`<text x="${m.l+pw/2}" y="${H-6}" font-size="13" text-anchor="middle">score = P(no fallar)</text><line x1="${m.l}" x2="${W-m.r}" y1="${m.t+ph}" y2="${m.t+ph}" stroke="#1e1e1e"/>`;
+s+=`<g font-size="12"><rect x="${m.l+8}" y="${m.t+6}" width="11" height="11" fill="#3ed98a"/><text x="${m.l+24}" y="${m.t+16}">fiables (${D.hist.ok.reduce((a,b)=>a+b,0)})</text><rect x="${m.l+130}" y="${m.t+6}" width="11" height="11" fill="#d9433f"/><text x="${m.l+146}" y="${m.t+16}">fallidas (${D.hist.fail.reduce((a,b)=>a+b,0)})</text></g>`;
+svg.innerHTML=s})();
+
+/* ---------- tabla de calibración ---------- */
+(function(){const rows=[["0,1","α = 10 %"],["0,2","α = 20 %"],["0,3","α = 30 %"]];let h="";
+for(const[k,lab]of rows){const c=D.cal[k];if(!c)continue;const pct=v=>(100*v).toFixed(1).replace(".",",")+" %";
+h+=`<tr class="ok"><td>${lab}</td><td class="num">${c.thr.toFixed(3).replace(".",",")}</td><td class="num">${c.acc} / ${c.n}</td><td class="num">${pct(c.risk)}</td><td class="num">${pct(c.bound)} ≤ ${(100*parseFloat(k)).toFixed(0)} %</td></tr>`}
+$("cal").innerHTML=h})();
+
+/* ---------- calculadora Clopper-Pearson ---------- */
+function calc(){let n=+$("na").value,k=Math.min(+$("kfr").value,n),a=+$("al").value/100;
+$("kfr").max=n;if(k>n)k=n;
+$("nav").textContent=n;$("kf").textContent=k;$("alv").textContent=(a*100).toFixed(0)+" %";
+const up=cpUpper(k,n,.05),emp=n?k/n:0;
+$("cp").textContent=(100*up).toFixed(1).replace(".",",")+" %";
+const ok=up<=a;const v=$("vd");v.textContent=ok?"✓ Cumple: prometemos ≤ "+(a*100).toFixed(0)+" % y la cota lo respalda":"✗ No cumple: la cota es mayor que lo que queremos prometer";
+v.className="verdict "+(ok?"good":"bad");
+$("expl").textContent="Riesgo observado: "+(100*emp).toFixed(1).replace(".",",")+" % ("+k+" de "+n+"). La cota es siempre más pesimista: ahí vive el azar. Con "+n+" imágenes la promesa no puede apretar más de lo que los datos permiten.";}
+["na","kfr","al"].forEach(id=>$(id).addEventListener("input",calc));
+$("presets").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;
+if(b.dataset.key){const c=D.cal[b.dataset.key];$("na").value=c.acc;$("kfr").value=c.k;$("al").value=Math.round(100*parseFloat(b.dataset.key))}
+else{$("na").value=b.dataset.n;$("kfr").value=b.dataset.k;$("al").value=b.dataset.a}calc()});
+makeScene();calc();
+</script></body></html>

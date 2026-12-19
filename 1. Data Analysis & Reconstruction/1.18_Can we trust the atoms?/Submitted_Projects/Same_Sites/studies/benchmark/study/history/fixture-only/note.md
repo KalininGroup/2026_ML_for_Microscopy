@@ -1,0 +1,1 @@
+The first locked dry run stopped on a missing height key in the mock metadata. The fabricated samples now explicitly include their 32 by 32 dimensions. No study inference had started. Only dry_run.py changed. The previous lock and failed logs are preserved. The next invocation writes its logs to a new folder.

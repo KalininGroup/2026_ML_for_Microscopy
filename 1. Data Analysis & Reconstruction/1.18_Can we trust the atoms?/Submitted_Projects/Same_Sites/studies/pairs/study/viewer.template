@@ -1,0 +1,88 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>One spacing at a time · Same Sites</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;width:min(1100px,94%);font:16px/1.53 "Segoe UI",sans-serif;background:#f6f5ee;color:#153542;padding:32px 0 42px}h1{font:500 clamp(35px,5vw,57px)/1.1 Georgia,serif;letter-spacing:-.03em;margin:10px 0 14px}h2{font:500 27px Georgia;margin:20px 0 8px}header{font-weight:bold;font-size:12px;letter-spacing:.15em;color:#075d53}p{max-width:875px;margin:9px 0 16px}.controls{display:flex;align-items:end;gap:12px;flex-wrap:wrap;margin:15px 0}label{flex:1;font-size:14px;font-weight:600;min-width:145px}select,button{display:block;width:100%;margin-top:5px;border:1px solid #8da1a9;border-radius:6px;padding:10px;font:inherit;color:#123543;background:#fff}button{width:auto;cursor:pointer;background:#095e56;color:white;font-size:15px;font-weight:600}button:hover{background:#08403e}button:focus-visible,select:focus-visible{outline:3px solid #f59c21;outline-offset:3px}.frames{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}figure{padding:0;margin:0}figcaption{font-size:14px;font-weight:600;margin-bottom:5px}canvas{display:block;width:100%;background:#102e3a;border-radius:6px}#legend,small,footer{font-size:14px;color:#405c65}#values{font-variant-numeric:tabular-nums;background:#e4eeea;padding:15px;border-left:4px solid #126859}#verdict{background:white;border:1px solid #cedbd8;padding:14px;min-height:60px}a{color:#075d53}footer{margin-top:23px;border-top:1px solid #aec4c1;padding-top:12px}.controls #field{min-width:145px}#link{font-weight:600}#pair{min-width:115px}#toggle{min-height:45px}
+@media(max-width:680px){body{padding:16px 0}.frames{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}figure:last-child{grid-column:span 2;width:min(100%,310px);margin:auto}figcaption{font-size:13px}label{min-width:44%}.controls{gap:7px}}
+#tour{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;color:#234957;font-size:15px}#tour button{padding:5px 13px;background:#fff;color:#075d53;border:1px solid #26796f;margin-top:0}#tour button:hover,#tour button[aria-pressed=true]{background:#075d53;color:#fff}#who{margin-bottom:10px}#tour small{font-size:13px}</style></head>
+<body><header>CHALLENGE 1.18　/　SAME SITES　/　EXPLORATORY</header>
+<h1>Would you keep this spacing?</h1>
+<p>Inspect a pair selected from the detector output. Compare the two views, then reveal how the measurement agrees with the reference labels. Both detectors see identical Wei fields and a Gaussian filter of σ = 1 pixel.</p>
+<div id="tour"><b>Two pairs in field 0279</b><button id="egA">Pair A</button><button id="egB">Pair B</button><small>Similar shortening. Would you keep both? Examples chosen after scoring.</small></div><div class="controls"><label>Question<select id="kind"><option value="P">Did it shrink?</option><option value="Q">Could it disappear?</option></select></label><label>Detector<select id="model"><option value="unet">ParticleLocSeg U-Net</option><option value="starter">Starter peak finder</option></select></label><label>Wei field · flags<select id="field"></select></label><label>Rank in field<select id="pair"></select></label><button id="next">Next field with flags</button></div>
+<p id="who"></p>
+<div class="frames"><figure><figcaption>Input · detector pair</figcaption><canvas width="600" height="600" id="a"></canvas></figure><figure><figcaption>Smoothed · same crop</figcaption><canvas width="600" height="600" id="b"></canvas></figure><figure><figcaption>Intensity along the original axis</figcaption><canvas width="600" height="600" id="profile"></canvas></figure></div>
+<p id="legend">Cyan marks the input pair. Gold marks the corresponding filtered pair if both links exist within one pixel. Dashed circles mark the original positions. Both profiles use the same intensity range. They extend six pixels past each endpoint. At an image boundary the profile repeats the edge value.</p>
+<div id="values"></div><div class="controls"><button id="toggle" aria-pressed="false">Reveal reference check</button><span id="link">Reference labels are hidden</span></div><div id="verdict" aria-live="polite"></div>
+<h2>How to read the flags</h2><p id="method"></p>
+<p>The viewer shows the proposed inspections, including mistakes. A missing warning cannot establish measurement accuracy. These labels are approximate. Two points can move together and retain their separation. One field can contribute many pairs.</p>
+<footer>Derived from Wei, Blaiszik, Morgan and Voyles, <a href="https://doi.org/10.18126/E73H-3W6N">Benchmark Dataset for Locating Atoms in STEM images</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. Coordinates and images are cropped, smoothed, linearly scaled and annotated for display. See <a href="Report.md">results and limitations</a> and <a href="Protocol.md">the frozen rules</a>. The examples use the audited 94-field subset.</footer>
+<script>
+const data=@@DATA@@, el=s=>document.getElementById(s),names=Object.keys(data),pick=()=>data[el('field').value],list=d=>d[el('model').value][el('kind').value];
+const fixed=(x,n=2)=>x==null?'unavailable':x.toFixed(n);
+let rev=0,show=false;
+function setFields(){
+ const prior=el('field').value;
+ el('field').replaceChildren();
+ for(const id of names)el('field').add(new Option(id.slice(-4)+' · '+list(data[id]).length,id));
+ el('field').value=prior&&list(data[prior]).length?prior:(names.find(n=>list(data[n]).length)||names[0]);load();
+}
+function load(){
+ const rows=list(pick());el('pair').replaceChildren();
+ rows.forEach((v,i)=>el('pair').add(new Option((i+1)+' of '+rows.length,i)));
+ if(!rows.length)el('pair').add(new Option('No flags',0));draw();
+}
+function check(){
+ const t=list(pick())[+el('pair').value],p=el('kind').value==='P';
+ el('toggle').disabled=!t;el('toggle').textContent=show?'Hide reference check':'Reveal reference check';el('toggle').setAttribute('aria-pressed',String(show));el('link').textContent=show?'Reference labels used for scoring':'Reference labels are hidden';
+ let msg='Would you check this pair? Reveal the result to see whether it counted as a useful inspection.';
+ if(!t)msg='This field contributes no inspections to the chosen method. Use Next field with flags or choose another detector.';
+ else if(show){
+ if(!t.valid)msg='No credit. The two input predictions do not match a reference nearest-neighbour pair.';
+ else if(!p)msg=t.miss?'Hit. The original reference spacing loses at least one matched endpoint after filtering.':'No credit. Both labelled sites remain matched after smoothing.';
+ else if(!t.agree)msg='No credit. At least one filtered link does not retain the same assigned reference.';
+ else msg=(t.harm?'Hit. ':'No credit. ')+'Absolute length error '+(t.err>0?'increased':t.err<0?'decreased':'changed')+' by '+fixed(Math.abs(t.err),3)+' px ('+fixed(Math.abs(t.err)*pick().scale,2)+' pm). The decision threshold is a 0.5 px increase.';
+ }
+ if(show&&t&&t.ref!=null){msg+=' Reference spacing '+fixed(t.ref,3)+' px. Input '+fixed(t.L,3)+' px.';if(t.agree)msg+=' Smoothed '+fixed(t.L+t.d,3)+' px.'}
+ for(let k=0;k<2;k++)el(k?'egB':'egA').setAttribute('aria-pressed',String(el('field').value==='wei-0279'&&p&&el('model').value==='unet'&&+el('pair').value===15+k));
+ el('verdict').textContent=msg;
+}
+async function draw(){
+ const ticket=++rev;show=false;check();
+ const d=pick(), t=list(d)[+el('pair').value],p=el('kind').value==='P';
+ el('who').textContent=el('field').value+'   /   '+d.material+'   /   '+fixed(d.scale,2)+' pm per pixel';
+ el('method').textContent=p?'Inspect each raw nearest-neighbour pair that can be linked one-to-one within one pixel and shrinks by at least 0.5 pixel. The largest contractions appear first. A hit requires both identities to survive and the absolute error to increase by at least 0.5 pixel.':'Inspect at most ten raw nearest-neighbour pairs, prioritizing confident endpoints with poor geometric support after smoothing. D is the smallest maximum travel to two distinct filtered detections. If D exceeds four pixels, a genuine two-pixel input match cannot survive at both endpoints. A raw detection may itself be wrong.';
+ el('values').textContent=!t?'No selected pair in this field.':('Input '+fixed(t.L,3)+' px　·　'+(t.d==null?'No joint link at 1 px':'Length change '+(t.d>0?'+':'')+fixed(t.d,3)+' px')+'　·　D '+(t.D==null?'infinite':fixed(t.D,3)+' px')+'　·　Weaker confidence '+fixed(t.conf,3));
+ for(const k of ['a','b','profile'])el(k).getContext('2d').clearRect(0,0,600,600);
+ const imgs=await Promise.all([d.raw,d.filtered].map(async src=>{let im=new Image();im.src=src;await im.decode();return im}));if(ticket!==rev)return;
+ const side=t?Math.max(32,2*t.L+14):Math.max(imgs[0].width,imgs[0].height);
+ const m=600/side;
+ const X=t?(t.a[0]+t.b[0])/2+.5:imgs[0].width/2,Y=t?(t.a[1]+t.b[1])/2+.5:imgs[0].height/2;
+ const cyan='#32e6db',gold='#ffd050';
+ for(let i=0;i<2;i++){
+  const c=el(i?'b':'a').getContext('2d'),im=imgs[i];
+  c.imageSmoothingEnabled=false;c.drawImage(im,300-X*m,300-Y*m,im.width*m,im.height*m);
+  if(!t)continue;
+  const xy=u=>[300+(u[0]+.5-X)*m,300+(u[1]+.5-Y)*m];
+  function mark(pts,col,dash){
+   c.setLineDash(dash?[7,6]:[]);
+   c.beginPath();if(!dash){c.moveTo(...xy(pts[0]));c.lineTo(...xy(pts[1]))}
+   for(let p of pts){let [x,y]=xy(p);let r=dash?15:10;c.moveTo(x+r,y);c.arc(x,y,r,0,2*Math.PI)}
+   c.strokeStyle='#001d29';c.lineWidth=7;c.stroke();c.strokeStyle=col;c.lineWidth=4;c.stroke();
+  }
+  mark([t.a,t.b],cyan,!!i);if(i&&t.sm)mark(t.sm,gold,false);
+ }
+ const c=el('profile').getContext('2d');
+ c.fillStyle='#fff';c.font='23px Segoe UI';if(!t){c.fillText('No pair to inspect',50,296);return}
+ for(let i=0;i<=4;i++){let y=485-i*95;c.strokeStyle='#41606d';c.lineWidth=1;c.beginPath();c.moveTo(52,y);c.lineTo(545,y);c.stroke()}
+ const pos=s=>52+493*(s+6)/(12+t.L);
+ for(const s of [0,t.L]){let x=pos(s);c.strokeStyle='#c1d9e3';c.beginPath();c.setLineDash([6,5]);c.moveTo(x,96);c.lineTo(x,500);c.stroke();c.setLineDash([])}
+ c.fillText('−6',39,531);c.fillText('Distance along axis (px)',140,575);c.fillText(fixed(t.L+6,1),494,531);
+ t.lines.forEach((v,i)=>{c.fillStyle=c.strokeStyle=[cyan,gold][i];c.fillText(i?'Smoothed':'Input',i?316:54,57);c.lineWidth=4;c.setLineDash(i?[12,6]:[]);c.beginPath();v.forEach((q,j)=>{let x=52+493*j/(v.length-1),y=485-q*3.8;if(j)c.lineTo(x,y);else c.moveTo(x,y)});c.stroke();c.setLineDash([])})
+}
+el('kind').onchange=el('model').onchange=setFields;el('field').onchange=load;el('pair').onchange=draw;
+el('next').onclick=()=>{let i=names.indexOf(el('field').value);for(let t=1;t<=names.length;t++){let n=names[(i+t)%names.length];if(list(data[n]).length){el('field').value=n;load();break}}};
+el('toggle').onclick=()=>{show=!show;check()};
+function example(n){
+ el('model').value='unet';el('kind').value='P';setFields();
+ el('field').value='wei-0279';load();el('pair').value=String(n);draw();
+}
+el('egA').onclick=()=>example(15);el('egB').onclick=()=>example(16);example(15);
+</script></body></html>

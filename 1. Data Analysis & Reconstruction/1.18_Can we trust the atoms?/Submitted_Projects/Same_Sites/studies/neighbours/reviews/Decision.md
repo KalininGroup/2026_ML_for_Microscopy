@@ -1,0 +1,9 @@
+# Decision after cross-review
+
+The chosen test ranks by the union margin plus confidence. The score for the primary test stays fixed, even if the development ordering suggests another rule. Switching primary methods after examining the development comparison would make it harder to tell which hypothesis survived. We test the mutual ranking as a separate comparator. I adopt Claude's development screen as an advancement gate for that ranking only. Its result cannot cancel our audit of the earlier failures.
+
+Both designs investigate nearby competitors. I added a distinct raw-only comparator, relative excess, a placebo that exchanges scores between pairs of similar length, and distance to a reference normalized by its local spacing. Where assignments are missing, the test distinguishes no possible reference within the specified tolerance from conflicts. Where two sites are assigned, deleting unmatched competitors answers a different question from allowing a distance tolerance. Neither determines which sites physically exist.
+
+The independent reviewer proposed stopping if more than half of all rejected neighbour pairs reappear after deletion and exceed the 10% band. Adopt that as a reason to reject the ranking even if it meets the other gates. The synthetic and ten-field transfer checks are diagnostic screens. No claim follows from a positive result on these previously studied data alone.
+
+Both Claude Code reviews used the isolated personal API profile, the requested Fable 5.2 model and xhigh setting. The CLI confirmed the model and did not echo effort. The independent pass read seven source, index and partial results selections in addition to the packet. The critique used the supplied material without additional file reads. Claude ran no code and did not verify individual images or the final results. The dated proposals, replies and sanitized receipts are included. Codex wrote the code and ran the analysis.
