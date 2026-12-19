@@ -1,0 +1,96 @@
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=1.7cm,top=1.2cm,bottom=0.9cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,graphicx,booktabs,xcolor,enumitem,caption}
+\usepackage[hidelinks]{hyperref}
+\definecolor{accent}{HTML}{A31515}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\setlist{nosep,leftmargin=1.2em}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\section}[1]{\par\medskip{\large\bfseries\color{accent}#1}\par\smallskip}
+\newcommand{\todo}[1]{\colorbox{yellow}{\textbf{#1}}}
+\pagestyle{plain}
+\begin{document}
+{\LARGE\bfseries Finding missing atoms from few pixels, without rebuilding the image}\par\smallskip
+{\small Challenge 1.25, Reconstruction-free defect detection from sparse STEM measurements (University of Tennessee, Knoxville) \quad Team: UCMerced-Team \quad Code: \href{https://github.com/teolima99/UCMerced-Team-microscopy-hackathon-3/tree/main/challenges/c1_25_sparse_defects}{GitHub folder}}\par
+\medskip
+\textbf{In one sentence:} with pixels fixed in advance, about \textbf{a third of the image} is needed to find the defects well (35\,\% of the pixels: F1 0.92) and \textbf{half} to find them almost as in a full scan (F1 0.95). Rebuilding the image first is not needed in our tests: on the same pixels, a network that marks the defects directly is ahead by 0.02 to 0.05 at every fraction, and ahead of FSHNet, the rebuilding network named by the challenge, by 0.06 to 0.24 (either version). All images are simulated.
+
+\section{The problem}
+In STEM (scanning transmission electron microscopy) a focused beam visits the sample pixel by pixel. The beam that shows the atoms can also remove selenium from WSe$_2$ (seen at 200 kV). Measuring fewer pixels lowers the dose. The usual way then rebuilds the missing pixels and looks for defects in the rebuilt image. Is that step needed, and how few pixels are enough?
+
+\section{What we did}
+Data: 107 images of WSe$_2$ with marked defects (EMSeek, Apache 2.0). They are simulated, made realistic by a neural network. 30 images are kept apart for the test; decision limits come from 20 other images. Random pixels are fixed before the measurement (a fixed ``sampling mask''), and every method gets the same ones.
+\begin{enumerate}
+\item \textbf{Direct, network:} a network marks the defects from the measured pixels alone.
+\item \textbf{Direct, crystal fit:} a perfect crystal is fitted to the measured pixels; at each selenium site we ask whether one atom is missing. No training on defects beyond a few constants.
+\item \textbf{Rebuilt by network:} a second network of the same size fills the missing pixels; then the crystal fit looks for defects.
+\item \textbf{Rebuilt linearly:} the same with linear interpolation, the simple baseline.
+\item \textbf{Rebuilt by FSHNet} (He et al.\ 2021), the reference named by the challenge, then the crystal fit. It gets the same pixels, split at random into the four sparse scans it expects. Two versions: the authors' weights as published, and the same weights trained further on our 60 development images with their loss (15{,}000 steps).
+\end{enumerate}
+
+\section{Results}
+Precision: share of the reports that are right. Recall: share of the marked defects found. F1 joins the two (1 is perfect). Each cell: \textbf{F1} (precision / recall); for FSHNet only F1. The 95\,\% interval of each F1 over images is at most $\pm$0.015.
+
+{\footnotesize\setlength{\tabcolsep}{4pt}
+\begin{center}
+\begin{tabular}{@{}lcccc|cc@{}}
+\toprule
+Pixels & Direct, & Direct, & Rebuilt by & Rebuilt & FSHNet, trained & FSHNet, \\
+measured & network & crystal fit & network & linearly & on our images & as published \\
+\midrule
+5\,\%   & \textbf{0.41} (0.40 / 0.42) & 0.34 (0.32 / 0.36) & 0.36 (0.39 / 0.34) & 0.20 (0.13 / 0.42) & 0.23 & 0.17 \\
+10\,\%  & \textbf{0.61} (0.63 / 0.59) & 0.54 (0.55 / 0.52) & 0.56 (0.63 / 0.50) & 0.37 (0.29 / 0.50) & 0.41 & 0.44 \\
+25\,\%  & \textbf{0.86} (0.88 / 0.85) & 0.81 (0.85 / 0.77) & 0.84 (0.87 / 0.80) & 0.72 (0.73 / 0.71) & 0.73 & 0.72 \\
+35\,\%  & \textbf{0.92} (0.95 / 0.90) & 0.86 (0.90 / 0.83) & 0.89 (0.93 / 0.86) & 0.83 (0.83 / 0.82) & -- & -- \\
+50\,\%  & \textbf{0.95} (0.98 / 0.93) & 0.91 (0.92 / 0.90) & 0.93 (0.94 / 0.92) & 0.89 (0.91 / 0.88) & 0.89 & 0.89 \\
+70\,\%  & \textbf{0.98} (0.96 / 1.00) & 0.94 (0.96 / 0.92) & 0.95 (0.96 / 0.94) & 0.93 (0.93 / 0.93) & -- & -- \\
+100\,\% & \textbf{0.98} (0.97 / 1.00) & 0.95 (0.96 / 0.94) & \multicolumn{2}{c|}{nothing to rebuild} & -- & -- \\
+\midrule
+Position error & 21 pm & 10 pm & 10 pm & 10 pm & & \\
+Time/image, 1 core & 7 s & 2 to 5 s & 11 s & 5 to 13 s & & \\
+\bottomrule
+\end{tabular}
+\end{center}}
+\vspace{-6pt}
+FSHNet rebuilds at half our resolution (512 pixels for our 1024), as it is built; this costs it some detail on these images. The network's position error is larger because it answers in whole pixels (21 pm each) and learned the marks half a pixel off. On a graphics card each network takes 0.05 s, far less than the measurement (5 s for 25\,\% of the pixels at 20\,µs each, without the moves between them).
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.66\textwidth]{fixed_pixels.png}
+\caption{Simulated images (Khan et al.\ 2023, via EMSeek). Top: the first test image with 25\,\% of the pixels (blue: never measured), defects found directly and after rebuilding. Bottom left: F1 against the share of pixels, 30 test images, same pixels for every method. Bottom right, a failure: two missing atoms that are not selenium (squares).}
+\end{figure}
+
+\textbf{Is rebuilding needed?} Not in our tests, but the lead is small and has three reasons to be careful:
+\begin{itemize}
+\item The two best columns use different detectors. With the crystal fit in both, rebuilding by a network \emph{helps} by 0.01 to 0.03 from 5\,\% up; linear interpolation harms.
+\item Part of the lead comes from defects that are not selenium, which the crystal fit cannot report. On selenium only, the lead is 0.02 to 0.04.
+\item No network was trained to find defects in rebuilt images. It could close the gap; then the answer would be ``no clear difference''.
+\end{itemize}
+
+\textbf{Where it fails.} Defects that are not selenium (145 of 4576 marks, mostly missing tungsten): the crystal fit finds 0 of them even on the full image; the network finds 71 at 25\,\% of the pixels, 70 at 50\,\%, 141 at 70\,\%. Below 10\,\% of the pixels most reports are wrong, with every method.
+
+\textbf{A further step, not the task asked: let the beam choose its pixels.} 1\,\% random pixels give the lattice; then the beam visits only selenium sites, 4 pixels per visit, and leaves a site when the answer is clear. With 3.5\,\% of the electrons it reaches F1 0.952, like the crystal fit on the full scan (0.952); a fast scan of every pixel with the same 3.5\,\% gives 0.321. A measured pixel also irradiates its neighbours: with an assumed beam 100 pm wide, selenium receives 19\,\% of the dose of a full scan, about 5 times less (14 to 30\,\% for widths of 121 to 73 pm). The beam must land within about 10 pm (10 pm per axis gives 0.92, 20 pm gives 0.87; published atomic lock-on reaches 18 to 29 pm). We assume that a scan unit can blank the beam, move it, wait until it settles and unblank it inside one jump of 1 ms. With 1 ms per jump and our drift correction the scan takes 21.6 s, against 21 s for the full scan: \textbf{the lower dose stays, no time is saved.} This is an assumption, not a measured sequence.
+
+\section{Why we believe it}
+\begin{itemize}
+\item Every method gets the same fixed pixels and the same 30 test images. Decision limits come from 20 other images; the best possible limit on the test images would raise no F1 of the table by more than 0.008.
+\item FSHNet's first trained version was broken; it was repaired before the one run on the test images.
+\item Positions: the crystal fit is off by 0.05 pixels on average, so there is no hidden shift. The network has one: its reports lie on average 0.45 pixels (9 pm) to the right.
+\item The aimed visits sent to random places fail (F1 0.28 with 4.6\,\% of the electrons): the gain comes from the aim.
+\end{itemize}
+
+\section{Limits and open questions}
+\begin{itemize}
+\item \textbf{Simulated images.} All 107 equal the simulated images of Khan et al.\ 2023 (correlation 0.9999). The marks are exact, but noise and dirt are not real, and all images show the same lattice. Expect lower numbers on a microscope. On six recorded images without marks we had only a first look: agreement, not accuracy.
+\item \textbf{Rivals.} FSHNet was run at half resolution and with our split of the pixels into its four scans. A network trained to find defects in rebuilt images is still missing.
+\item \textbf{Voltage and dose rate.} The images imitate 80 kV, where a direct knock-on of selenium is not expected; the loss in WSe$_2$ was seen at 200 kV. Dose rate may matter too, and aiming does not lower it.
+\item \textbf{The 30 test images were scored before} by earlier versions of this study. No limit was chosen on them.
+\item \textbf{Open question for the sponsor:} are defects missed at 25 to 35\,\% of the pixels acceptable for your use, or must all be found?
+\item \textbf{Reproducible:} a notebook shows successes and failures in about a minute, without a graphics card.
+\end{itemize}
+
+\section{Sources and credits}
+{\small Images: EMSeek, Chen, Yuan and You, \href{https://doi.org/10.1126/sciadv.aed0583}{Sci.\ Adv.}; \href{https://huggingface.co/datasets/gary23ai/EMSeek}{dataset} (Apache 2.0); simulated by Khan et al.\ 2023, \href{https://arxiv.org/abs/2301.07743}{arXiv:2301.07743}. Challenge: Jie Fan and Hairong Qi. FSHNet: He et al., ICCV 2021, \href{https://github.com/icthrm/Sparse-Sampling-Reconstruction}{code and weights} (no licence stated; read at run time, not included). Aiming at one column: Roccapriore, Ross and Klein 2025, \href{https://arxiv.org/abs/2506.23255}{arXiv:2506.23255}; the idea is theirs, counting vacancies with early stopping is our addition. Damage in WSe$_2$: \href{https://arxiv.org/abs/1805.00127}{arXiv:1805.00127}.}
+ {\scriptsize\textit{Use of AI:} the code, the analyses and this text were written with an AI coding assistant (Claude Opus 5.5, Anthropic), directed by the team; the team set the goals, reviewed the results and approved this write-up.}
+\end{document}

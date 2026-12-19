@@ -1,0 +1,156 @@
+\documentclass[aspectratio=169,10pt]{beamer}
+\usetheme{default}
+\usecolortheme{dove}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{\hfill\insertframenumber\hspace{1em}\vspace{0.5em}}
+\usepackage{fontspec}
+\setsansfont{Calibri}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\graphicspath{{../../results/figures/}{../../results/figures/live/}}
+\definecolor{accent}{HTML}{257DE0}
+\definecolor{warn}{HTML}{B8431B}
+\setbeamercolor{frametitle}{fg=black}
+\setbeamerfont{frametitle}{size=\Large,series=\bfseries}
+\newcommand{\hl}[1]{\textcolor{accent}{\textbf{#1}}}
+
+\title{AI strain beyond DIC}
+\subtitle{Dense sub-pixel displacement \& strain from SEM image pairs --- with a confidence map\\Microscopy Hackathon 3 \textperiodcentered{} Challenge 1.23}
+\date{December 2026}
+
+\begin{document}
+
+\begin{frame}
+\titlepage
+\end{frame}
+
+\begin{frame}{The problem}
+\begin{columns}
+\column{0.5\textwidth}
+\begin{itemize}
+\item Subset DIC = one iterative optimisation \emph{per point, per image} $\Rightarrow$ evaluation only after the test.
+\item Needed: $u,v,\varepsilon_{xx},\varepsilon_{yy},\varepsilon_{xy}$ \hl{before the next image arrives}, with DIC-level accuracy (0.01--0.05 px) and a \hl{confidence map}.
+\item Data: two SEM pairs of a Ni superalloy; the $\gamma/\gamma'$ microstructure is the ``speckle''; cracks open; strong SEM noise.
+\end{itemize}
+\column{0.5\textwidth}
+\includegraphics[width=\textwidth]{real_bmp_x2500_confidence.png}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Approach: learn the Gauss--Newton step for every pixel at once}
+\begin{columns}
+\column{0.55\textwidth}
+\begin{enumerate}
+\item \textbf{Synthetic pairs with exact ground truth}: procedural $\gamma/\gamma'$, speckle and real SEM crops warped by translations, affine fields, bumps, sinusoids, shear bands and LEFM cracks (+ noise, contrast, blur).
+\item \textbf{RefineNet} (0.8 M params): sees $I_0$ and $I_n$ warped back with the current estimate, predicts $\delta u,\delta v$ and a Laplace scale. 3--4 iterations. Ensemble of 3.
+\item \textbf{Confidence} = calibrated $P(|e|<0.1\,\mathrm{px})$ from aleatoric $\sigma$, ensemble spread, forward--backward check.
+\item Baselines: our IC-GN DIC (B-spline), Farneb\"ack, DIS, pretrained RAFT.
+\end{enumerate}
+\column{0.45\textwidth}
+\includegraphics[width=\textwidth]{uncertainty_examples.png}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Synthetic benchmark (held-out textures)}
+\centering
+\includegraphics[width=0.95\textwidth]{synth_disp_by_kind.png}\\
+\includegraphics[width=0.95\textwidth]{synth_strain_by_kind.png}
+\end{frame}
+
+\begin{frame}{Physics test: FEM fields never seen in training}
+\begin{columns}
+\column{0.58\textwidth}
+\includegraphics[width=\textwidth]{fem_disp_by_kind.png}\\
+\includegraphics[width=\textwidth]{fem_strain_by_kind.png}
+\column{0.42\textwidth}
+\small
+\begin{itemize}
+\item 80 plane-stress FEM pairs (scikit-fem): heterogeneous grains, hole, notch, strain softening. \hl{Not used for training.}
+\item Displacement RMSE: \hl{AI x3 0.032 px} vs DIC 0.042 px; RAFT 0.23 px.
+\item Strain RMSE: 0.069\,\% vs 0.093\,\%.
+\item Largest gain at strain localisation (softening: 0.086 vs 0.156 px), where the affine subset assumption fails.
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Speed}
+\begin{columns}
+\column{0.55\textwidth}
+\includegraphics[width=\textwidth]{accuracy_vs_speed.png}
+\column{0.45\textwidth}
+\small
+2048$\times$1536 frame, RTX 3060:
+\begin{itemize}
+\item DIC (ours) CPU: \textbf{264 s}; GPU: 16 s (dense step 5: 36 s).
+\item RefineNet x1: \hl{0.55 s}, x3 ensemble + uncertainty: \hl{1.6 s}, pyramid x3: 1.5 s.
+\item Dense (every pixel) vs DIC grid every 8--10 px.
+\item $\Rightarrow$ fast enough to analyse each frame before the next one in an interrupted test.
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Where not to trust the result}
+\begin{columns}
+\column{0.6\textwidth}
+\includegraphics[width=\textwidth]{uncertainty_validation.png}
+\column{0.4\textwidth}
+\small
+\begin{itemize}
+\item Target: $P(|e|<0.1$ px$)$, calibrated on half the test pairs, evaluated on the other half.
+\item \hl{AUROC 0.98}, ECE 0.05; AUSE 0.26 vs 0.35 for DIC's ZNCC.
+\item Aleatoric head alone already 0.983; at cracks AUROC 0.97.
+\item Fast calibrator (no backward pass) for the live pipeline: same AUROC.
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Real SEM pair ($\times$2500, crack forms)}
+\centering
+\includegraphics[width=\textwidth]{real_bmp_x2500_fields.png}
+\\[-0.3em]\small Noise $\sigma\approx19$ grey levels. DIC is rough (0.24 px point-to-point), its strain is noise; AI is 6$\times$ smoother and shows the crack-tip concentration. AI--DIC difference 0.33 px raw / 0.16 px smoothed. Mean confidence \hl{0.29}: the model says ``don't trust me here''.
+\end{frame}
+
+\begin{frame}{Real SEM pair ($\times$1000, pre-existing crack opens)}
+\centering
+\includegraphics[width=\textwidth]{real_tif_x1000_fields.png}
+\\[-0.3em]\small AI and DIC agree to \hl{0.037 px} (0.014 px at equal resolution); mean confidence 0.86. Both show $\sim$0.5\,\% stripes along scan rows/columns $\Rightarrow$ SEM scan distortion sets the strain floor, not the method.
+\end{frame}
+
+\begin{frame}{Quasi-online pipeline \& extras}
+\begin{columns}
+\column{0.55\textwidth}
+\includegraphics[width=\textwidth]{live_reference_summary.png}
+\column{0.45\textwidth}
+\small
+\begin{itemize}
+\item Folder watcher: each new frame $\to$ field, strain, confidence, virtual extensometer in \hl{$\sim$0.5 s} (768$^2$).
+\item Extensometer 0.517\,\% vs 0.514\,\% applied; low-confidence fraction tracks crack growth (0.5\,\%$\to$3\,\%).
+\item Coarse-to-fine pyramid: removes the need for RAFT init on large motions.
+\item Specimen-specific fine-tune on warps of the reference image: $-9$\,\% error.
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Honest negatives \& take-aways}
+\begin{columns}[T]
+\column{0.5\textwidth}
+\textbf{\textcolor{warn}{What did not work}}
+\begin{itemize}\small
+\item DIC still slightly better on pure homogeneous tension / affine fields (0.021 vs 0.022 px).
+\item Inside crack discontinuities every method fails (AI 0.58, DIC 0.88 px): cracks are flagged, not measured.
+\item Self-supervised test-time adaptation: 2$\times$ worse.
+\item Confidence-triggered DIC fallback: no gain.
+\item Only two real pairs, no real ground truth; SEM scan distortion limits strain.
+\end{itemize}
+\column{0.5\textwidth}
+\textbf{\textcolor{accent}{Take-aways}}
+\begin{itemize}\small
+\item A learned dense refiner beats subset DIC on synthetic (0.022 vs 0.032 px) and unseen FEM fields (0.032 vs 0.042 px).
+\item 160--480$\times$ faster than CPU DIC, every pixel.
+\item Calibrated per-pixel confidence (AUROC 0.98) tells where not to trust it.
+\item Code: \texttt{github.com/Jesus-OP/ai-strain-beyond-dic}
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\end{document}

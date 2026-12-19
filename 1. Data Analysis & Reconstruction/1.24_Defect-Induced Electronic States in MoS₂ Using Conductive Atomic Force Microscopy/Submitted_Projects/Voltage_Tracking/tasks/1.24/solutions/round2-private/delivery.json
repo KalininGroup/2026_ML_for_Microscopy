@@ -1,0 +1,155 @@
+{
+  "task": "1.24",
+  "version": "2026-12-17.r2.first-field.1",
+  "owner": "Fabijan",
+  "status": "Private staging only, untested, zero starts, no release authorization",
+  "organizer": {
+    "source": "4874f7bd shared/brief/problems.md lines 401-415 and tasks/1.24/task.json",
+    "objective": [
+      "Correct drift in MoS₂ conductive AFM scans",
+      "Discover and track sites without known positions or informative bias settings",
+      "Produce per-site and background current versus voltage and unreliable bias ranges"
+    ],
+    "challenge": "https://github.com/joshers1998/MicroscopyHackathonProblem2026_UCMerced",
+    "judging_gap": [
+      "Calibrated control uses extra information and cannot establish automatic discovery",
+      "Repeat agreement cannot establish physical identity or absolute accuracy",
+      "One familiar field, overlapping refits, no ground truth or official score"
+    ],
+    "dataset": "https://ucmerced.box.com/s/spb7ag52o64ahdscqbahuyvs6evp7nsm"
+  },
+  "evidence": "evidence.json",
+  "demo": "demo.html",
+  "inputs": {
+    "field": {
+      "file": "field.npy",
+      "sha256": "93d1a62530748fad859945af074c3600e7bbf9000d5ec53295fa93f1d04f4369",
+      "type": "float32, shape [82,8,256,256], first field only, native Igor axes",
+      "order": "Scans 24 through 105, two repeats per bias, +2.0 to −2.0 V by −0.1 V. Channel 6 CurrentTrace and 7 CurrentRetrace in nA.",
+      "fit": "Trace channel only. Retrace used for independent readout. Omit both repeats before fitting. No raw wave reader."
+    },
+    "mask": {
+      "file": "historical.csv",
+      "sha256": "2132618958375732ad9fd5efee0dbc072d4c7dc4792435e449ffb3fbf0201c98",
+      "columns": [
+        "first",
+        "legacy",
+        "accepted"
+      ],
+      "use": "Post-fit scoring only. Frozen 45 accepted site-setting pairs among 82 recurrent-site opportunities. Excludes short unmatched tracks."
+    },
+    "permissions": "Only individually authorized cached first-field inputs on their original host. Both files external. No second field, downloads, redistribution or image export. Derived maps, tracks and curves remain private. Fresh grant and external precharge before every fit or Hillclimb invocation."
+  },
+  "environment": {
+    "python": "3.12",
+    "numpy": "2.5.5",
+    "scipy": "1.18.1",
+    "opencv_runtime": "5.1.0",
+    "opencv_wheel": "headless 5.1.0.* proposed, exact build unconfirmed",
+    "hillclimb_optional": "0.8.2",
+    "hardware": "saved CPU runs, one thread",
+    "dependencies": "requirements.txt"
+  },
+  "commands": "commands.sh",
+  "command": "python3 -B replay.py ../permitted-inputs/field.npy runs/bounded --mode bounded",
+  "expected_output": [
+    "Private fresh directory per fit",
+    "iv.csv with disk, background and contrast per repeat, half ranges and reliability flags",
+    "ranges.csv with gaps, segments and bias ranges",
+    "drift.csv with joint or provisional native translations",
+    "maps.npz with aligned display maps and fitted coordinates",
+    "coverage.json"
+  ],
+  "offline_verify": {
+    "integrity": "shasum -a 256 -c SHA256SUMS",
+    "after_authorized_fit": "python3 -B verify_outputs.py runs/bounded ../permitted-inputs/field.npy ../permitted-inputs/historical.csv",
+    "criterion": "Native reading checks, scan order, usable coverage, signed support, complete apertures and offsets ≤ 5 px. Per-method kept and penalized scores within 0.000003 nA of saved aggregates.",
+    "scope": "Per-method scores only. All-method intersections and paired intervals are archived evidence. The portable check does not recreate the independent landmark audit.",
+    "hillclimb": "commands.sh, optional saved full-fit trace penalty only. Trusted local adapter, no optimization. Preprovisioned offline environment required. Reference commands are commented out."
+  },
+  "score": {
+    "scope": "Local first-field repeatability proxy, nA, lower is better",
+    "unit": "Same historical site and voltage, absolute difference between consecutive repeat contrasts. Average separately for trace and retrace. Score penalty 20 nA for each dropped trace pair divided with measured errors by all eligible pairs.",
+    "matching": "One-to-one minimum median distance to two historical centers, strict < 15 px, scoring only for automatic modes",
+    "readout": "Bilinear native disk radius ≤ 5 px minus annulus 12 to 20 px inclusive. Same aperture both directions. Weak if repeat product ≤ 0 or disagreement ≥ smaller absolute contrast. Break segments on missing settings or movement > 6 px.",
+    "controls": {
+      "bounded": "Trace-only localization and measurement at the same center",
+      "calibrated": "Extra prior of two supplied sites and scan 42",
+      "auto": "Trace-only geometric reference",
+      "medoid": "Trace-only shape reference, separate aperture for stronger site"
+    },
+    "full_shared_pairs": 45,
+    "full_opportunities": 82,
+    "trace_nA": {
+      "calibrated": 0.09020528112434678,
+      "bounded": 0.09358062375750807,
+      "medoid": 0.09266650380773676,
+      "auto": 0.09466568311262462
+    },
+    "retrace_nA": {
+      "calibrated": 0.09491125884362393,
+      "bounded": 0.08560675200488832,
+      "medoid": 0.08629260065240993,
+      "auto": 0.09151237518009213
+    },
+    "verdict": "Separate calibrated trace and bounded retrace minima. No combined method, uniform improvement or tenfold gain.",
+    "losses": [
+      "Full medoid loses trace to calibrated and retrace to bounded",
+      "Trace loses to auto after −0.5 V omission",
+      "+1.5 V omission, auto kept 42/43. Common scores use 42. Bounded, calibrated and medoid each retained 43.",
+      "One full medoid aperture over 4 px from a retrace peak",
+      "37 of 82 slots outside historical support and unresolved identity across gaps"
+    ],
+    "independent_validation": {
+      "protocol": "Six prior offline fits, +1.6 V and +0.6 V removed separately before fitting, 43/43 historical pairs per fit, 43 of 80 total opportunities",
+      "outcome": "Medoid lost to calibrated trace and bounded retrace on both refits. All paired review intervals include zero.",
+      "uncertainty": "Paired 95% descriptive percentiles by voltage, both sites together, seed 124. Lead 2000 draws. Review 10000 draws over 23 settings.",
+      "native_readings": 1048,
+      "max_abs_error_nA": 1.125136757984535e-06,
+      "disqualifiers": []
+    }
+  },
+  "next_10x_experiment": {
+    "status": "Proposal only, no starts, first field only",
+    "change": "Fit shared drift from trace texture outside detected disks with robust patch consensus. Freeze independently supported centers before native photometry. Compare one fixed automatic fit with bounded, medoid and the separately labelled calibrated reference.",
+    "target": "Full trace ≤ 0.0090205282 nA and retrace ≤ 0.0085606753 nA, then ≤ 10% of each direction's best fixed control on every authorized matched omission.",
+    "proof": "Freeze before any new first-field omission assignments. Same keys, no drops, no voltage, supplied site, retrace or repeat discrepancy in automatic fitting. Preserve bounded localization, signed support, complete apertures, offsets ≤ 5 px, ≥ 95% mean absolute contrast and no supported sign reversals. Independent native recount and paired setting intervals. Preserve reversals and failure cases. No unseen-field inference."
+  },
+  "credits": [
+    "Kevin Sutherland, UC Merced, MicroscopyHackathonProblem2026_UCMerced",
+    "UC Merced challenge dataset, first field only, source link in organizer challenge",
+    "Team field_tracking, spatial recurrence, bounded localization and aperture assignment",
+    "NumPy, SciPy, OpenCV, Hillclimb",
+    "OpenAI Codex for private staging"
+  ],
+  "prior_work": [
+    "14 December baseline in shared/data-access-b/BASELINE.md",
+    "Prior team field tracking, historical mask and assignment controls",
+    "Owner to confirm dates, contributor list and all AI tools"
+  ],
+  "changes_untested": [
+    "Directory and wave ingestion removed, explicit mode and omission allowlist",
+    "New eligibility and saved output comparison, Hillclimb adapter and aggregate HTML",
+    "No method, scorer, demo, test or Hillclimb run in staging"
+  ],
+  "owner_gaps": [
+    "Confirm UC Merced terms for aggregate results and derived figures, team code rights and disclosure",
+    "Reproduce with authorized private inputs under a new budget",
+    "Review aligned maps, per-site and background curves, and unreliable ranges privately",
+    "Resolve independent identity validation",
+    "Freeze results commit, write summary, paper and narration, approve code and demo release, video and form"
+  ],
+  "next_owner_step": "Decide whether to present the automatic first-field workflow with separate prior-assisted reference and unresolved physical identity.",
+  "results_commit": null,
+  "provenance": {
+    "objective_snapshot": "4874f7bd",
+    "results_source": "round2 lead and independent reviewer, see evidence.json source_sha256",
+    "release_freeze": "pending owner review",
+    "team_record": "context only, no historical board scores pooled with round two",
+    "saved_hashes": {
+      "1.24/freeze.sha256": "f25b448a8213dc3796805fc0feb83a0e0b4cb9287b5a739f42d93ec7bf059924",
+      "1.24/REVIEW.json": "0392da389befe3670ef19877c0881fc99fc93cecab15af304a2db6fbb0430572",
+      "review-1.24/checks.sha256": "c71fe22b6e90825a9c49c30dea5771cb9834267776b3c051842ddf93cd09658e"
+    }
+  }
+}

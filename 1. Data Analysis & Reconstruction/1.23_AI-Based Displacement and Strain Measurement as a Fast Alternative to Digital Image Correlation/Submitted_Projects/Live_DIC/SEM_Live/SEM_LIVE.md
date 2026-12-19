@@ -1,0 +1,147 @@
+# Live DIC acquisition monitor
+
+`python -m semlive` opens the local desktop program. It reads a folder and does not send anything to the microscope. Use **Load demo** then **Monitor folder** for the eight-frame synthetic sequence. In the demo the last frame remains displayed until you stop or close the window.
+
+## CPU acceleration
+
+The default S1 path reuses fixed reference statistics and Q3 appearance inputs, combines local product calculation and grid sampling with Numba, and reuses the fine and coarse warp grid. It retains the original float precision, CNN weights, search range and 10 px pitch. The first run may compile the kernel during reference setup. Leave time for the reference to finish before starting acquisition.
+
+For larger images, reference tiles are prepared on first use and retained separately for each active reference. The default reservation is 640 MiB per tiled reference, including its halo regions. This is a cache budget, not a process memory cap. Incremental tracking may hold the initial reference, an anchor and a replacement during promotion. Uncached tiles are recomputed. Set SEM_DIC_TILE_MIB to a smaller nonnegative integer before launch to lower the budget, or 0 to disable tile retention. Small images continue to use a single reference.
+
+## Existing series and saved runs
+
+Select an image folder, optionally choose the reference, mask, ROI and CSV, then click **Analyze existing images**. This processes the initial set in natural filename order. Use Previous, Next, the arrow keys, slider or Play/Pause to review computed results. Playback pauses at the latest available frame. Analysis continues in the background. Press Play again after more results arrive. Stopping analysis preserves completed results. The saved files retain the original timing and queue statistics.
+
+Use **Open saved results** to select a session directory containing timeline.csv, reference.npz and the numbered NPZ files. No images are reprocessed. Only open your own trusted archives. Use **Monitor folder** for continuous capture. From a terminal use `python -m semlive "D:/SEM/run01" --once` for batch analysis or `python -m semlive "D:/SEM/saved-session" --review` for playback. The desktop playback speed is for inspection and does not reproduce experiment time.
+
+## Full-frame incremental tracking
+
+With **Incremental (large deformation)** enabled and no supplied mask, the full camera frame can include smooth background and grips. **Exclude smooth background in full-frame incremental runs** checks the reference once for a dominant textured region surrounded by low texture. If found, only that region contributes to the displacement support and tracking checks. Registration windows are distributed across its bounds. The output grid retains the full image dimensions and original coordinates. The procedure does not recompute the mask from later pattern loss.
+
+Inspect **reference_mask.png** in the session folder when automatic selection is active. White pixels mark the included reference region, before subset margins and overlap checks. The selection is heuristic. For multiple specimens, atypical patterns or a required physical boundary, provide an explicit reference mask or crop. **Direct** mode, smaller ROIs and user masks bypass automatic selection. Disable the checkbox or use `--no-auto-texture` to keep the full frame without automatic selection. The run.json field `auto_texture_mask` records whether a mask was applied.
+
+## Strain settings and map scales
+
+Before starting a new analysis choose a positive integer strain radius and either a square or a circle in Setup. The grid pitch stays at 10 px. The fitting span is 20 times the radius in pixels. Radius 1 spans 20 px, radius 2 spans 40 px and radius 3 spans 60 px. The circular fit includes lattice points within the radius. All vectors in the selected footprint must be valid. A wider fit averages over a larger area and can attenuate narrow bands. The settings affect numerical strain, warning neighbourhoods and the resulting summaries. They leave the CNN displacement field unchanged. Command line equivalents are `--strain-radius 3 --strain-shape circle`.
+
+Q3 was trained against radius 2 square strain. Other settings show **Q3 proxy**. Their screening uses the original score and a warning mask covering the selected geometry. It has not been recalibrated for the changed fit. The chosen window is stored in run.json and frame NPZ files. Opening a saved session shows its original strain. Start a new analysis to change the fit.
+
+**Auto maps** adjusts the colour scale to each frame by default. Signed fields stay centered on zero. For consistent colours across frames, uncheck **Auto maps** to freeze the current range. You can also enter **Min** and **Max** and click **Apply** or press Enter. Fixed limits are saved separately for each map during the session. **Reset** restores the selected map’s fixed defaults. Strain is dimensionless, displacement is in pixels and scores are on a 0–1 scale. Scaling affects the colour bar, preview and PNG only.
+
+**Live inspection** works during monitoring, batch analysis and replay. Click or drag on the left reference image to place the yellow circle. Set **Radius px** (minimum 20) and press Enter. **Clear** hides the trace. **Original** restores a feature specified at setup. The current frame updates as you move the circle. On release the viewer recalculates up to 100 frames from saved fields at the same reference coordinates. Gaps can appear briefly while it reloads them. The viewer leaves the original timeline, setup feature and detection results unchanged.
+
+With matching CSV data, **Force (N) / Travel (mm)** and **Force (N) / Time (s)** plot all available frames in acquisition order. The pink dot follows the displayed frame. Missing pairs break the line. Turning off Auto graphs freezes the force axes at their current bounds. Turn it back on to include later values beyond those bounds.
+
+**Auto graphs** fits the vertical axes to the visible history (up to 100 frames), including both screened and unscreened feature values. Turn it off for fixed confidence limits of 0–1 and shear limits of zero to the configured strain limit (default 0.040). Use `--fixed-graphs` and `--fixed-maps` to start with automatic scaling disabled. Neither setting changes the measurements or event thresholds.
+
+## Layer controls
+
+Select a map from **Displacement**, **Strain** or **Quality & diagnostics**. **Reference** clears the base map. Each menu marks the current selection. The viewer hides unavailable affine DIC outputs and optional diagnostics on each frame. If the selected map is unavailable, the viewer temporarily returns to the reference and restores your selection when the map returns. Overlay controls are independent.
+
+You can toggle any combination of **Opening** (pink), **Blur** (cyan), **Pattern loss** (orange) and **Low strain confidence** (lavender). The last mask covers valid strain sites with a score below 0.8. The first three use the stored local Q3 flags. Opening is a possible discontinuity signal. Temporal confirmation appears separately in the event label. An opening alone cannot establish that a crack formed.
+
+The **Map** and **Features** sliders independently blend the two groups over the reference. Choose **Reference** for features alone. Diagonal stripes show overlapping flags. Feature masks remain available even where screened strain is missing. **Save overlay PNG** exports the displayed combination at native ROI dimensions without the dashboard, feature circle or legend. Preview reduction keeps isolated warnings visible. Use the PNG to inspect individual cells. Switching layers never repeats inference or changes the numerical outputs.
+
+## Running a measurement
+
+1. Use one directory per test, one image per file, consistent image size, pixel scale, scan direction and magnification. Save unique names such as scan_0001.tif, scan_0002.tif. Use a filter such as `scan*.tif` to avoid previews, maps and unrelated images. The monitor reads existing files in natural filename order, then new arrivals. It does not recurse into subfolders. New batches are appended in discovery order.
+2. Select **Image folder**. Set **Unloaded reference** explicitly if the first image is not the reference. An explicit reference may be outside the acquisition folder. Other files in the folder, including those named earlier than an explicit reference, are still processed. Starting with an empty folder waits for the first valid frame. Choose a loaded reference only when you want relative changes from that state.
+3. For live performance, left-click a feature on the reference preview to center a 512 × 512 region. Right-click for the feature trace. Enter x, y and radius in full reference pixels separated by spaces. Leave the feature field blank to disable the local trace. In older sessions a centered feature matching the old default is hidden initially. Use **Original** to reveal it. The yellow circle or marker shows its position. The ROI box takes x, y, width and height. Leave blank for the whole frame. Exclude scale bars, grips, annotations and stationary borders. A full-size nonzero binary reference mask is optional. Only patches largely inside the mask contribute to registration.
+4. Enter the calibrated pixel size in µm/px if known. This enables physical displacement exports. Add a CSV if available. Use a comma-separated UTF-8 header `file,timestamp_s,force_N,crosshead_mm` and an exact filename with extension per row. Write the row before the image settles. Missing values stay empty. The program does not interpolate, infer test time from filenames or synchronize clocks.
+5. Press **Monitor folder**. Choose the field and toggle warning colors. For maximum shear the default range is 0 to 0.04. Signed strain maps use ±0.04. Display limits never clip exports. Pink is an opening, orange is loss and cyan is blur. Grayscale outside the supported grid is unmeasured. Use **Open results** for the current run. **Stop after frame** preserves the last display. Closing the window also requests stop. Restart for a new reference.
+
+Single-image grayscale TIFF and PNG at 8 or 16 bits, palette TIFF, RGB, BMP and JPEG are supported. Prefer lossless acquisition. The CNN receives an 8-bit copy. For 16-bit input the fixed display range comes from the masked reference percentiles 0.05 and 99.95. Original files are unchanged. Multipage stacks and microscope-specific containers need export to individual frames. Images should be written under a temporary extension and renamed into place when complete where possible. The default 0.4 s size and modification-time check can be increased with `--settle`. Unreadable images retry up to at least 2 s. A file that changes after processing can be measured again. The stable-file check cannot detect every interrupted write.
+
+## What the measurements mean
+
+S1 and Q3 are frozen CPU networks. The fast path checks nine patches near the last good offset. The default ±96 px search applies only to this step. If matches fail or vary substantially, SPATIAL recovery searches the downsampled target for distributed, high-pass filtered patches. A robust affine fit guides finer local matches. Interpolated corrections shift the search centre for each S1 descriptor. The CNN estimates subpixel motion from the native samples. It uses no training updates during a run.
+
+The ROI follows the common integer shift. Large ROIs use overlapping 900 px tile cores with up to 110 px of context per side. Tile offsets are restored before fitting strain on one 10 px reference grid. The right image shows translation alignment only. The timeline registration column records the method. Spatial archives include seed_px in full pixel units, measured from the seed_reference crop to the full target relative to the original ROI origin. This is an initialization, never a measured displacement. Cropping, weak texture, severe deformation and repeated patterns can still cause failed or incorrect matches.
+
+Compare **Max shear (raw)** with **Max shear (screened)**. The latter shows only gauges accepted by the existing quality rules. TRACKING alone does not certify strain. If nothing passes, the screened layer shows the grayscale reference. Use **Clear / Restore** to hide all feature masks or restore the default three. Large fields may take tens of seconds per image. Use a smaller ROI for live feedback. Positions are reference column and row, positive right and down. Translation outside the available field has no physical support. The common subpixel translation is a componentwise 10–90 percentile winsorized mean of supported vectors, preferring unflagged vectors with confidence at least 0.5. This includes rigid specimen motion. Independent stage markers would be needed to separate instrument drift. Translation subtraction leaves strains unchanged. The scan check treats horizontal row jitter separately. Slow drift, vertical distortions and uniform physical translation remain ambiguous.
+
+Maximum shear is the difference of the in-plane principal Green–Lagrange strains. Exy is tensor shear. The default fit uses a centered 5 × 5 vector grid spanning 40 px. Raw maps can contain artificial peaks across an opening. Screened summaries require strain confidence ≥ 0.8, a complete fit and no opening, loss or blur warning within the fit. Peak local shear is the largest local 3 × 3 mean with at least six screened gauges. The feature trace gives the 95th percentile of maximum shear in the selected circle. The gray series excludes warning-crossing gauges and precedes confidence screening. The green series requires at least five screened gauges. Missing values are gaps. Never treat a falling trace as unloading without checking coverage. A growing crack can exclude previously high-strain sites.
+
+**Opening candidate** requires a connected group of at least five Q3 opening sites without coincident loss or blur flags. **Possible new crack** needs at least three sites within two grid steps of a preceding candidate on two consecutive usable files with distinct names. The first candidate filename is retained. A simple reference dark-line check labels substantial overlap as **Opening at baseline feature**. Scratches, shadows and pre-existing fine cracks can defeat this heuristic. No detection does not prove absence. A gap or a withheld frame interrupts confirmation. **Check focus** means more than 45% of vector sites flag blur. Loss above 35%, mean vector confidence below 0.22 or overlap below half also withhold an onset decision. These are pilot thresholds. Check the images before acting. There is no instrument control.
+
+## Files and timing
+
+Every run gets a new directory in `review/sessions`. Keep enough free space for a frame archive per image. The queue retains every stable input it processes while the display can advance directly to the latest result. A growing backlog means the PC is falling behind.
+
+- `run.json` records settings and checkpoint hashes. `reference.npz` holds the reference crop, mask and dark-line cue.
+- `timeline.csv` includes source, state, first onset, common motion, strain, feature metrics, test data, timing and archive path. Analysis time starts after image decoding and includes metadata lookup. Saved time also includes NPZ writing. Neither includes file settling or GUI drawing. File age uses filesystem modification time, so it is meaningful only on a live, clock-aligned source.
+- Per-frame NPZ contains total and relative displacement in px and, if calibrated, µm. It includes strain (Exx, Eyy, Exy), principal strains, maximum shear, aligned target and support, vector and strain confidence, jump, loss, blur, flags, candidate, reliable mask, feature location, grid origin and pitch. Flags 1, 2, 4, 8 and 16 denote opening, loss, blur, unsupported vector and unsupported strain. Invalid numerical fields are NaN. Use `--plane-strain` only if a zero out-of-plane strain assumption is justified. This adds an equivalent strain under that assumption.
+
+## Running on another PC
+
+Follow the [installation steps](../README.md) to select Python 3.12 and create the environment.
+
+The following example is a finite replay. Remove --once and --headless for continuous desktop use. With no arguments the launcher opens the setup window.
+
+```powershell
+.\.venv\Scripts\python.exe -m semlive data/sem_demo --headless --once --snapshots
+.\.venv\Scripts\python.exe -m semlive "D:\SEM\run01" --pattern "scan*.tif" --roi 300 200 512 512 --feature 540 440 80 --pixel-um 0.05
+```
+
+The example pixel size is illustrative. Use `python -m semlive --help` for options. Keep original images for offline verification. Stop and inspect if confidence falls.
+
+
+## Tracking and scan settings
+
+**Direct** is the default. **Incremental** or `--incremental` starts with direct measurement, then matches to a trusted prior frame. The integer crop follows the last good translation. Motion increments are interpolated at the old material positions and added to the total displacement on the original reference grid. An optional reference check runs every five steps by default (`--check-every 5`). A close match with good confidence permits a new direct anchor. An unreadable frame interrupts event confirmation. Tracking can retry from the last trusted keyframe. Focus loss and connected opening candidates prevent normal keyframe updates. With isolated damage, the next keyframe excludes flagged material and masks its projected location during registration. The last trusted frame is retained on poor quality. A series with substantial damage may therefore need a new measurement reference.
+
+In incremental mode the CNN supplies the motion step. Two bounded intensity-based translation updates against the original reference reduce accumulated error when the local warp correlates well. They are skipped near warnings. This makes the incremental mode hybrid. The orange **Step** curve and **Step confidence** map describe the latest link, sampled at the tracked material positions. The green **Total vector** curve and Vector confidence map describe the entire chain. The purple curve represents strain confidence. Each accumulated score is limited by the weakest link and the local reference correlation. Repeated absolute checks cap the score without multiplying the same evidence at every frame. These indicators have no calibration for accumulated error.
+
+Keyframe promotion requires mean step confidence at least 0.38, acceptable step consistency, scan and focus, low pattern loss and enough undamaged material. At least half the original support and 70% of the currently valid sites must remain safe. Matching against the original reference accounts for the estimated local affine deformation where the neighbourhood is available. If this check fails or accumulated confidence is too low, **CHECK TOTAL** accompanies tracking and screened strain is withheld. Raw results remain available for diagnosis. A step without a detected opening cannot exclude damage in lost material.
+
+The timeline stores step_conf, step_inconsistent, retained, total_ok and accumulated vector_conf and inconsistent. Older sessions lack step metrics. The raw composed estimate and local correlations are stored as before_alignment and reference_corr. The direct/anchor difference is reported in px on shared support when checked. A large difference warrants inspection.
+
+**Row jitter** defaults to **flag**. Five vertical strips independently estimate relative horizontal motion between scan rows. The tool screens for rapid coherent motion and withholds decisions on suspect scans. The optional **correct** setting tries to remove moderate high-frequency horizontal jitter only. It can remove genuine deformation, and the synthetic benchmark showed mixed accuracy. Keep flag mode for quantitative work. Use **off** to disable it. The diagnostic excludes neither slow scan distortion nor distortion along other axes. An unstable reference in flag mode needs replacement. A mismatch on more than one quarter of sampled neighborhoods against the original triggers an additional quality hold.
+
+The timeline includes tracking mode, anchor file, depth, promotion, direct check, scan status and original-image mismatch fraction. delivery.csv reports each desktop update after assignment to the image widget. Its file timestamp latency assumes microscope and PC clocks agree. Screen refresh and acquisition are separate.
+
+## Verify the intended setup before a live test
+
+From the same Python environment as the application, run the following command at the planned acquisition rate. Use `--incremental` for the slower mode. It replays synthetic 512 × 512 TIFFs to a fresh folder, renders the dashboard in a hidden window and writes timing results to review/rates. It does not access the microscope. Allow disk space for generated inputs and results.
+
+```powershell
+python -m semlive.rate --hz 3 --count 60
+```
+
+Check archived and displayed counts, maximum queue, and whether latency grows toward the last frame. On the development PC start at 4 Hz or slower for direct and 3 Hz or slower for incremental. The default 400 ms settling delay is included in the widget timings. These are replay observations, not a guarantee of camera performance.
+
+For crack review, use an independent reviewer blinded to the predictions. Record one row per filename, including the reference, with file and new_crack columns. Use 0 before a visible new opening, 1 starting at the first visible frame and ? for uncertain views. Optional reference coordinates x,y,radius restrict matching to a particular feature. Use one onset per reviewed series. The CLI reports reviewed onset delay, false alerts and misses. If obscured frames straddle onset, exact delay is unknown. A CSV for the synthetic demo is provided.
+
+```powershell
+python -m semlive.onset "path/to/session/timeline.csv" data/sem_demo_review.csv
+```
+
+These checks have not independently established onset timing on experimental SEM sequences. Keep the two-frame alert as a review cue.
+
+## Image-based crack detection
+
+For each successfully tracked image the app runs a second CNN on the translation-aligned current grayscale crop. It has no displacement or strain inputs. It searches for dark crack-like shapes, including possible pre-existing defects, scratches and boundaries. It does not determine onset by itself.
+
+- **Image crack** (green) shows the image segmentation on the current view at right. Left-side green overlays and exported reference PNGs show reference grid points whose displaced locations fall within about 10 pixels of a detection. Local registration errors can move these projections.
+- **Opening** (pink) is the existing Q3 result. Its temporal alerts and strain screening stay independent of the image CNN.
+- **Image crack score** shows the maximum CNN score near each displaced grid point before component filtering. The score is not a calibrated probability. **Both detectors** shows the intersection of filtered image sites and supported Q3 opening candidates in frames that pass quality checks. Clear overlays to see the binary map alone. Agreement does not establish that a crack is new. Scores and binary maps use 0–1 by default.
+- **Image sites** and **Both** count matching reference grid sites, not individual cracks. The timeline stores image_sites, agreement_sites and image_ms. The archive stores visual_packed (unpack bits along columns up to ceil(width/2), 2 px pitch), visual_sites, visual_score and visual_both. The current mask excludes a border near unsupported image edges. No image channel is available on a reference-only or unavailable frame. Reanalyze older sessions from their source frames for this channel.
+
+The detector uses 8 intensity and local contrast channels, a 2 px lattice and a 0.50 score threshold. A connected component needs at least 12 samples spanning at least 10 rows or columns. This suppresses isolated speckles and can miss fine openings. The weights were trained on 1,440 generated patches with a separate 160-patch synthetic validation set. No experimental imagery was used for fitting. The local development checkout includes train_visual.py and check_visual.py. The independent synthetic evaluation uses 240 further patches. The 100 experimental test crops all contain annotations and cannot establish the false-alarm rate on intact specimens. Inspect image predictions alongside Q3 and the original image.
+
+## Optional affine DIC and strain diagnostics
+
+Select **Also compute affine DIC maps (slower)** in setup or add `--recheck` to set the starting mode. During live monitoring or folder analysis, toggle **Hybrid DIC (next frame)**. Each frame keeps the setting captured when analysis starts. The header reports the mode of the displayed result, which may lag behind the switch. Earlier frames stay unchanged. The control is disabled after processing and omitted in replay.
+
+Choose a DIC quantity from the menus after the first refined result arrives. If it disappears when switching off, select a CNN map or leave the reference visible until refinement resumes. The CNN drives tracking, feature traces and alerts in both modes. The optional solver adds maps after successful tracking and cannot rescue failed registration. In timeline.csv, hybrid_requested records the setting (1 or 0) and dic_method records a completed affine or coarse fit. The recheck field in run.json is the initial setting.
+
+Hybrid refinement adds work on each successfully tracked frame. Numba may compile the affine solver on first use. Try a short replay on the acquisition PC before relying on live deadlines. With this option off, original S1, Q3, image recognition and temporal alerts remain the measurement pipeline. All modes try an expanded translation search after both standard registration attempts fail. This final search is bounded to 384 px, requires at least four consistent matches and median correlation of 0.60, and is logged as expanded.
+
+- **DIC shear (checked)** shows an additional affine fit initialized from S1 displacement. The regular fit uses a 20 px subset radius on the same 10 px pitch. The current strain radius and shape apply. Each gauge requires complete coverage, subset correlation at least 0.90, fit step at most 0.05, displacement change at most 0.5 px, valid frame checks and no Q3 or visual crack warning in the fit. DIC correlation is a normalized correlation coefficient. It is not a probability.
+- **DIC shear (raw)**, **DIC Exx/Eyy/Exy** and **DIC u/v** include unscreened measurements. Inspect warning overlays and the original images. Never use strain across a crack as a material value.
+- **DIC coarse stability** is for pairs with a large mismatch in high-frequency content. Both images receive a Gaussian filter with sigma 1.6 px. Two 36 px radius estimates use different initial neighborhoods and sample strides. The displayed shear comes from the denser fit where the estimates agree to within 0.10 px at every site in the gauge and pass local convergence, motion and defect checks. This view may be available during CHECK FOCUS. It does not certify local accuracy, remove a focus warning or confirm a crack. Coarse fits never enter the checked DIC layer.
+- **S1 shear (rechecked)** and **S1 confidence (new)** provide experimental extra screening of S1 using learned agreement with the affine fit. Only direct reference fits at square radius 2 are supported. The confidence target is maximum absolute component error at most 0.001 with no crossing of a simulated displacement jump. Scores are calibrated on synthetic image pairs. The 0.80 cutoff is applied only to supported sites. The extra test uses blur as a feature and may retain slightly blurred points. Frame-level failures and detected opening, pattern loss and visual crack regions remain excluded. The original Q3 values and alarms are unchanged.
+- **DIC periodic check** displays checked shear recomputed after subtracting a periodic component of displacement for inspection only. The detector considers 64, 128 and 256 px periods with at least eight repetitions. It requires a consistent fundamental across at least three spatial strips plus repeating contrast structure in both images. Genuine periodic deformation and an imaging artefact can coincide. Always compare against DIC shear (checked). No correction is applied to main results or summaries.
+- **Band preview** is available on current and existing sessions without a rerun where stored arrays support it. It blends displacement gradients fitted at radii 1 and 2, using the smaller neighborhood where local deformation is strong and directionally consistent. Frame-level failures and known warning regions are excluded. This exploratory view does not have a calibrated confidence or a single gauge length. Use fixed-radius strain for quantitative comparisons.
+
+The checked fraction and shear p95 cards follow the checked field of the chosen map family. They do not score diagnostic or raw values. Peak location, features and opening alarms remain based on S1 / Q3. The archive contains dic_uv, dic_strain, dic_shear, dic_checked, dic_score, dic_change, dic_delta, dic_subset_radius, dic_coarse and, where available, dic_uv_um, dic_stable, dic_repeat_px, checked_confidence, s1_checked, period_px, period_component and period_residual_shear. The band preview is calculated on demand. Old sessions lack the affine outputs.

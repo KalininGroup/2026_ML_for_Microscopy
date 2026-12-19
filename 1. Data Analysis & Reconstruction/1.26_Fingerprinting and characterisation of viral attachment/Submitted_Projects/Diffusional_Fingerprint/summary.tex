@@ -1,0 +1,182 @@
+% Two-page project summary.
+% Build:  pdflatex summary.tex   (twice, for references)
+% Figures are read from ./out/ , so build from the pipeline directory.
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=1.9cm]{geometry}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage[dvipsnames]{xcolor}
+\usepackage{titlesec}
+\usepackage[colorlinks=true,allcolors=NavyBlue]{hyperref}
+
+\graphicspath{{out/}}
+
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+\titlespacing*{\section}{0pt}{1.6ex plus .3ex}{0.7ex}
+\titleformat{\section}{\normalfont\large\bfseries\color{NavyBlue}}{\thesection}{0.7em}{}
+\setlength{\parskip}{0.30em}
+\setlength{\parindent}{0pt}
+
+\newcommand{\desc}[1]{\textit{#1}}
+
+\title{\vspace{-1.4cm}\textbf{Trajectory fingerprinting of SARS-CoV-2 surface dynamics}\\[2pt]
+       \large What the data supports --- and what it does not}
+\author{Hackathon submission\,\textperiodcentered\,Bally lab single-particle-tracking dataset}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+\vspace{-1.1cm}
+
+\section{The question}
+
+A virion that lands on a cell surface does not move in a straight line: it
+diffuses, is held, breaks free, and is occasionally carried. Segmenting each
+trajectory with DC-MSS turns it into a sequence of four motion states
+(immobile, confined, free, directed) rather than a single speed. The
+fingerprinting question is whether the \emph{mixture} of those states, and the
+geometry of the walk around them, differs enough between viruses to identify
+them from motion alone.
+
+We tested this on the full dataset: three imaging days, 23 wells, 275 movies,
+$2.67\times10^{7}$ localisations. Four preparations --- UV-inactivated
+SARS-CoV-2 Wuhan and Omicron BA.1, and HCoV-NL63 active and UV-inactivated ---
+on Calu-3 and LLC-MK2 monolayers, imaged in HiLo at the apical focal plane.
+
+\section{Method}
+
+Each track is described by \textbf{15 descriptors measured two independent
+ways}. Nine come from the coordinates alone: one-frame MSD, radius of gyration
+$R_g$, the anomalous exponent $\alpha$, MSD(8)/MSD(1), asphericity,
+straightness, turning-angle correlation, the non-Gaussian parameter and the
+localisation noise $\sigma$. Six come from the DC-MSS state sequence: the four
+time fractions, the switching rate and the fraction of tracks visiting more
+than one state. The two hands share no intermediate step, so a fault in the
+segmentation cannot manufacture the coordinate numbers. They are not 15
+independent measurements: clustering their correlation matrix shows roughly
+three to four effective dimensions.
+
+Two design decisions carry most of the weight.
+
+\textbf{The fixed window.} An immobile particle stays in the field of view and
+keeps its track; a mobile one leaves. Track length is therefore itself a motion
+signal, and it differs several-fold between conditions. Every track is
+truncated to its first $W$ localisations before anything is computed, and
+tracks shorter than $W$ are dropped. Every conclusion is recomputed at eight
+values of $W$. Below $W\approx30$ a whole track falls inside one DC-MSS segment
+and the transition descriptors are undefined; above $W\approx80$ too few tracks
+survive for a stable well estimate, and the retained set is itself
+condition-dependent. $W = 15$--$80$ is the usable band; $W = 40$ is the default.
+
+\textbf{The unit of replication is the well} --- one chamber of a 96-well
+plate: one monolayer, inoculated once, an independent sample; tracks inside it
+are not independent. Every difference below is expressed in units of the spread
+between \emph{replicate wells of the same condition on the same day}. Two
+genuine replicates already differ by 1.13 SD, so anything below about 1 SD is
+indistinguishable from nothing.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.93\textwidth]{F3_day_effect.png}
+  \caption{\textbf{The imaging day is louder than the virus.}
+  (a) Each point is one well, described by all 15 descriptors at $W = 40$ and
+  projected onto its own first two principal components. Colour is the imaging
+  day, symbol is the condition: the wells group by colour. PC1 alone, 76\,\% of
+  the variance, is essentially the day. (b) All 15 descriptors move more
+  between days than two replicate wells differ within a day.}
+  \label{fig:day}
+\end{figure}
+
+\section{The central obstacle}
+
+\textbf{The imaging day dominates every descriptor} (Fig.~\ref{fig:day}). All
+15 exceed their own within-well noise between days, several of them three-fold.
+No descriptor is safe to compare across days, which invalidates every
+between-day virus comparison the dataset offers.
+
+Both Calu-3 days do carry the same contrasts in replicate wells, so each can be
+measured \emph{within} its own day and the day effect never enters. A real
+virus effect must then appear with the same sign on both days, at every window
+in the usable band. It usually does not: \textbf{73\,\% of measured effects
+change sign between the two days}, and only 3 of 30 descriptor--contrast pairs
+keep their sign across the whole window scan. Effects of four to seven well-SD
+appear on one day and reverse on the next --- large, and not reproducible.
+
+\textbf{A second population contaminates every well mean.} Tracks already
+present in frame~0 (``residents'', 13\,\% of tracks) have a single-frame MSD at
+this dataset's localisation-noise floor: their motion is unresolved, not slow.
+Measuring step size as a function of time since a particle appeared separates
+them cleanly --- particles whose arrival \emph{was} recorded slow by about a
+third over the first few frames and settle with $\tau \approx 150$--$300\,ms$,
+in every preparation and on both cell lines, while residents show no decay at
+all. Critically, residents are not evenly distributed: Wuhan wells carry
+1.5--2$\times$ the resident share of Omicron wells, so the contamination itself
+mimics a virus effect. Restricting to landing particles removes that bias.
+
+\section{What survived}
+
+The bar: same sign on both imaging days, above one well-to-well SD, at every
+window in the usable band, landing tracks only. Across 45 descriptor--contrast
+pairs it is cleared \textbf{once}.
+
+\begin{quote}
+\textbf{Omicron BA.1 explores a smaller region than Wuhan on Calu-3}
+($\log R_g$, $-2.8$ well SD, both days, every usable window).
+\end{quote}
+
+$\log\mathrm{MSD}(1)$ clears the same bar but must be set aside: it tracks the
+frame interval almost one-for-one, and the frame interval differs between
+Omicron and Wuhan wells in the same direction on both days. $R_g$ is far less
+sensitive to it, which is why it is the one result we put forward.
+
+Two further observations are robust but are \emph{not} virus differences: the
+arrival transient above, and a 0.6--0.8\,\textmu m confined-state
+length that the imaging day does not move (largest day effect 0.88 well SD,
+against $>1$ for all 15 screened descriptors) and that sits 6--10$\times$ above
+the localisation-noise floor.
+
+\section{Outlook}
+
+Nothing in the analysis can undo a design in which the loudest variable is the
+calendar. In order of what they buy:
+
+\begin{enumerate}[leftmargin=1.4em,itemsep=1pt,topsep=2pt]
+  \item \textbf{Image the variants in the same session} --- one labelling
+  batch, identical laser settings, both viruses on one plate. The day effect
+  currently exceeds every virus effect.
+  \item \textbf{Fix the frame interval across conditions.} It is currently
+  confounded with condition, and it moves exactly the descriptors that survive.
+  \item \textbf{Record arrivals, and report localisation noise per movie}, so
+  no track is a resident and the immobile threshold is set per movie rather
+  than globally.
+  \item \textbf{Add a real positive control.} NL63 $\pm$ UV is a control for
+  the procedure, not a sensitivity bound --- UV targets the genome, not spike.
+  A perturbation known to move attachment (e.g.\ heparinase) would bound what
+  the method can detect. The same plate can test whether latrunculin moves the
+  0.7\,\textmu m confinement length.
+  \item \textbf{Then scale replicate wells, not tracks.} With the confounders
+  removed, the limit is the 23-well sample; since the descriptors collapse to
+  3--4 effective dimensions, a classifier needs more wells, not more
+  trajectories per well.
+\end{enumerate}
+
+\vspace{0.4em}
+\footnotesize
+\textbf{Reproducibility.} The full pipeline regenerates from source
+(\texttt{python main.py}, $\sim$7\,s over all 275 movies; the
+eight-window sweep in $\sim$16\,s). MSD and $\alpha$ match a
+brute-force reference exactly, segments tile each track without gaps, and all
+timing uses true frame differences rather than row distance (71\,\% of tracks
+have gaps). \textbf{Caveat.} ``Robust'' is a three-part criterion of our own ---
+stable sign across windows, agreement between days, effect above one
+well-to-well SD --- not a significance test; with 23 wells the well-to-well SD
+is itself noisy. \texttt{out/window\_verdict.csv} reports the three components
+separately so the bar can be set differently.
+
+\end{document}
