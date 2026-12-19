@@ -1,0 +1,90 @@
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=1.7cm,top=1.2cm,bottom=0.9cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,graphicx,booktabs,xcolor,enumitem,caption}
+\usepackage[hidelinks]{hyperref}
+\definecolor{accent}{HTML}{A31515}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\setlist{nosep,leftmargin=1.2em}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\section}[1]{\par\medskip{\large\bfseries\color{accent}#1}\par\smallskip}
+\newcommand{\todo}[1]{\colorbox{yellow}{\textbf{#1}}}
+\pagestyle{plain}
+\begin{document}
+{\LARGE\bfseries Segmenting force maps and counting the materials}\par\smallskip
+{\small Challenge 1.13 (Nanosurf) \quad Team: UCMerced-Team \quad Code: \href{https://github.com/teolima99/UCMerced-Team-microscopy-hackathon-3/tree/main/challenges/c1_13_force_segmentation}{GitHub folder}}\par
+\medskip
+\textbf{In one sentence:} one command divides a force map into soft matrix, large stiff areas, discs and fibres, and says ``at least two materials''; in five PS-LDPE maps not used to set it, it finds 219 of 268 discs (82\,\%) and invents 2, \textbf{but in the SBS-PS maps it finds only 14 of 61, one plain threshold does better (50), and on the two large ones the report withholds the number of discs}. The discs were marked by eye by the authors of the method; no one else has checked them.
+
+\section{The problem}
+In WaveMode each pixel of a map stores one force curve. Nanosurf asked for a script that divides a map into regions and estimates how many materials it shows.
+\textbf{In-contact slope}: how much the cantilever bends per nanometre of travel while the tip touches; 1 = rigid, lower = softer. \textbf{Adhesion}: the largest pulling force when the tip leaves. \textbf{ARI}: agreement of two segmentations; 1 = identical, 0 = chance.
+\textbf{Data}: 7 Nanosurf WaveMode recordings of \emph{one place} of a ``PS-LDPE'' (polystyrene / polyethylene) blend, 3 maps of 20\,$\mu$m and 4 of 5\,$\mu$m inside them, 512\,$\times$\,512 force curves each; 3 maps of an SBS-PS blend. Maps 1 and 2 were used to set the program.
+
+\section{What we did}
+\begin{enumerate}
+\item \textbf{Height calibration}, on the stiffest areas where the file holds none.
+\item \textbf{One threshold on the slope for each map} (Otsu's method: the cut that best separates two groups) gives stiff and soft. It must pass four tests before we say ``two materials'': two populations, same in the backward scan, not scan bands, different adhesion.
+\item \textbf{Comparison with the matrix beside.} A small disc reads softer than a large one, because the tip also feels the soft matrix around it, so one threshold loses it. We subtract the local level of the matrix and keep round spots that stand 0.10 above it, or 0.04 if the height map shows a bump there too. Each disc is outlined at half of its own height.
+\item \textbf{Fibres:} what is left above the matrix and is long or branched.
+\end{enumerate}
+The same program runs in a one-command report shared with challenges 1.14 and 1.15; on two SBS-PS maps from Nanosurf's probe WM0.8PTD it separates two materials, and the two scans agree by ARI 0.90 and 0.88.
+
+\begin{center}\includegraphics[width=0.66\linewidth]{all_maps.png}
+\captionof{figure}{All ten maps: in-contact slope above (bright = stiff), our regions below, with the disc counts in each window. The last three are SBS-PS: most small spots of map 7 are missed, and what is yellow in map 8 is the fine texture of the soft part, not fibres; the report shows neither discs nor fibres there. Data: Nanosurf.}
+\end{center}\vspace{-8pt}
+
+\section{Results}
+\textbf{Discs.} Windows were drawn by a rule written before opening them; the discs were marked on the raw slope and height maps before our outlines were drawn on the test maps.\par
+{\footnotesize\centering
+\begin{tabular}[t]{@{}lrrrrr@{}}
+\toprule
+Map & By eye & Found & Missed & Invented & Threshold \\
+\midrule
+0 (20\,$\mu$m), test & 90 & \textbf{72} & 18 & 2 & 16 / 0 \\
+4 (20\,$\mu$m), test & 116 & \textbf{99} & 17 & 0 & 80 / 0 \\
+3 (5\,$\mu$m), test & 29 & \textbf{27} & 2 & 0 & 21 / 0 \\
+5 (5\,$\mu$m), test & 16 & 8 & 8 & 0 & \textbf{13} / 106 \\
+6 (5\,$\mu$m), test & 17 & 13 & 4 & 0 & \textbf{17} / 91 \\
+\midrule
+1 (20\,$\mu$m), tuning & 131 & 111 & 20 & 0 & 23 / 0 \\
+2 (5\,$\mu$m), tuning & 23 & 23 & 0 & 3 & 14 / 0 \\
+SBS-PS 10\,kHz, test & 54 & 14 & 40 & 0 & \textbf{43} / 9 \\
+SBS-PS 18\,kHz, test & 5 & 0 & 5 & 0 & \textbf{5} / 124 \\
+SBS-PS example, test & 2 & 0 & 2 & 2 & \textbf{2} / 13 \\
+\bottomrule
+\end{tabular}\par}
+{\footnotesize Maps 0--6: PS-LDPE. ``Threshold'': discs found / invented by one threshold for the whole map.}\par
+
+On the five PS-LDPE test maps one threshold finds 147 of 268 and invents 197, nearly all bits of fibres; a Gaussian mixture with two classes, the usual clustering, finds 103 and invents 197.
+\textbf{In SBS-PS the spots are real objects, and our step misses them.} At 10\,kHz, 94\,\% of the 54 marked spots are clearly stiffer than the soft part around them in the forward scan and 85\,\% in the backward scan (random places: 7\,\%), and 69\,\% are raised in the height map (random: 8\,\%). They are only a few pixels wide in a grainy matrix. So the report compares the two rules: if the threshold marks more separate stiff spots than we outline discs, it gives no number of discs. This check was written after seeing these maps; it changes no count above. It stops the number at 10\,kHz (37 outlined, 53 more spots); at 18\,kHz the report already gave none; on the small example it prints two discs, both invented.
+
+\textbf{Materials.} In PS-LDPE: stiff discs = polystyrene (Young modulus 2.5--3.5\,GPa), soft matrix = LDPE (0.23\,GPa).
+\begin{itemize}
+\item \textbf{At least two:} a soft, sticky part and a stiff, less sticky one, in all 7 recordings and in the SBS-PS maps.
+\item \textbf{The discs need only one material}, if the large stiff areas (not identified, perhaps substrate) are left aside. In map 0 their slope rises with size, from 0.47 below 150\,nm to 0.89 above 700\,nm, towards the 0.99 of the large areas, while adhesion hardly changes (10.0 to 9.1\,nN).
+\item \textbf{Fibres are a third kind of region, perhaps not a third material.} In maps 5 and 6 they cover 34 and 37\,\%, stand 4\,nm above the matrix, are 0.06 stiffer and equally sticky.
+\item \textbf{The large stiff areas} of the 20\,$\mu$m maps may be bare substrate (not checked). Our height calibration assumes they are rigid, so their slope of 0.99 is true by construction.
+\item \textbf{SBS-PS: two phases are expected, PS and SBS, and sometimes a second SBS phase} (confirmed by Nanosurf; Gunstheimer et al.\ show two soft phases, 46 and 91\,MPa). Our ``at least two'' agrees with the two. We tested for a second soft phase by a rule fixed beforehand: the same four tests inside the soft part, and two peaks in the histogram. \textbf{Not resolved} in any of the three maps: one peak in the two large maps, and the two halves agree between the scans by ARI 0.05, 0.20 and 0.08 (limit 0.5). This does not prove there is no third phase.
+\end{itemize}
+
+\section{Why we believe it}
+\begin{itemize}
+\item The stiff / soft split repeats between the two scans (ARI 0.87--0.98) and between recordings of the same place (0.88--0.93 at 20\,$\mu$m, 0.58--0.77 at 5\,$\mu$m; shifted on purpose, 0.00). On the two SBS-PS maps of the other probe a mixture fitted in each scan does as well as the threshold (0.92, 0.94).
+\item In the five PS-LDPE test maps 93--100\,\% of our discs are found again in the backward scan. With the marks moved aside, 35 of the 268 would match by chance.
+\item A second, separate reading of two windows gives 65 of 65 in both (map 0) and 27 in both, of 29 and 32 (SBS-PS 10\,kHz). Both readings use the same rule, so another reader might still draw other discs.
+\end{itemize}
+
+\section{Limits and open questions}
+\begin{itemize}
+\item \textbf{Small discs in SBS-PS:} 14 of 61 found; one plain threshold finds 50. A second SBS phase is not resolved; for PS-LDPE the number of materials is a lower limit.
+\item \textbf{The disc marks were made by the authors of the method}; no one else has checked them. Are the yellow threads in maps 5 and 6 fibres of crystalline polyethylene?
+\item \textbf{Automatic counting fails:} BIC (a score that weighs fit against model size) asks for the largest number tried (8) in all 9 maps tested; stability gives 3--7.
+\item \textbf{All 7 PS-LDPE maps show one place:} other recordings, not other samples. A false ``two'' comes out on 13\,\% of the crops without stiff pixels.
+\item \textbf{What is ``95.4\,deg'' to ``106.0\,deg'' in the file names?} The matrix is softer at 105--106 every time, and the dense fibres appear only at 95--96; melting is a hypothesis: no field says temperature. In \textdegree C, LDPE melts at 105--115, glassy PS softens at about 100.
+\end{itemize}
+
+\section{Sources and credits}
+Data and challenge: H\'ector Corte-Le\'on and Hans Gunstheimer (Nanosurf); figures shown with permission of Nanosurf. Method and calibration: Gunstheimer et al., \emph{Small} 2025, doi 10.1002/smll.202507640. Clustering: Chang et al., \emph{Sensors} 23, 4730 (2023). File format: package \texttt{nanosurf} 2.0.7 (MIT). Polymers: Wikipedia.
+ {\scriptsize\textit{Use of AI:} the code, the analyses and this text were written with an AI coding assistant (Claude Opus 5.5, Anthropic), directed by the team; the team set the goals, reviewed the results and approved this write-up.}
+\end{document}

@@ -1,0 +1,36 @@
+# Evaluation splits and uncertainty. Status: pre-registered 2026-12-17, before any scoring. Do not edit after the first scored run;
+# create evaluation_splits_v2.yaml instead and say why.
+fields:
+  materials: [HZO, HfO2, ZrO2]
+  positions: [Position 1, Position 2, Position 3]   # replicate locations on one sample (organizer statement)
+real_data_split:
+  # Two options; the reviewer must pick one before Phase 4. Recommended default: position_cv3.
+  default: position_cv3
+  position_cv3:
+    description: >
+      Three folds. In fold k, Position k of every material (3 fields) is held out; parameters are chosen using only the
+      other two positions of every material (6 fields). Each field is held out exactly once; no field is used for choosing
+      parameters of the fold in which it is scored.
+    folds: [{held_out: [Position 1]}, {held_out: [Position 2]}, {held_out: [Position 3]}]
+  single_split:
+    development_positions: [Position 1, Position 2]
+    held_out_positions: [Position 3]
+    note: only 3 held-out fields; bootstrap intervals will be very wide
+synthetic_seeds:
+  development: {start: 0, count: 20}        # 0..19: choose parameters here only
+  held_out: {start: 1000, count: 40}        # 1000..1039: evaluated once per version
+  robustness: {start: 2000, count: 20}      # 2000..2019: blur outside the development range, reported separately
+  scale_blocks: {start: 3000, count: 20}    # 3000..3019 for each of the other two cell sizes (see synthetic_benchmark.yaml)
+  disjoint_from_each_other: true
+bootstrap:
+  unit: field                                # the 9 real fields; position-level resampling, stratified by material (3 per material)
+  resamples: 5000
+  seed: 20261217
+  interval: percentile_95
+  registration_uncertainty:
+    # applied to every statistic that depends on a PFM-to-SDM shift, redrawn in every bootstrap replicate
+    shift_source: [forward_topography_estimate, backward_topography_estimate]   # draw one of the two estimates
+    integer_jitter_px: 1                     # then add a uniform integer offset in [-1, 1] in both axes
+    justification: Forward and Backward estimates of the same scan differed by 1-3 px (mean 1.8, Phase H); 1 px is the integer quantization
+  synthetic: {unit: seed, resamples: 5000, paired: true, interval: percentile_95}
+real_data_statistics: no_significance_tests    # n = 3 replicates per material; intervals are descriptive

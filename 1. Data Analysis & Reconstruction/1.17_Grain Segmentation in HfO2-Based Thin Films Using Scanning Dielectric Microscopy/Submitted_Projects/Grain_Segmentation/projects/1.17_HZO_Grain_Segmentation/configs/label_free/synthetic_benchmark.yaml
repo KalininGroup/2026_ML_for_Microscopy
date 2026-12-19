@@ -1,0 +1,36 @@
+# Synthetic Voronoi benchmark: known boundaries. Noise, lag and blur levels come from scripts/measure_scan_statistics.py and
+# scripts/measure_noise_adjacency.py on DEVELOPMENT fields only (docs/p3_dev_scan_statistics.csv, docs/p3_dev_noise_adjacency.csv).
+# Synthetic results are NOT evidence about real grains; they test algorithms against assumptions that we chose.
+image: {size_px: 256, nm_per_pixel: 1.953125}
+cells:
+  generator: jittered_grid_voronoi_one_lloyd_step
+  main_equivalent_diameter_nm: 32          # design choice (order of magnitude of candidate regions); not used by any method
+  scale_blocks_nm: [20, 48]                # other cell sizes, scored once as a separate block
+  seeds_per_image: derived_from_target_diameter    # N = 65536 / (pi * (d_px/2)^2)
+height_model:
+  cell_offset_std_nm: 0.45                 # measured signal std on development fields: 0.42-0.72 nm (median about 0.5)
+  cell_tilt_std_nm_per_px: 0.02
+  groove_depth_nm: 0.25
+  groove_width_px: 1.5
+degradation:
+  blur_sigma_px: {low: 0.5, mid: 0.6, high: 0.8}          # measured effective sigma of the mean image 0.47-0.67 px (spectral proxy)
+  robustness_blur_sigma_px: [1.0, 1.3]                    # outside the development range
+  noise:
+    sigma_nm: {low: 0.07, mid: 0.135, high: 0.20}         # measured lag-corrected F-B residual / sqrt(2): PFM 0.068-0.083, SDM 0.081-0.199
+    fast_axis_neighbour_corr: 0.8                         # measured 0.76-0.86 on development fields
+    slow_axis_neighbour_corr: 0.2                         # measured 0.11-0.24
+    implementation: gaussian_filtered_white_noise_sigma_x_1.06_sigma_y_0.39_then_rescaled_to_target_std
+  row_offset_streak_sigma_nm: {low: 0.0, mid: 0.0, high: 0.0, stress: 0.02}   # measured 0.002-0.004 nm after line flattening (about zero); 'stress' is a stated stress test
+  lag:
+    model: "F(x) = m(x + c/2), B(x) = m(x - c/2) along the fast axis (x)"
+    c_px_range: [-1.6, -0.1]                              # measured regression coefficient range on development fields
+  shared_noise_fraction: {default: 0.0, stress: 0.3}      # share of noise variance common to Forward and Backward (breaks Noise2Noise independence)
+forward_backward_pair: true                               # every sample produces a noise-independent Forward and Backward rendering plus the clean reference
+metrics:
+  boundary_f_tolerance_px: {primary: 2, also: [1, 3]}
+  boundary_iou: exact_outer_boundary
+  ari: region_label_agreement
+  region_count_ratio: true
+  median_equivalent_diameter_error_nm: true
+  reconstruction: [psnr_db, ssim, spectral_band_power_ratio, gradient_magnitude_correlation, boundary_recovery_f_via_v0]
+  difficulty_levels: [low, mid, high]                     # blur/noise levels move together; stress levels are reported separately

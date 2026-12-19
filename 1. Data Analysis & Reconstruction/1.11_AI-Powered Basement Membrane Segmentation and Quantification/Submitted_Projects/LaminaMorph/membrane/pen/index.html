@@ -1,0 +1,121 @@
+<!doctype html><meta charset="utf-8"><style>
+*{box-sizing:border-box}body{margin:0;background:#102338;color:#ecf6ff;font:15px system-ui;border-radius:12px;overflow:hidden}
+header,footer{display:flex;flex-wrap:wrap;align-items:center;gap:7px;padding:9px}
+button,select{background:#233e55;color:white;border:1px solid #507089;border-radius:7px;font:inherit;min-height:44px;padding:7px 12px}
+button.active,#save{background:#65ebcc;color:#102338}canvas{display:block;width:100%;height:560px;background:#08121b;touch-action:none;cursor:crosshair}
+input{vertical-align:middle;accent-color:#36d4bc;max-width:110px}
+</style>
+<header><button id="fill">Fill</button>
+<button id="brush">Brush</button><button id="erase">Erase</button><button id="pan">Pan</button>
+<label>Size <input id="size" type="range" min="1" max="90" value="12"><span id="px">12</span></label>
+<button id="undo">Undo</button><button id="redo">Redo</button>
+<button id="minus">−</button><button id="plus">+</button><button id="fit">Fit</button>
+<button id="hide">Hide mask</button><label class="extra">Opacity <input id="alpha" type="range" value="65"></label>
+<label><input id="finger" type="checkbox">Finger draw</label></header>
+<canvas id="view"></canvas><footer><button id="save">Prepare .nxs ↓</button><span id="status">Loading…</span></footer>
+<script>
+const $=id=>document.getElementById(id), v=$('view'), ctx=v.getContext('2d'),layer=document.createElement('canvas'),g=layer.getContext('2d')
+const send=(type,opt={})=>parent.postMessage({isStreamlitMessage:true,type:'streamlit:'+type,...opt},'*')
+let img,base,key,tool='brush',z=1,x=0,y=0,hidden=false,actions=[],future=[],stroke=null,ready=false
+function select(t){tool=t;if(t==='fill')$('status').textContent='Tap inside a closed outline to fill it.';for(let b of ['brush','erase','fill','pan'])$(b).classList.toggle('active',b===t)}
+for(let t of ['brush','erase','fill','pan'])$(t).onclick=()=>select(t)
+select(tool)
+function draw(){
+ if(!ready)return
+ ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,v.width,v.height)
+ ctx.setTransform(z,0,0,z,x,y);ctx.imageSmoothingEnabled=z<2;ctx.drawImage(img,0,0)
+ if(!hidden){ctx.globalAlpha=$('alpha').value/100;ctx.drawImage(layer,0,0);ctx.globalAlpha=1}
+}
+function fit(){if(!ready)return;z=Math.min(v.width/img.width,v.height/img.height);x=(v.width-z*img.width)/2;y=(v.height-z*img.height)/2;draw()}
+// Adapted from HistoAnnotator Phase B focus layout and deferred viewport redraw.
+function refreshViewerAfterLayoutChange(){requestAnimationFrame(()=>{
+ const width=v.clientWidth,height=v.clientHeight
+ if(width>0&&height>0){x+=(width-v.width)/2;y+=(height-v.height)/2;v.width=width;v.height=height;draw()}
+ send('setFrameHeight',{height:document.body.offsetHeight+4})
+})}
+new ResizeObserver(refreshViewerAfterLayoutChange).observe(document.body)
+function zoom(k,a=v.width/2,b=v.height/2){if(!ready)return;let n=Math.min(32,Math.max(.02,z*k));x=a-(a-x)*n/z;y=b-(b-y)*n/z;z=n;draw()}
+$('fit').onclick=fit;$('plus').onclick=()=>zoom(1.5);$('minus').onclick=()=>zoom(1/1.5)
+v.onwheel=e=>{e.preventDefault();zoom(e.deltaY<0?1.2:1/1.2,e.offsetX,e.offsetY)}
+$('size').oninput=()=>$('px').textContent=$('size').value
+$('alpha').oninput=draw
+$('hide').onclick=()=>{hidden=!hidden;$('hide').textContent=hidden?'Show mask':'Hide mask';draw()}
+function mark(s,a,b){
+ g.globalCompositeOperation=s.tool==='erase'?'destination-out':'source-over'
+ g.strokeStyle=g.fillStyle='#22ffbc';g.lineCap='round';g.lineWidth=s.size;g.beginPath()
+ if(a===b){g.arc(...a,s.size/2,0,2*Math.PI);g.fill()}else{g.moveTo(...a);g.lineTo(...b);g.stroke()}
+}
+function flood(d,w,h,x,y){
+ x=Math.floor(x);y=Math.floor(y)
+ if(x<0||y<0||x>=w||y>=h||d[4*(y*w+x)+3]>=128)return false
+ const queue=new Int32Array(w*h)
+ let n=0
+ function add(i){
+  const k=4*i
+  if(d[k+3]>=128)return
+  d[k]=34;d[k+1]=255;d[k+2]=188;d[k+3]=255;queue[n++]=i
+ }
+ add(y*w+x)
+ for(let t=0;t<n;t++){
+  const i=queue[t]
+  if(i<w||i>=w*(h-1)||i%w===0||i%w===w-1)return false
+  add(i-1);add(i+1);add(i-w);add(i+w)
+ }
+ return true
+}
+function fillAt(p){
+ const d=g.getImageData(0,0,layer.width,layer.height)
+ if(!flood(d.data,d.width,d.height,...p))return false
+ g.putImageData(d,0,0);return true
+}
+function rebuild(){
+ g.globalCompositeOperation='source-over';g.clearRect(0,0,layer.width,layer.height);g.drawImage(base,0,0)
+ let d=g.getImageData(0,0,layer.width,layer.height)
+ for(let i=0;i<d.data.length;i+=4){d.data[i+3]=d.data[i];d.data[i]=34;d.data[i+1]=255;d.data[i+2]=188}
+ g.putImageData(d,0,0)
+ for(let s of actions)if(s.tool==="fill")fillAt(s.points[0]);else s.points.forEach((p,i)=>mark(s,s.points[Math.max(0,i-1)],p))
+ draw()
+}
+function dirty(){$('status').textContent='Unsaved changes · Prepare a new snapshot'}
+for(let [id,a,b] of [['undo',actions,future],['redo',future,actions]])$(id).onclick=()=>{if(!stroke&&a.length){b.push(a.pop());rebuild();dirty()}}
+const point=e=>[(e.offsetX-x)/z,(e.offsetY-y)/z]
+v.onpointerdown=e=>{
+ if(!ready||stroke)return
+ v.setPointerCapture(e.pointerId)
+ let t=hidden||e.pointerType==='touch'&&!$('finger').checked?'pan':tool
+ if(t==='fill'){
+  let p=point(e)
+  if(fillAt(p)){actions.push({tool:t,points:[p]});future.length=0;dirty();draw()}
+  else $('status').textContent='Tap inside an empty closed contour. Open or border regions cannot be filled.'
+  return
+ }
+ stroke={id:e.pointerId,tool:t,size:+$('size').value,points:[point(e)],a:e.offsetX,b:e.offsetY}
+ if(t!=='pan'){actions.push(stroke);future.length=0;mark(stroke,stroke.points[0],stroke.points[0]);dirty();draw()}
+}
+v.onpointermove=e=>{
+ if(!stroke||stroke.id!==e.pointerId)return
+ let s=stroke
+ if(s.tool==='pan'){x+=e.offsetX-s.a;y+=e.offsetY-s.b;s.a=e.offsetX;s.b=e.offsetY}
+ else{let p=point(e);mark(s,s.points.at(-1),p);s.points.push(p)}
+ draw()
+}
+v.onpointerup=v.onpointercancel=v.onlostpointercapture=e=>{if(stroke?.id===e.pointerId)stroke=null}
+$('save').onclick=()=>{
+ if(!ready||stroke)return
+ let c=document.createElement('canvas');c.width=layer.width;c.height=layer.height
+ let d=g.getImageData(0,0,c.width,c.height)
+ for(let i=0;i<d.data.length;i+=4){d.data[i]=d.data[i+1]=d.data[i+2]=d.data[i+3]>=128?255:0;d.data[i+3]=255}
+ c.getContext('2d').putImageData(d,0,0)
+ let stamp=new Date().toISOString().slice(11,23)+' UTC'
+ send('setComponentValue',{dataType:'json',value:{case:key,stamp,png:c.toDataURL().split(',')[1]}})
+ $('status').textContent='Snapshot '+stamp+' · Download below'
+}
+window.onmessage=async e=>{
+ if(e.source!==parent||e.data.type!=='streamlit:render'||key===e.data.args.case)return
+ const a=e.data.args;key=a.case;ready=false;img=new Image();base=new Image()
+ img.src='data:image/png;base64,'+a.image;base.src='data:image/png;base64,'+a.mask
+ await Promise.all([img.decode(),base.decode()]);layer.width=img.width;layer.height=img.height
+ actions.length=future.length=0;ready=true;rebuild();fit();$('status').textContent='Basal lamina · '+img.width+' × '+img.height
+}
+send('componentReady',{apiVersion:1})
+</script>

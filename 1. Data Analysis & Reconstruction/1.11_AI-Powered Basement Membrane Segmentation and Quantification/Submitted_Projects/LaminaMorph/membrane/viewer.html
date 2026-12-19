@@ -1,0 +1,29 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Membrane morphology</title>
+<style>body{background:#101b28;color:#eaf3ff;font:16px system-ui;margin:3% auto;width:94%;max-width:1450px}small,footer{color:#a7c7d9}select{font:inherit;padding:9px;border-radius:6px;margin:6px 12px 6px 0}main,#stats{display:flex;flex-wrap:wrap;gap:12px}section{flex:1;min-width:280px}img{width:100%;margin-top:8px}article{background:#203044;padding:14px;flex:auto;border-radius:8px}b{color:#60e1d2;font-size:22px;display:block}#status{color:#ffd17b}i{display:inline-block;width:110px;height:10px;background:linear-gradient(90deg,#30123b,#4277ef,#26e8b2,#a4fc3c,#feb527,#e5430a,#7a0403)}a{color:#7ee5df}</style>
+<small>MIC HACKATHON &nbsp; / &nbsp; CHALLENGE 1.11 &nbsp; / &nbsp; 2D MORPHOMETRY</small>
+<h1>Basement membrane explorer</h1>
+<select id="field"></select><select id="method"></select><select id="mode"><option>Width map</option><option>Original</option><option>Coverage</option></select>
+<span id="status"></span><div hidden id="qcNotice" role="alert" style="background:#56212d;border-left:5px solid #ff7488;padding:16px;margin-top:12px"><strong>QC FAILED · Visual review only</strong><br>Do not use this prediction for measurements. Morphology excluded. Pink pixels are enlarged on the overlay only. Open the binary mask to inspect exact pixels.</div><p id="stats"></p><main id="panels"></main>
+<p id="legend">Width &nbsp; 0 <i></i> ≥300 nm &nbsp; · &nbsp; Pink circles mark candidate gaps. Click an image to enlarge.</p>
+<footer><span id="notes">Teal shows mask coverage. Width uses twice the distance to background at interior skeleton points. Display strokes are enlarged. Candidate gaps require review. Coverage (S0 only) shows valid pixels in white. Black means unknown. SEM 0031 was used for adaptation.</span><p><a href="features.csv">All measurements</a> · <a href="candidates.csv">Candidate coordinates</a></p></footer>
+<script>
+const data=DATA_HERE, el=id=>document.getElementById(id), f=el('field'), m=el('method'),v=el('mode');
+for(let c of new Set(data.map(r=>r.case)))f.add(new Option(c,c));
+function choose(){m.length=0;for(let r of data.filter(r=>r.case===f.value))m.add(new Option(r.method,r.method));if(m.length>1)m.value=f.value.startsWith('TEM')?'E1':f.value.endsWith('31')?'S3':'S0';draw()}
+function draw(){let r=data.find(r=>r.case===f.value&&r.method===m.value), k=r.case+'_'+r.method;
+el('status').textContent=r.status+' · '+r.nm_px.toFixed(2)+' nm/px';
+v.options[2].disabled=r.method!=='S0';if(v.selectedIndex===2&&r.method!=='S0')v.selectedIndex=0;
+let bad=r.status==='QC failed';
+el('qcNotice').hidden=!bad;v.hidden=bad;el('legend').hidden=bad;el('notes').hidden=bad;
+if(bad){
+el('stats').textContent=r.positive_px.toLocaleString()+' positive pixels · '+r.foreground_pct.toFixed(5)+'% of image'+(r.positive_px===0?' · Empty mask':'');
+el('panels').innerHTML=panel('Original',r.case)+['overlay','binary'].map((suffix,i)=>{
+let url=k+'_'+suffix+'.png';
+return '<section>'+(i?'Binary prediction':'Prediction overlay')+'<a target="_blank" href="'+url+'"><img src="'+url+'"></a></section>'}).join('');
+return;
+}
+el('stats').innerHTML=Object.entries(bad?{'Positive pixels':r.positive_px}:{'Median width · nm':r.edt_median_nm,'Length · µm':r.skeleton_um,'Area · µm²':r.area_um2,'Width CV':r.width_cv,'Largest skeleton · %':100*r.largest_skeleton_fraction,'Candidate gaps':r.candidate_gaps,'Mean · nm':r.edt_mean_nm,'SD · nm':r.edt_sd_nm,'P10 · nm':r.p10_nm,'P90 · nm':r.p90_nm,'Samples':r.edt_samples,'Components':r.components,'Internal ends':r.internal_endpoints,'Valid · %':r.valid_pct,'Positive pixels':r.positive_px}).map(([a,b])=>'<article>'+a+'<b>'+(b==null?'—':+b.toFixed(2))+'</b></article>').join('');
+function panel(t,s){let ext=s.endsWith("_valid")?".png":".jpg";return '<section>'+t+'<a target="_blank" href="'+s+ext+'"><img src="'+s+ext+'"></a></section>'}
+el('panels').innerHTML=bad?'<p>Prediction withheld by coverage check. Morphology withheld.</p>':panel('Mask · '+r.method,k)+panel(v.value,v.selectedIndex===2?k+'_valid':v.selectedIndex?r.case:k+'_width')}
+f.onchange=choose;m.onchange=v.onchange=draw;choose()
+</script>

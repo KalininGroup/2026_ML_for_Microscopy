@@ -1,0 +1,16 @@
+"""Does height_test.py work? A made-up pair of scans in a real file format, with known contact: the same surface, every place pressed a little deeper or less deep in the second scan, the second scan displaced by
+two pixels. With the true contact the slope must be -1. Usage: python height_check.py real.npz waves.npz FOLDER   then height_test.py on FOLDER/made_up.nhf (the true slope is printed here)"""
+import math, sys, h5py, numpy as np, torch, contestants as c, lever_sim as s
+from reader import write_nhf
+
+if __name__ == '__main__':
+    R = np.load(sys.argv[1], allow_pickle=True); g = lambda k: R['1_' + k]; W = torch.tensor(np.load(sys.argv[2])['waves']); ny, nx, p = 48, 128, 300; n = ny * nx; r = np.random.default_rng(0); t = torch.Generator('cpu').manual_seed(3); per = float(g('period')); P = g('P'); sh = 306 - int(P.argmin())
+    soft = (np.add.outer(np.sin(np.arange(ny) / 5), np.sin(np.arange(nx) / 7)) > 0).ravel(); fx = dict(wave=(1, 1), amp=(1, 1), w1=(2 * math.pi / per,) * 2, q1=(40, 80)); par = s.draw(8 * n, W, t, small=1., none=0., fixed=fx, dev='cpu'); C = s.C; mid = par[:, C['zs']].numpy()
+    pick = np.empty(n, int); good = (par[:, C['a0']] > .5).numpy() & (par[:, C['neck']] < 3).numpy(); pick[soft] = r.choice(np.where(good & (mid > 14) & (mid < 32))[0], soft.sum()); pick[~soft] = r.choice(np.where(good & (mid > 3) & (mid < 8))[0], (~soft).sum()); par = par[pick]; z0 = par[:, C['zs']].clone(); D = [z0, (z0 + torch.tensor(r.normal(size=n) * np.where(soft, 1.5, .4) + np.repeat(r.normal(size=ny), nx), dtype=torch.float32)).clamp(min=1.5)]
+    surf = np.cumsum(np.cumsum(r.normal(size=(ny, nx)), 1), 0).ravel() * .02; cur, topo, true = [], [], []; i = np.arange(p) * 612 / p; down = lambda v: np.stack([np.interp(i, np.arange(613), np.append(q, q[0])) for q in v]); fw = g('fw').astype(float)
+    for q in (0, 1):
+        a = par.clone(); a[:, C['zs']] = D[q]; x, z, ft, fr = s.run(a, W); x = np.nan_to_num(np.roll(x.numpy(), -sh, 1), nan=0.); order = np.arange(n).reshape(ny, nx); order = np.roll(order, 2 * q, 1).ravel(); d = down(x + fw[None]) + r.normal(size=(n, p)) * .02; cur.append(d[order].reshape(ny, nx, p)); topo.append((surf - D[q].numpy())[order].reshape(ny, nx)); u = np.clip(ft.numpy(), 0, 610); k = u.astype(int); j = np.arange(n); h = z.numpy()[j, k] * (1 - u + k) + z.numpy()[j, k + 1] * (u - k); true.append(np.where(fr.numpy() & (ft.numpy() > 0), h, np.nan))
+    f = 10000.; path = sys.argv[3] + '/made_up.nhf'; write_nhf(path, {0: cur[0], 1: cur[1]}, down(fw[None])[0], 5., float(g('k')), 4e-8, freq=f, topo=topo[0], stored=(float(g('a')), -float(g('phi')) / 360 / f))
+    with h5py.File(path, 'a') as H:
+        G = H['group_0000']; G.attrs['spm_probe_calibration_resonance_frequency'] = 612 * f / per; G['subgroup_0001/dataset_0022'][:] = topo[1].ravel() * 1e-9
+    fl = lambda v: (v.reshape(ny, nx) - np.nanmedian(v.reshape(ny, nx), 1, keepdims=True)).ravel(); dh, dz = fl(true[1] - true[0]), fl(D[0].numpy() - D[1].numpy()); w = np.isfinite(dh); print('made up: %d places, %.0f %% soft, with a true contact in both scans %.0f %%; slope with the TRUE contact %.3f, correlation %.3f' % (n, 100 * soft.mean(), 100 * w.mean(), np.polyfit(dh[w], dz[w], 1)[0], np.corrcoef(dh[w], dz[w])[0, 1]))

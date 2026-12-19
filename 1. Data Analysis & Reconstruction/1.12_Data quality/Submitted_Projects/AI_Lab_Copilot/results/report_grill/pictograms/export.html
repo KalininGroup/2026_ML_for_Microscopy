@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pictograms of the video, one at a time</title>
+<style>
+  html, body { margin: 0; background: transparent; overflow: hidden; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<!-- Draws ONE pictogram of the submission video on an empty, transparent page, with the drawing functions of
+     video/anim/anim.js itself (that file is loaded, not copied, and not changed). Used by export.mjs.
+       ?item=<name>   the pictogram, its long side LONG px, 2 px free on every side
+       ?sizes=1       no picture; the sizes of all pictograms as JSON in <pre id="sizes">
+     The hidden svg below only gives anim.js the element it draws its own frame into. -->
+<svg id="root" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="0" height="0" style="display:none"><g id="frame"></g></svg>
+<script src="../../../video/anim/anim.js"></script>
+<script>
+"use strict";
+const LONG = 600, PAD = 2;
+// Tool numbers as CONFIG.tools in anim.js: 0 quality check, 1 tuning, 2 tip alarm, 3 tip shape, 4 report.
+const ITEMS = {
+  operator: () => hectorBody(true, 0),            // Hector as on the second stage and the last slide, no name, no bubble
+  operator_puzzled: () => hectorBody(false),      // Hector of the opening, without the question marks
+  agent: () => agentFigure(0, 1, 0),              // whole figure, as on the stages
+  agent_head: () => agentFigure(1, 0),            // the head alone, as on the rail beside the content slides
+  mcp: () => mcpLogo(),
+  tool_quality: () => toolTile(0, false),
+  tool_parameters: () => toolTile(1, false),
+  tool_alarm: () => toolTile(2, false),
+  tool_tipshape: () => toolTile(3, false),
+  tool_report: () => toolTile(4, false)
+};
+const NS = "http://www.w3.org/2000/svg";
+
+// The box of everything that is drawn, line widths included (getBBox alone leaves the lines out): every shape's own box,
+// widened by half its line width, carried through the transforms above it. All lines here have round ends and corners.
+function inkBox(svg, g) {
+  const back = svg.getScreenCTM().inverse();
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const el of g.querySelectorAll("path, rect, circle, ellipse, line, polygon, polyline, text")) {
+    const b = el.getBBox(), look = getComputedStyle(el);
+    const half = look.stroke !== "none" ? parseFloat(look.strokeWidth) / 2 : 0;
+    if (!half && !(b.width && b.height)) continue;
+    const m = back.multiply(el.getScreenCTM());
+    for (const x of [b.x - half, b.x + b.width + half])
+      for (const y of [b.y - half, b.y + b.height + half]) {
+        const X = m.a * x + m.c * y + m.e, Y = m.b * x + m.d * y + m.f;
+        x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Y); y1 = Math.max(y1, Y);
+      }
+  }
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+}
+
+function place(name) {                            // the pictogram in an svg of its own; returns [width, height] in px
+  const svg = document.createElementNS(NS, "svg"), g = document.createElementNS(NS, "g");
+  svg.appendChild(g);
+  document.body.appendChild(svg);
+  g.innerHTML = ITEMS[name]();
+  const b = inkBox(svg, g);
+  const k = (LONG - 2 * PAD) / Math.max(b.width, b.height);
+  const w = Math.ceil(b.width * k) + 2 * PAD, h = Math.ceil(b.height * k) + 2 * PAD;
+  svg.setAttribute("width", w);
+  svg.setAttribute("height", h);
+  svg.setAttribute("viewBox", [b.x - PAD / k, b.y - PAD / k, w / k, h / k].join(" "));
+  return [w, h];
+}
+
+const ask = new URLSearchParams(location.search);
+if (ask.has("sizes")) {
+  const sizes = {};
+  for (const name of Object.keys(ITEMS)) { sizes[name] = place(name); document.body.lastChild.remove(); }
+  const pre = document.createElement("pre");
+  pre.id = "sizes";
+  pre.textContent = JSON.stringify(sizes);
+  document.body.appendChild(pre);
+} else if (Object.prototype.hasOwnProperty.call(ITEMS, ask.get("item"))) {
+  place(ask.get("item"));
+}
+</script>
+</body>
+</html>

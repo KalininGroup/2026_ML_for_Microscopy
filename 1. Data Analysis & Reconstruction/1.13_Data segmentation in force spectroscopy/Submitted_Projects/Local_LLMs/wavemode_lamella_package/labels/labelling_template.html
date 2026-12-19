@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Label lamellae</title>
+<style>
+  :root { --bg:#f6f5f2; --panel:#fff; --ink:#22211f; --mute:#66635d; --line:#d8d5ce; --accent:#1f5fa8; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 "Segoe UI",system-ui,sans-serif; }
+  main { display:flex; flex-wrap:wrap; gap:24px; padding:20px 24px; align-items:flex-start; }
+  #stage { position:relative; flex:0 0 auto; touch-action:none; cursor:crosshair; border:1px solid var(--line); background:#000; line-height:0; }
+  canvas { display:block; width:min(768px,calc(100vw - 48px),calc(100vh - 60px)); height:auto; aspect-ratio:1; image-rendering:auto; }
+  #ink { position:absolute; inset:0; }
+  aside { flex:1 1 300px; max-width:420px; display:grid; gap:18px; }
+  h1 { font-size:20px; font-weight:600; margin:0; }
+  h2 { font-size:14px; font-weight:600; margin:0 0 6px; }
+  p, ul { margin:0; color:var(--mute); } ul { padding-left:18px; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; }
+  button { font:inherit; padding:7px 12px; border:1px solid var(--line); border-radius:6px; background:var(--panel); color:var(--ink); cursor:pointer; }
+  button:hover { border-color:var(--mute); }
+  button:focus-visible, input:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  button[aria-pressed=true] { border-color:var(--accent); box-shadow:inset 0 0 0 1px var(--accent); }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .sw { display:inline-block; width:12px; height:12px; border-radius:2px; margin-right:7px; vertical-align:-1px; }
+  .done::after { content:" ✓"; color:#2f7d32; font-weight:600; }
+  label { display:grid; grid-template-columns:90px 1fr; align-items:center; gap:8px; }
+  label.check { display:flex; gap:8px; }
+  kbd { font:12px ui-monospace,Consolas,monospace; border:1px solid var(--line); border-radius:3px; padding:0 4px; background:var(--panel); }
+  #status { min-height:1.5em; color:var(--ink); }
+</style>
+</head>
+<body>
+<main>
+  <div id="stage"><canvas id="img" width="768" height="768"></canvas><canvas id="ink" width="768" height="768"></canvas></div>
+  <aside>
+    <div><h1 id="title"></h1><p>Trace every lamella you can see inside the white square, bright or faint. Leave plain matrix unmarked.</p></div>
+    <div><h2>Patch</h2><div class="row" id="patches"></div></div>
+    <div><h2>Mark as</h2><div class="row" id="tools"></div></div>
+    <div><h2>Image</h2><div class="row" id="channels"></div>
+      <div style="display:grid;gap:6px;margin-top:10px">
+        <label>Brightness<input id="bri" type="range" min="-60" max="60" value="0"></label>
+        <label>Contrast<input id="con" type="range" min="40" max="300" value="100"></label>
+        <label>Line width<input id="wid" type="range" min="1" max="9" value="3"></label>
+        <label class="check"><input id="show" type="checkbox" checked>Show my marks</label>
+      </div></div>
+    <div class="row"><button id="undo">Undo</button><button id="finish"></button><button id="save" class="primary">Download labels</button></div>
+    <div id="status" role="status"></div>
+    <div><h2>Tips</h2><ul>
+      <li>Drag to draw. Hold <kbd>Shift</kbd> for a straight line.</li>
+      <li>Some patches may have few or no lamellae. Mark those finished too; they teach the model what to ignore.</li>
+      <li>Use Unsure where you can't tell. Those pixels are ignored in training and scoring.</li>
+      <li>Keys: <kbd>1</kbd>–<kbd>4</kbd> tools, <kbd>Z</kbd> undo, <kbd>H</kbd> hide marks, <kbd>←</kbd> <kbd>→</kbd> patches.</li>
+      <li>Marks save in this browser as you go.</li>
+    </ul></div>
+  </aside>
+</main>
+<script>
+const DATA = /*DATA*/null;
+const V = DATA.view, M = DATA.margin, S = DATA.size, Z = 768 / V, KEY = "lamella-labels-" + DATA.id;
+const TOOLS = [{v:1,n:"Lamella",c:[255,166,0]},{v:2,n:"Stiff domain",c:[70,150,255]},{v:3,n:"Unsure",c:[190,90,200]},{v:0,n:"Eraser",c:[255,255,255]}];
+const CH = Object.keys(DATA.patches[0].channels);
+const $ = id => document.getElementById(id);
+const bytes = b => Uint8Array.from(atob(b), c => c.charCodeAt(0));
+const b64 = a => { let s = ""; for (const x of a) s += String.fromCharCode(x); return btoa(s); };
+DATA.patches.forEach(p => { for (const c of CH) p.channels[c] = bytes(p.channels[c]); p.lab = new Uint8Array(S * S); p.done = false; p.hist = []; });
+let cur = 0, tool = 1, chan = CH[0], drawing = null;
+try { const o = JSON.parse(localStorage.getItem(KEY) || "{}"); DATA.patches.forEach(p => { if (o[p.id]) { p.lab = bytes(o[p.id].labels); p.done = o[p.id].done; } }); } catch (e) {}
+
+const small = document.createElement("canvas"); small.width = small.height = V;
+function drawImage() {
+  const p = DATA.patches[cur], a = p.channels[chan], x = small.getContext("2d"), d = x.createImageData(V, V), b = +$("bri").value, c = +$("con").value / 100;
+  for (let i = 0; i < V * V; i++) { const g = (a[i] - 128) * c + 128 + b; d.data.set([g, g, g, 255], 4 * i); }
+  x.putImageData(d, 0, 0);
+  const g = $("img").getContext("2d"); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high"; g.drawImage(small, 0, 0, 768, 768);
+  g.fillStyle = "rgba(0,0,0,.45)"; const m = M * Z, s = S * Z;
+  g.fillRect(0, 0, 768, m); g.fillRect(0, m + s, 768, m); g.fillRect(0, m, m, s); g.fillRect(m + s, m, m, s);
+  g.strokeStyle = "#fff"; g.lineWidth = 1.5; g.strokeRect(m, m, s, s);
+}
+function drawInk(preview) {
+  const g = $("ink").getContext("2d"), a = preview || DATA.patches[cur].lab; g.clearRect(0, 0, 768, 768); if (!$("show").checked) return;
+  for (const t of TOOLS) { if (!t.v) continue; g.fillStyle = `rgba(${t.c},.55)`; for (let i = 0; i < S * S; i++) if (a[i] === t.v) g.fillRect(((i % S) + M) * Z, ((i / S | 0) + M) * Z, Z, Z); }
+}
+function stroke(a, p, q) {
+  const r = +$("wid").value / 2, n = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) * 3));
+  for (let k = 0; k <= n; k++) { const x = p[0] + (q[0] - p[0]) * k / n, y = p[1] + (q[1] - p[1]) * k / n;
+    for (let j = Math.floor(y - r); j <= y + r; j++) for (let i = Math.floor(x - r); i <= x + r; i++)
+      if (i >= 0 && j >= 0 && i < S && j < S && Math.hypot(i + .5 - x, j + .5 - y) <= Math.max(r, .71)) a[j * S + i] = tool; }
+}
+function pos(e) { const b = $("ink").getBoundingClientRect(); return [(e.clientX - b.left) / b.width * V - M, (e.clientY - b.top) / b.height * V - M]; }
+$("ink").addEventListener("pointerdown", e => { e.preventDefault(); $("ink").setPointerCapture(e.pointerId); const p = DATA.patches[cur]; p.hist.push(p.lab.slice()); if (p.hist.length > 60) p.hist.shift(); drawing = { start: pos(e), last: pos(e), base: p.lab.slice() }; stroke(p.lab, drawing.start, drawing.start); drawInk(); });
+$("ink").addEventListener("pointermove", e => { if (!drawing) return; const p = DATA.patches[cur], q = pos(e); if (e.shiftKey) { p.lab = drawing.base.slice(); stroke(p.lab, drawing.start, q); } else { stroke(p.lab, drawing.last, q); drawing.last = q; } drawInk(); });
+for (const ev of ["pointerup", "pointercancel"]) $("ink").addEventListener(ev, () => { if (drawing) { drawing = null; store(); } });
+function store() { const o = {}; DATA.patches.forEach(p => o[p.id] = { labels: b64(p.lab), done: p.done }); try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (e) { $("status").textContent = "This browser can't autosave. Download your labels before closing."; } }
+function undo() { const p = DATA.patches[cur]; if (p.hist.length) { p.lab = p.hist.pop(); drawInk(); store(); } }
+function payload() { return { id: DATA.id, size: S, row_order: "top row first, as displayed", classes: { 0: "matrix", 1: "lamella", 2: "stiff domain", 3: "unsure" }, patches: DATA.patches.map(p => ({ id: p.id, scan: p.scan, row: p.row, col: p.col, done: p.done, labels: b64(p.lab) })) }; }
+function button(box, text, pressed, act, colour) { const b = document.createElement("button"); b.setAttribute("aria-pressed", pressed); if (colour) { const s = document.createElement("span"); s.className = "sw"; s.style.background = `rgb(${colour})`; s.style.border = "1px solid #999"; b.append(s); } b.append(text); b.onclick = act; box.append(b); return b; }
+function ui() {
+  const p = DATA.patches[cur]; $("title").textContent = `Patch ${cur + 1} of ${DATA.patches.length}`;
+  $("patches").replaceChildren(); DATA.patches.forEach((q, i) => { if (q.done) button($("patches"), String(i + 1), i === cur, () => go(i)).classList.add("done"); else button($("patches"), String(i + 1), i === cur, () => go(i)); });
+  $("tools").replaceChildren(); TOOLS.forEach(t => button($("tools"), t.n, t.v === tool, () => { tool = t.v; ui(); }, t.c));
+  $("channels").replaceChildren(); CH.forEach(c => button($("channels"), c, c === chan, () => { chan = c; ui(); drawImage(); }));
+  $("finish").textContent = p.done ? "Reopen patch" : "Patch finished";
+  $("status").textContent = `${DATA.patches.filter(q => q.done).length} of ${DATA.patches.length} patches finished`;
+}
+function go(i) { cur = (i + DATA.patches.length) % DATA.patches.length; ui(); drawImage(); drawInk(); }
+$("undo").onclick = undo;
+$("finish").onclick = () => { const p = DATA.patches[cur]; p.done = !p.done; store(); const next = DATA.patches.findIndex(q => !q.done); if (p.done && next >= 0) go(next); else ui(); };
+$("save").onclick = () => { const n = DATA.patches.filter(p => p.done).length; if (!n) { $("status").textContent = "Mark at least one patch as finished first. Only finished patches are used."; return; } const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(payload())], { type: "application/json" })); a.download = "lamella_labels.json"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); $("status").textContent = `Saved lamella_labels.json with ${n} finished ${n === 1 ? "patch" : "patches"}.`; };
+for (const id of ["bri", "con"]) $(id).oninput = drawImage; $("show").onchange = () => drawInk();
+addEventListener("keydown", e => { if (e.target.type === "range" && e.key.startsWith("Arrow")) return; const k = e.key.toLowerCase(); if ("1234".includes(k) && k) { tool = TOOLS[k - 1].v; ui(); } else if (k === "z") undo(); else if (k === "h") { $("show").checked = !$("show").checked; drawInk(); } else if (k === "arrowright") go(cur + 1); else if (k === "arrowleft") go(cur - 1); });
+go(0);
+</script>
+</body>
+</html>

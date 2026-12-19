@@ -1,0 +1,40 @@
+# Reconstruction track (separate from segmentation). Every output is stored apart from the measured data under
+# results/reconstruction/<method>/ with a manifest, and labelled "Reconstructed, not measured data."
+labels: {text: "Reconstructed, not measured data.", write_to_every_output_manifest: true}
+inputs: {channel: Z Height, units: physical_um_to_nm, scans: [Forward, Backward], registration: subpixel_phase_correlation_upsample_20}
+excluded_channels: {Error Signal: forward_and_backward_are_not_copies_of_one_signal, amplitude_phase: noise_dominated_difference_larger_than_signal}
+methods:
+  R0: {name: measured, change: none}
+  R1: {name: per_row_median_line_correction, trainable: false}
+  R2: {name: registered_forward_backward_average, lag_corrected: true, trainable: false,
+       lag_correction: remove_component_of_difference_proportional_to_fast_axis_gradient_estimated_per_scan}
+  R3: {name: structured_blind_spot_single_scan, reference: Noise2Void/StructN2V, mask: row_shaped_extent_5x1_px_along_fast_axis,
+       justification: residual fast-axis neighbour correlation about 0.8, so single-pixel blind spot is invalid, trainable: true}
+  R4: {name: spider_style_noise2noise_topography_only, reference: Pan_and_Scheuring_2026, trainable: true,
+       network: small_unet_3_blocks_width_16_32_64, patch_px: 64, overlap: 0.2, loss: mse_on_lag_corrected_pairs,
+       training_data: training_fields_only, held_out_fields_never_seen: true,
+       output: average_of_both_direction_predictions,           # SPIDER's minimum projection is NOT used (parachuting not shown on these films)
+       differences_from_spider: [no_hysteresis_quadratic_fit_use_subpixel_registration_plus_lag_correction, average_not_min, reliability_gate, tiny_data]}
+  R5: {name: r4_with_reliability_gate, gate: "z = |F - B - c*gx| / (sqrt(2)*sigma_hat) > 3 keeps measured mean value; network output used elsewhere"}
+assumption_tests:
+  T1_zero_mean: mean_of_lag_corrected_difference_per_scan
+  T2_lag: regression_slope_and_r_with_fast_and_slow_axis_gradient
+  T3_cross_acquisition_control: >
+    Compare SDM Forward-Backward agreement with SDM-versus-PFM topography agreement after registration. Noise or artifacts shared by
+    Forward and Backward (cancels in F-B, invisible to the pair) would show as Forward-Backward agreement exceeding what cross-acquisition
+    agreement allows after accounting for registration error. Reported with the position bootstrap.
+  T4_synthetic_injection: independent_noise_must_be_removed__shared_noise_and_shared_artifacts_must_be_kept_and_this_limitation_is_reported
+  T5_noise_spatial_correlation: neighbour_correlation_along_x_and_y_of_residual
+  T6_data_sufficiency: held_out_loss_versus_number_of_training_fields
+metrics:
+  synthetic_known_clean: [psnr_db, ssim, spectral_band_power_ratio, gradient_magnitude_correlation, boundary_recovery_f_via_v0]
+  real_unfused_independent: >
+    Predict the held-out Backward scan from Forward only (R3/R4 inputs never include the Backward scan being scored); report Noise2Noise
+    loss on held-out fields and the same loss for R0, R1 and R2 applied to Forward as predictors of Backward.
+  real_cross_acquisition: sdm_reconstruction_vs_pfm_reconstruction_topography_registered_boundary_iou_minus_chance_each_built_only_from_its_own_scans
+  invented_feature_check: >
+    Gradient-magnitude ridges (v0 relief, >= 2 px long) in the reconstruction with no ridge in Forward or Backward within 2 px; the fraction must be reported;
+    any reconstruction with a fraction above the measured value for R2 is flagged.
+  feature_change: boundary_iou_between_v0_on_R0_and_v0_on_Rk
+  runtime_and_peak_memory: true
+provenance_per_output: [source_file_sha256_forward, source_file_sha256_backward, method, parameters, code_hash, training_fields, seed, timestamp]

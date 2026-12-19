@@ -1,0 +1,92 @@
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=1.7cm,top=1.5cm,bottom=1.1cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,graphicx,booktabs,xcolor,enumitem,caption}
+\usepackage[hidelinks]{hyperref}
+\definecolor{accent}{HTML}{A31515}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\setlist{nosep,leftmargin=1.2em}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\section}[1]{\par\medskip{\large\bfseries\color{accent}#1}\par\smallskip}
+\newcommand{\todo}[1]{\colorbox{yellow}{\textbf{#1}}}
+\pagestyle{plain}
+\begin{document}
+{\LARGE\bfseries Contact point in force curves}\par\smallskip
+{\small Challenge 1.15 (Nanosurf) \quad Team: UCMerced-Team \quad Code: \href{https://github.com/teolima99/UCMerced-Team-microscopy-hackathon-3/tree/main/challenges/c1_15_joint_contact_point}{GitHub folder}}\par
+\medskip
+\textbf{In one sentence:} \textbf{on Nanosurf's real 18\,kHz curves the baseline network repeats better than ours at equal refusal (0.43 against 0.58\,nm), and the soft areas at 18\,kHz remain unsolved} (our network refuses 60\,\% of the curves, the baseline 39\,\%); on simulated curves with known contact our network is first in two tests, one of them by a separate tester (median error 0.2--0.6\,nm, about half that of the best rival or less). \textbf{How accurate either is on real curves is unknown}: there is no reference for the true contact, and the simulated nm do not carry over to the real maps. We suggest our network for the slow lever and for 10\,kHz, and the baseline at 18\,kHz.
+
+\section{The problem}
+Nanosurf asked for a script that estimates the contact point, a comparison across curves or materials, and a way to flag ambiguous cases. The contact point sets zero indentation (how far the tip has pressed into the sample): found 1\,nm late at 10\,nm depth, it makes a soft sample look 17\,\% stiffer. In air the tip \textbf{jumps} to the surface, which gives two points. \textbf{First touch}, when the gap closes on the approach, is our contact point, because indentation and modulus are counted from it. The \textbf{minimum} of the dip is the end of the jump, when the tip is already inside a soft sample; we report it beside first touch.
+
+\textbf{Data.} Real, true contact unknown: one map of a PS-LDPE blend (slow lever), two of an SBS-PS blend (soft rubber-like / hard polymer) with Nanosurf's probe WM0.8PTD at 10 and 18\,kHz. Simulated curves, where the contact is known.
+
+\section{What we did}
+\begin{enumerate}
+\item \textbf{The network:} three neural networks, trained only on simulated curves of eight contact laws, give a probability for every position of the curve. The design is that of an earlier network of the team, which we keep as the \emph{baseline network}: same design, trained on a simpler simulator.
+\item \textbf{Training curves:} a cantilever with two bending modes, the free waves and noise of these real files, signals as small as those of WM0.8PTD, soft layers, relaxation, sticky necks. What it cannot explain on real curves is added as a disturbance; those pixels are left out of the results.
+\item \textbf{Flagging ambiguous curves (refusal)} by the rule of the baseline network: at most 5\,\% of the kept training-like curves wrong by more than 3 samples (one period has 612 samples).
+\end{enumerate}
+Method, limits and rivals were fixed before the two tests; each ran once. The script (\texttt{predict.py}, about 20\,s on a CPU for 48\,$\times$\,48 pixels) writes, for each pixel, first touch, the lowest point of the dip, expected error, refused or not, and depth after first touch. The one-command report of 1.13--1.15 uses the same network: on WM0.8PTD it gives the contact point on 96\,\% of the curves at 10\,kHz but on only 40\,\% at 18\,kHz (80\,\% of the soft curves refused), and depth after first touch of 24\,nm on soft and 2.0\,nm on stiff areas at 10\,kHz (stiff at 18\,kHz: 1.0\,nm).
+
+\begin{center}\includegraphics[width=0.80\linewidth]{joint_contact.png}
+\captionof{figure}{Top: the most typical soft curve of each real map, with the points marked by each method. Bottom left: simulated curves, truth known; our network wins. Bottom centre and right: real curves; level with the baseline network (``colleague's network'' in the figure) at 10\,kHz, behind at 18\,kHz, where it refuses 60\,\%. The bottom-left panel is simulated. Data: Nanosurf.}
+\end{center}\vspace{-8pt}
+
+\section{Results}
+\textbf{On the real maps (comparison across curves and materials).} The surface does not move between two scans, so topography plus contact height must come out the same. \emph{Scatter} is its median change between the two scans; it does not see a constant error.
+
+{\small\centering
+\begin{tabular}{@{}lll@{}}
+\toprule
+Same share kept by both & Ours & Baseline \\
+\midrule
+Slow lever, all curves: soft / stiff areas & \textbf{1.83} / 1.12\,nm & 2.16 / \textbf{1.00}\,nm \\
+10 kHz, surest 60\,\% & 0.65\,nm & 0.64\,nm \\
+18 kHz, surest 60\,\% & 0.58\,nm & \textbf{0.43\,nm} \\
+18 kHz, surest 40\,\% & 0.48\,nm & \textbf{0.40\,nm} \\
+Refused by its own rule: slow / 10 / 18 kHz & 0 / 4 / 60\,\% & 0 / 5 / 39\,\% \\
+\bottomrule
+\end{tabular}\par}
+
+At 18\,kHz, 442 stiff curves are kept only by the baseline: they scatter by 0.28\,nm with it, 0.59 with ours. \textbf{A simple mark repeats better on the soft areas of WM0.8PTD:} the lowest deflection follows the changes of height best (correlation $-0.68$ and $-0.66$ at 10 and 18\,kHz, $-1$ is perfect; ours $-0.60$ and $-0.44$, baseline $-0.57$ and $-0.47$). But it marks the end of the jump, not first touch.
+
+\textbf{In simulation.} Distance from the true first touch in nm, median / 90th percentile; lower is better. First three columns: 17,245 curves with contact laws in no training (JKR, liquid bridge, thin film). Last: 6,000 curves by a tester with his own code.
+
+{\small\centering
+\begin{tabular}{@{}lllll@{}}
+\toprule
+Method & Slow lever & 10 kHz & 18 kHz & Tester's curves \\
+\midrule
+\textbf{Our network} & \textbf{0.61 / 2.3} & \textbf{0.32 / 1.4} & \textbf{0.16 / 0.9} & \textbf{0.18 / 0.7} \\
+Baseline network, turning point given & 1.23 / 3.3 & 0.55 / 1.8 & 0.30 / 1.0 & 0.54 / 3.5 \\
+Baseline network, its own preparation & 1.66 / 4.2 & 0.68 / 2.1 & 0.31 / 1.1 & 1.07 / 4.4 \\
+Our older fit (dynamic fit, earlier study) & 2.16 / 7.2 & 0.83 / 12.5 & 0.42 / 3.1 & 0.87 / 10 \\
+Best simple mark & 2.66 / 17 & 1.27 / 5.6 & 0.86 / 6.0 & 1.52 / 22 \\
+\bottomrule
+\end{tabular}\par}
+
+\textbf{On the baseline's own simulator, the baseline wins:} 0.5 / 2.9 against our 0.9 / 5.2\,nm. The usual rivals were run: a Hertz fit with free contact point (among the simple marks) and the ratio of variances (Gavara 2016), which errs by 2.46, 1.24, 1.14, 0.91\,nm here and follows the real soft heights less well than either network (correlation $-0.50$, $-0.48$, $-0.12$).
+
+\section{Why we believe it, and how far}
+\begin{itemize}
+\item Three other trainings give the same simulated errors.
+\item The two tests share the main physics of our training, in separate code. The tester had read part of our training simulator, and a classifier tells his curves from real ones.
+\item Our training saw the noise and free waves of these maps, the baseline's did not, and 10\,kHz lies outside its training range. Part of our lead in simulation comes from this.
+\item On the three real maps the script gives back the answers of the tables (largest difference 0.15 of 612 samples, the same curves refused).
+\end{itemize}
+
+\section{Limits and open questions}
+\begin{itemize}
+\item \textbf{Accuracy on real curves is unknown:} there is no reference for the true contact, and the simulated nm do not carry over to the real maps.
+\item \textbf{Why are 60\,\% refused at 18\,kHz?} In simulation it is 0--1\,\%: our simulators do not reproduce the real 18\,kHz curves, and we do not know why. An extra test made afterwards used 300 soft curves with the real size of jump and ringing, pressed deeper (median 15.5\,nm): 0\,\% refused, against 80\,\% of the real soft ones. So depth, as far as tested, does not explain it. The real jump is about three times wider than in that set.
+\item \textbf{The gentle force at 18\,kHz} before the steep rise on soft areas. It may be a sticky neck (an assumption). Our simulator reads it as contact that began earlier. Neither is proven, and first touch moves by about 37 samples, 11\,nm. A slow curve on the same spot would tell.
+\item \textbf{Which contact point is the right one?} It depends on the model, and either is fine if it is stated (confirmed by Nanosurf). Nanosurf's paper fits a contact law on the way back; we mark first touch on the approach, so depths from the two are not comparable.
+\item \textbf{No modulus is claimed.} In simulation our contact error alone changes it by 2--11\,\%, depending on the contact law. No simulator here has the surface rising towards the tip before touch.
+\item A soft sample of known modulus, with a known tip, would settle most of this.
+\end{itemize}
+
+\section{Sources and credits}
+Network design, and the baseline network with its simulator: a member of the team (MIT licence). Gavara 2016 (\emph{Sci.\ Rep.}, doi 10.1038/srep21267); Morozov 2024 (doi 10.17072/1994-3598-2024-3-67-74) and 2026 (doi 10.21122/2220-9506-2026-17-1-77-86); Gunstheimer et al., \emph{Small} 2025 (doi 10.1002/smll.202507640). Data: H\'ector Corte-Le\'on and Hans Gunstheimer (Nanosurf); figures shown with permission of Nanosurf; the data files come from the challenge page.
+ {\scriptsize\textit{Use of AI:} the code, the analyses and this text were written with an AI coding assistant (Claude Opus 5.5, Anthropic), directed by the team; the team set the goals, reviewed the results and approved this write-up.}
+\end{document}

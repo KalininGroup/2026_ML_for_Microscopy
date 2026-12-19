@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AFM scan check</title>
+<meta name="claude:search" content="An interactive page that grades atomic force microscope scans. The viewer picks a fault such as noise, a blunt tip or slow feedback, moves a strength slider, and sees the image, the quality score Q with its formula, and what to do next. A second view follows a tip over 20 scans. White page with black outlines and a yellow result box.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#15151a);--ink:light-dark(#111,#f1f1ec);--dim:light-dark(#555,#b5b5ae);--line:light-dark(#000,#e8e8e2);--grid:light-dark(#d8d8d2,#44444c);--blue:light-dark(#0059ff,#7fa8ff);--wash:light-dark(#dcdcff,#2a2d52);--good:light-dark(#a1ffa1,#1f5a2a);--warn:light-dark(#ffffa1,#5d5a12);--bad:light-dark(#ffa1a1,#742626);--info:light-dark(#dcdcff,#2a2d52)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.45 "Times New Roman",Times,serif;overflow-x:clip}
+main{max-width:1180px;margin:auto;padding:24px max(16px,3vw) 56px}
+h1{font-size:40px;line-height:1.05;margin:0 0 6px}h2{font-size:24px;line-height:1.2;margin:0 0 10px}h3{font-size:19px;margin:0}p{margin:0}
+.dim{color:var(--dim)}.small{font-size:16px}
+button{font:inherit;color:var(--ink);background:var(--bg);border:2px solid var(--line);padding:8px 14px;min-height:44px;cursor:pointer}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}button:focus-visible,input:focus-visible,.drop:focus-within{outline:3px solid var(--blue);outline-offset:2px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:28px;align-items:start}
+.pics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.pics canvas{width:100%;aspect-ratio:1;border:2px solid var(--line);image-rendering:pixelated;display:block}figure{margin:0}figcaption{font-size:16px;line-height:1.25;margin-top:5px}
+.say{border:2px solid var(--line);box-shadow:4px 4px 0 var(--line);padding:14px 18px;margin-bottom:22px}.say b{display:block;font-size:30px;line-height:1.15}
+.good{background:var(--good)}.warn{background:var(--warn)}.bad{background:var(--bad)}.info{background:var(--info)}
+.m{display:grid;grid-template-columns:200px minmax(0,1fr) 52px;gap:4px 12px;align-items:center;margin:8px 0}.t{height:18px;background:var(--grid);position:relative}.t i{position:absolute;inset:0 auto 0 0;background:var(--blue)}.t.g i{background:var(--dim)}.t.o i{background:light-dark(#f47230,#ff9a5f)}.m b{text-align:right}.m .l{text-align:left}
+.eq{font-size:22px;line-height:1.5;border-top:2px solid var(--line);padding-top:10px;margin-top:12px}.eq b{font-size:30px}
+input[type=range]{width:100%;height:44px;accent-color:var(--blue);margin:0}
+svg{width:100%;display:block;overflow:visible}svg text{fill:var(--ink);font-size:15px}
+.drop{border:3px dashed var(--line);padding:34px 18px;text-align:center;display:block;cursor:pointer}.drop.on{background:var(--wash)}.drop input{position:absolute;opacity:0;width:1px;height:1px}
+code{background:var(--wash);padding:2px 6px;font-size:16px;overflow-wrap:anywhere}
+.files{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0}.files button{font-size:16px;padding:6px 10px}
+details{border-top:2px solid var(--line);margin-top:30px;padding-top:12px}summary{cursor:pointer;font-size:22px;font-weight:700;min-height:44px}details p,details ul{max-width:70ch;margin:8px 0}
+[hidden]{display:none!important}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}@media(max-width:520px){h1{font-size:32px}.m{grid-template-columns:minmax(0,1fr) 48px}.m span{grid-column:1/-1}.say b{font-size:25px}}
+</style></head><body><main>
+<h1>AFM scan check</h1>
+<p>Is the image good? If not, is it the feedback or the tip?</p>
+<div class="bar" id="tabs"><button id="t-break">Break a scan</button><button id="t-time">Watch a tip over time</button><button id="t-mine">Check my scans</button></div>
+
+<section id="s-break"><p>Choose a fault and make it stronger. Watch which metric reacts.</p>
+<div class="bar" id="faults"></div>
+<label for="amount"><b id="amount-name"></b></label><input type="range" id="amount" min="0" max="4" step="1" value="2"></section>
+
+<section id="s-time" hidden><p>The same tip, scan after scan. The change starts at scan 9.</p><div class="bar" id="stories"></div></section>
+
+<section id="s-mine" hidden><div id="live"><label class="drop" id="drop"><input type="file" id="file" multiple accept=".nhf,.npz"><b>Drop Nanosurf .nhf scans here, or click to choose</b><br><span class="dim">One scan gives its quality. Six or more scans of one tip also show wear. Nothing leaves this computer.</span></label><p id="busy" role="status" class="small"></p></div>
+<div id="static"><h2>Check your own scans in three steps</h2><p>1. Open a terminal in the project folder.</p><p>2. Run <code>pip install -r requirements.txt</code> once.</p><p>3. Run <code>python app.py</code>. This page opens again, and you can drop your scans on it. Nothing leaves your computer.</p></div>
+<div class="files" id="files"></div></section>
+
+<div id="trend" hidden><div class="say" id="trend-say" role="status"></div><div id="charts" class="two"></div><label for="when" id="when-l"><b id="when-name"></b></label><input type="range" id="when" min="0" max="19" step="1" value="19"></div>
+
+<div id="one"><div class="two" style="margin-top:18px"><div><div class="pics" id="pics"></div><div id="curve-box" style="margin-top:22px"><h2>How much of each detail size repeats</h2><svg id="curve" height="210" role="img" aria-label="Share that repeats in both passes against detail size"></svg><p class="small dim">Detail is the average height of the blue line. The dashed line is the healthy scan.</p></div></div>
+<div><div class="say" id="say" role="status"></div><div id="nums"></div></div></div></div>
+
+<details><summary>What do these numbers mean?</summary>
+<p><b>Two passes.</b> An AFM scans every line twice, forward and backward. Real surface detail appears in both. Random noise does not.</p>
+<p><b>Match.</b> Do the two passes agree over the whole image? The ordinary correlation of the heights a and b in the two passes: Σab / √(Σa² · Σb²).</p>
+<p><b>Detail.</b> Do fine details agree too? A Fourier transform splits each line into detail sizes A and B. For each size, the share that repeats is ⟨A·B*⟩ / √(⟨|A|²⟩⟨|B|²⟩), averaged over all lines. Detail is the mean over sizes from 5 to 100 nm.</p>
+<p><b>Clean.</b> Is the image free of artifacts? (1 − stripes) × (1 − damaged lines) × (1 − copied lines) × (1 − ringing) × smoothing check.</p>
+<p><b>Blur.</b> Slow feedback delays each pass in opposite directions. The delay gives the blur length in nm.</p>
+<p><b>Sharpness.</b> The share of fine detail in each direction, in decibels. Feedback blurs only along the lines. A blunt tip blurs both.</p>
+<p><b>True quality.</b> These examples are simulated, so the real surface is known. True quality is 1 − error² / surface variance. A real AFM cannot know it.</p></details>
+</main>
+<script>{
+const LIVE=false,D=/*DATA*/null,$=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const names={'Noise':'More noise','Slow feedback':'Slower feedback','Blunt tip':'Blunter tip','Double tip':'Stronger second tip','Damaged lines':'More damaged lines','Interference':'Stronger stripes','Smoothing':'More smoothing'};
+let tab='break',fault='Blunt tip',story=Object.keys(D.series)[0],mine=[],pick=0,mineSay=null;
+const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),ok=v=>v!==null&&v!==undefined;
+function paint(c,n,fn){c.width=c.height=n;const x=c.getContext('2d'),m=x.createImageData(n,n);for(let i=0;i<n*n;i++){const v=fn(i);m.data.set([v,v,v,255],4*i)}x.putImageData(m,0,0)}
+function pics(r){const f=bytes(r.f),b=r.b&&bytes(r.b),P=[['Forward pass',i=>f[i]]];if(b)P.push(['Backward pass',i=>b[i]],['What does not repeat',i=>Math.max(0,Math.min(255,127.5+f[i]-b[i]))]);
+ $('pics').innerHTML=P.map(p=>`<figure><canvas role="img" aria-label="${p[0]}"></canvas><figcaption>${p[0]}</figcaption></figure>`).join('');$('pics').style.gridTemplateColumns=P.length==1?'minmax(0,320px)':'';[...$('pics').querySelectorAll('canvas')].forEach((c,i)=>paint(c,r.n,P[i][1]))}
+const bar=(n,v,k='',t)=>`<div class="m"><span>${n}</span><div class="t ${k}"><i style="width:${Math.max(0,Math.min(1,v))*100}%"></i></div><b>${t??v.toFixed(2)}</b></div>`;
+function say(e,a){e.className='say '+a.level;e.innerHTML=`<b>${esc(a.do)}</b>${esc(a.why)}`}
+function nums(r,ref){const c=r.clean*r.guard,d=(k,u)=>!ok(r[k])?'not measured':r[k].toFixed(k=='blur_nm'?0:1)+u+(ref&&ref!==r&&ok(ref[k])?` (healthy scan: ${ref[k].toFixed(k=='blur_nm'?0:1)}${u})`:'');
+ $('nums').innerHTML=`<h2>Is the image good?</h2>${bar('<b class=l>Match:</b> whole image',r.corr)}${bar('<b class=l>Detail:</b> small features',r.real)}${bar('<b class=l>Clean:</b> no artifacts',c)}<p class="eq">Q = √(Match × Detail) × Clean<br>Q = √(${r.corr.toFixed(2)} × ${r.real.toFixed(2)}) × ${c.toFixed(2)} = <b>${r.Q.toFixed(2)}</b></p>`+
+ (ok(r.truth)?`<h2 style="margin-top:20px">Is Q right?</h2>${bar('True quality',r.truth,'g')}${bar('Q (ours)',r.Q)}${bar('SSIM, a usual score',r.ssim,'o')}`:'')+
+ `<h2 style="margin-top:20px">Feedback or tip?</h2><p><b>Blur</b> from the feedback: <b>${d('blur_nm',' nm')}</b></p><p><b>Sharpness</b> across the lines: <b>${d('tip_y',' dB')}</b></p><p><b>Sharpness</b> along the lines: <b>${d('tip_x',' dB')}</b></p>`}
+let cur=null,curRef=null;
+function curve(){if(!cur)return;const s=$('curve'),W=s.clientWidth||500,H=210,l=40,b=40,X=i=>l+i/(cur.curve.length-1)*(W-l-12),Y=v=>8+(1-v)*(H-b-8),path=c=>c.map((v,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)).join(''),n=cur.curve.length,flip=c=>c;
+ s.setAttribute('viewBox',`0 0 ${W} ${H}`);s.innerHTML=[0,.5,1].map(v=>`<line x1="${l}" x2="${W-12}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--grid)"/><text x="${l-8}" y="${Y(v)+5}" text-anchor="end">${v}</text>`).join('')+[100,50,20,10,5].map(q=>`<text x="${l+Math.log(100/q)/Math.log(20)*(W-l-12)}" y="${H-b+20}" text-anchor="middle">${q}</text>`).join('')+`<text x="${(W+l)/2}" y="${H-2}" text-anchor="middle">Detail size (nm)</text><path d="${path(cur.curve)}L${X(n-1)} ${Y(0)}L${X(0)} ${Y(0)}Z" fill="var(--wash)"/>${curRef?`<path d="${path(curRef.curve)}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-dasharray="6 5"/>`:''}<path d="${path(cur.curve)}" fill="none" stroke="var(--blue)" stroke-width="3"/>`}
+function show(r,ref,a){cur=r;curRef=ref&&ref!==r?ref:null;pics(r);nums(r,ref);curve();$('say').hidden=!a;if(a)say($('say'),a)}
+function charts(R,at,k){$('charts').innerHTML=[['Q','Image quality Q',0],['blur_nm','Feedback blur (nm)',0],['tip_y','Sharpness across the lines (dB)',1],['tip_x','Sharpness along the lines (dB)',1]].map(([q,t])=>{const v=R.map(r=>r[q]),u=v.filter(ok);if(!u.length)return`<div><h3>${t}</h3><p class="dim">Not measured for these scans.</p></div>`;let lo=Math.min(...u),hi=Math.max(...u);const least={Q:.2,blur_nm:4,tip_y:4,tip_x:4}[q],mid=(lo+hi)/2;if(hi-lo<least){lo=mid-least/2;hi=mid+least/2}const p=(hi-lo)*.1;lo-=p;hi+=p;const W=500,H=130,X=i=>48+(R.length<2?.5:i/(R.length-1))*440,Y=z=>8+(hi-z)/(hi-lo)*96;
+ return`<div><h3>${t}</h3><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${t}, scan by scan">${[lo+p,hi-p].map(z=>`<line x1="48" x2="490" y1="${Y(z)}" y2="${Y(z)}" stroke="var(--grid)"/><text x="42" y="${Y(z)+5}" text-anchor="end">${z.toFixed(q=='Q'?2:q=='blur_nm'?0:1)}</text>`).join('')}${at?`<line x1="${X(at-1)}" x2="${X(at-1)}" y1="4" y2="106" stroke="var(--ink)" stroke-dasharray="4 4"/><text x="${X(at-1)}" y="124" text-anchor="middle">alarm, scan ${at}</text>`:''}<polyline points="${v.map((z,i)=>ok(z)?X(i)+','+Y(z):'').join(' ')}" fill="none" stroke="var(--blue)" stroke-width="2.5"/>${v.map((z,i)=>ok(z)?`<circle cx="${X(i)}" cy="${Y(z)}" r="${i==k?7:4}" fill="${i==k?'var(--ink)':'var(--blue)'}"/>`:'').join('')}</svg></div>`}).join('')}
+const press=(b,on)=>b.setAttribute('aria-pressed',on);
+function draw(){for(const t of['break','time','mine']){press($('t-'+t),t==tab);$('s-'+t).hidden=t!=tab}
+ $('live').hidden=!LIVE;$('static').hidden=LIVE;
+ if(tab=='break'){$('faults').innerHTML=Object.keys(D.faults).map(k=>`<button aria-pressed="${k==fault}">${k}</button>`).join('');$('trend').hidden=true;$('one').hidden=false;const L=D.faults[fault],r=L[+$('amount').value];$('amount-name').textContent=+$('amount').value?names[fault]:'Healthy scan';show(r,L[0],r.advice);return}
+ const S=tab=='time'?D.series[story]:{scans:mine,advice:mineSay};$('trend').hidden=tab=='mine'&&mine.length<2;$('one').hidden=!S.scans.length;if(!S.scans.length)return;
+ if(tab=='time'){$('stories').innerHTML=Object.keys(D.series).map(k=>`<button aria-pressed="${k==story}">${k}</button>`).join('')}
+ $('when').max=S.scans.length-1;pick=Math.min(pick,S.scans.length-1);$('when').value=pick;$('when-name').textContent=`Scan ${pick+1} of ${S.scans.length}`;if(S.advice)say($('trend-say'),S.advice);charts(S.scans,S.advice?.at,pick);
+ const r=S.scans[pick];show(r,tab=='time'?S.scans[0]:null,tab=='mine'?r.advice:null);$('files').innerHTML=tab=='mine'?mine.map((m,i)=>`<button aria-pressed="${i==pick}">${esc(m.name)}</button>`).join(''):''}
+$('tabs').onclick=e=>{const b=e.target.closest('button');if(b){tab=b.id.slice(2);pick=tab=='time'?19:0;draw()}};
+$('faults').onclick=e=>{const b=e.target.closest('button');if(b){fault=b.textContent;if($('amount').value=='0')$('amount').value=2;draw()}};
+$('stories').onclick=e=>{const b=e.target.closest('button');if(b){story=b.textContent;pick=19;draw()}};
+$('files').onclick=e=>{const b=e.target.closest('button');if(b){pick=[...$('files').children].indexOf(b);draw()}};
+$('amount').oninput=draw;$('when').oninput=e=>{pick=+e.target.value;draw()};
+async function load(files){const bad=[];let i=0;mine=[];mineSay=null;for(const f of files){$('busy').textContent=`Reading ${++i} of ${files.length}: ${f.name}`;try{const a=await fetch(f.name.toLowerCase().endsWith('.npz')?'/npz':'/nhf',{method:'POST',body:f}),r=await a.json();if(r.error)bad.push(f.name+': '+r.error);else mine.push({...r,name:f.name.replace(/\.(nhf|npz)$/i,'')})}catch{bad.push(f.name+': the app is not running any more')}}
+ mine.sort((a,b)=>(a.when||'').localeCompare(b.when||'')||a.name.localeCompare(b.name,undefined,{numeric:true}));const same=new Set(mine.map(r=>r.size+'/'+r.pixels)).size<2;if(mine.length>1){mineSay=same?await(await fetch('/series',{method:'POST',body:JSON.stringify(mine.map(({f,b,curve,...r})=>r))})).json():{level:'info',do:'Compare like with like',why:'These scans have different sizes or pixel counts, so wear cannot be judged.'}}
+ $('busy').textContent=`${mine.length} scan${mine.length==1?'':'s'} scored.${bad.length?' Not read: '+bad.join('; '):''}`;pick=0;draw()}
+$('file').onchange=e=>load([...e.target.files]);for(const t of['dragover','dragleave','drop'])$('drop').addEventListener(t,e=>{e.preventDefault();$('drop').classList.toggle('on',t=='dragover');if(t=='drop')load([...e.dataTransfer.files])});
+const ro=new ResizeObserver(curve);ro.observe($('curve'));if(LIVE)tab='mine';draw();
+}</script></body></html>

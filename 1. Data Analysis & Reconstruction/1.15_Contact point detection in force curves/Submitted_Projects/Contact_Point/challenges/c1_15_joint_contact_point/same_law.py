@@ -1,0 +1,12 @@
+"""Are the colleague's new simulator (0842d56) and ours the same physics? Both are given the SAME curves: same contact law, attraction, lever, height; his added disturbances, his starting oscillation and our second
+bending mode are off, the damping is strong so that nothing is left of the last pull-off (he starts each curve at the far point, ours has gone through a whole period). Prints the differences."""
+import math, numpy as np, torch, contestants as c, lever_sim as s
+
+if __name__ == '__main__':
+    f = c.patched(c.colleague, 'simulate', ("    jit = rng.uniform(-6, 6, n)[:, None]", "    jit = np.zeros((n, 1))"), ("np.exp(rng.uniform(np.log(5), np.log(80), n))", "np.exp(rng.uniform(np.log(3), np.log(6), n))"), ("    ph0 = rng.uniform(0, 2 * np.pi, n)[:, None]\n", "    ph0 = rng.uniform(0, 2 * np.pi, n)[:, None]; Ar = Ar * 0\n"), ("    F = Fk\n", "    F = Fk; clean = Fk / k\n"),
+                  ("k=(k * scale)[:, 0].astype(np.float32))", "clean=clean, hs=hs[:, 0], w0=w0[:, 0], Q=(mass * w0 / gam)[:, 0], a0=(Fad / k)[:, 0], lam=lam[:, 0], c=(c / k)[:, 0], m=m[:, 0], visc=visc[:, 0])"))
+    for fam in ('hertz', 'snapin', 'series', 'dmt'):
+        _, tc, _, A, e = f(1500, np.random.RandomState(3), [fam], 0.); ok = np.isfinite(tc) & ~e['visc'] & (tc < 300); P = dict.fromkeys(s.COLS, np.zeros(len(A))); P |= dict(amp=A, zs=e['hs'], w1=e['w0'], q1=e['Q'], q2=np.full(len(A), 40.), a0=e['a0'], s0=e['lam'], c=e['c'], m=e['m'], m1=np.full(len(A), 1.5), tau=np.ones(len(A)), lsq=np.ones(len(A)))
+        par = torch.tensor(np.stack([P[k] for k in s.COLS], 1)[ok], dtype=torch.float32); w = torch.tensor(1 + np.cos(2 * math.pi * np.arange(s.N * s.SUB) / s.N / s.SUB), dtype=torch.float32)[None]; x, z, t, fr = s.run(par, w); q = (fr & (t > 0)).numpy(); sm = s.labels(x, t).numpy()[q]; t = t.numpy()[q]
+        dt, ds = t - tc[ok][q], sm - e['tdip'][ok][q]; cl = e['clean'][ok][q]; r = np.sqrt(((x.numpy()[q][:, 20:306] - cl[:, 20:306]) ** 2).mean(1)) / cl[:, 20:306].std(1)
+        print('%-7s %4d curves | first touch, ours minus his: median %+.3f samples, 95 %% within %.2f | minimum: median %+.2f, 95 %% within %.2f, share off by more than 1 sample %.1f %% | curves differ by %.2f %% of the signal (95 %%: %.1f)' % (fam, q.sum(), np.median(dt), np.percentile(np.abs(dt), 95), np.median(ds), np.percentile(np.abs(ds), 95), 100 * (np.abs(ds) > 1).mean(), 100 * np.median(r), 100 * np.percentile(r, 95)))

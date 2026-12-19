@@ -1,0 +1,154 @@
+% Sample, instrument or beam? 2-page report for MIC Hackathon 3, Challenge 1.10 (Team One).
+% Build:  cd docs && tectonic report.tex && mv report.pdf Sample_Instrument_Beam_Report.pdf   (fonts in docs/fonts)
+% Figures: uv run python -m scripts.report_figures
+\documentclass[9pt]{extarticle}
+\usepackage[letterpaper,top=0.5in,bottom=0.5in,left=0.6in,right=0.6in]{geometry}
+\usepackage{fontspec}
+\usepackage{amsmath}
+\usepackage{unicode-math}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multicol}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{calc}
+\usepackage[hidelinks]{hyperref}
+
+% ------------------------------------------------------------ Team One tokens (Paper theme)
+\definecolor{paper}{HTML}{F4F2EC}
+\definecolor{ink}{HTML}{0E110F}
+\definecolor{inkmuted}{HTML}{565C58}
+\definecolor{rule}{HTML}{D6D2C7}
+\definecolor{green}{HTML}{1F5A3D}
+\definecolor{greentint}{HTML}{DDE7DF}
+\pagecolor{paper}
+\color{ink}
+
+\setmainfont{Geist-Regular}[Path=fonts/, Extension=.ttf, BoldFont=Geist-SemiBold]
+\setmathfont{latinmodern-math.otf}
+\newfontfamily\serif{Newsreader-Regular}[Path=fonts/, Extension=.ttf, ItalicFont=Newsreader-Italic]
+\newcommand{\serifit}{\serif\itshape}
+\newfontfamily\mono{GeistMono-Regular}[Path=fonts/, Extension=.ttf]
+\newfontfamily\monomed{GeistMono-Medium}[Path=fonts/, Extension=.ttf]
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{2.6pt}
+\setlength{\columnsep}{0.26in}
+\pagestyle{empty}
+
+% the brand corner: a line stepping down and right
+\newcommand{\cornermark}{\textcolor{green}{\rule{0.7pt}{0.62em}\kern-0.7pt\rule{0.5em}{0.7pt}}}
+% section label (mono, green number, muted word) + serif heading
+\newcommand{\sect}[3]{%
+  \par\vspace{5pt}\needspace{4\baselineskip}%
+  {\fontsize{7}{8}\monomed\cornermark\hspace{4pt}\textcolor{green}{#1}\hspace{3pt}\textcolor{inkmuted}{— \MakeUppercase{#2}}}\par
+  \vspace{1pt}{\fontsize{12.5}{14}\serif #3}\par\vspace{1pt}}
+\providecommand{\needspace}[1]{}
+% key result: green corner along the full left and bottom edges, green-tint field
+\newcommand{\keyresult}[1]{%
+  \par\noindent\begingroup\setlength{\fboxsep}{0pt}%
+  \sbox0{\colorbox{greentint}{\parbox{\linewidth-1.4pt}{\vspace{6pt}\hspace*{8pt}%
+    \parbox{\linewidth-16pt}{#1}\vspace{6pt}}}}%
+  \textcolor{green}{\rule[-\dp0]{1.4pt}{\ht0+\dp0}}\usebox0\par\nointerlineskip
+  \noindent\textcolor{green}{\rule{\linewidth}{1.4pt}}\endgroup\par}
+\newcommand{\figcap}[2]{{\fontsize{7.3}{9}\selectfont{\mono FIG.~#1}\hspace{5pt}\textcolor{inkmuted}{#2}\par}}
+\newcommand{\verify}[1]{\textcolor{green}{\mono[VERIFY: #1]}}
+\newcommand{\wratio}{w_0/w_1}
+
+
+\begin{document}
+\fontsize{8.4}{10.5}\selectfont
+
+\noindent
+\begin{minipage}[b]{0.86\textwidth}
+  {\fontsize{7}{8}\monomed\textcolor{inkmuted}{MICROSCOPY HACKATHON 3 · CHALLENGE 1.10 · TEAM ONE}}\par\vspace{5pt}
+  {\fontsize{19}{21}\serif Sample, instrument or beam? Finding out what\\[1pt] changed in a TEM series}\par\vspace{5pt}
+  {\fontsize{10}{12.5}\serifit We turn each frame into every other frame with a few named imaging transformations, read the pattern of what is left, and decide with physical rules, checked in order, whose thresholds are learned.}\par\vspace{4pt}
+  {\fontsize{7.3}{9}\mono\href{https://github.com/TEAM-ONE-AI/tem-sample-instrument-beam-classifier}{\textcolor{green}{github.com/TEAM-ONE-AI/tem-sample-instrument-beam-classifier}}}\par\vspace{2pt}
+  {\fontsize{7.3}{9}\selectfont\textcolor{inkmuted}{Anders Källberg, Eduard Duta-Costache, John Tember}}
+\end{minipage}\hfill
+\begin{minipage}[b]{0.11\textwidth}\raggedleft
+  \includegraphics[width=0.62in]{brand/team-one-logo.png}
+\end{minipage}\par
+\vspace{6pt}{\color{rule}\rule{\textwidth}{0.5pt}}\par\vspace{6pt}
+
+\keyresult{%
+{\fontsize{7}{8}\monomed\textcolor{inkmuted}{ABSTRACT}}\par\vspace{2pt}
+When a transmission electron microscopy series changes from frame to frame, the cause may be the specimen, the instrument or the electron beam, and telling them apart usually takes an experienced eye. We automate this judgement the way an operator reasons. For every pair of frames, we fit the imaging change that best explains the difference (a small shift, blur, astigmatism, smear and contrast) and treat the residual as real change in the specimen. Across the ten frame pairs, the residuals form a characteristic pattern for each cause. Six physics-based rules turn this pattern into an answer, a reason, the frame where a fault began, and a confidence flag; only their thresholds are learned, by 5-fold cross-validation (5$\times$CV). The method is correct for 28 of the 30 labelled challenge recordings, against 17 for the official baseline (challenge score 87.7 vs 51.2), and for 113 of 120 simulated recordings kept apart from tuning. Because every decision traces back to one measured value and one threshold, microscopists can check and extend the method without retraining it.}
+
+\vspace{4pt}
+\begin{multicols}{2}
+
+\sect{01}{Problem}{What we decide}
+Each recording holds five frames ($112 \times 112$ pixels, 2\,s apart) of one specimen, the logged stage positions, the specimen name and its dose rate. The change between the frames has one of three causes: the \emph{sample} itself (it only moved as the stage log says), the \emph{instrument} (a focus or astigmatism step, drift that the log does not show, or a detector defect), or the \emph{beam} (it damages the specimen). The challenge also asks for the reason, the first frame of an instrument fault, an honest ``not sure'', and as few frames as possible. The score is macro-F1 $\times$ 100 over all recordings, averaged with the same over graphene and frozen protein, the two specimens that occur in all three classes. All data comes from the TEM-view simulator~[1].
+
+\sect{02}{Method}{Explain the difference, then look at what is left}
+\textbf{One transformation per pair.} We undo the logged stage move. Then, for each of the ten pairs of frames $(i, j)$, we change frame $F_i$ to look as much as possible like $F_j$:
+\[ T(F_i) = c + K * F_i' , \qquad K = a_{\mathrm{id}}\,\delta + a_{\mathrm{b}}\, G_r + a_{\mathrm{a}}\, G_{\theta,w,l} + a_{\mathrm{s}}\, L_{\ell,\phi} . \]
+First, $F_i'$ is $F_i$ shifted by a small extra amount (at most 1\,px plus five times the readout error of the stage log). Then the kernel $K$ adds four named changes (FIG.~1d--f): no change ($\delta$), a round blur for focus ($G_r$; a negative strength sharpens), a tilted, elongated blur for astigmatism ($G_{\theta,w,l}$), and a line for smear during the exposure ($L_{\ell,\phi}$). Least squares gives the strengths $a$ and the offset $c$; a search over the eight shift and shape parameters repeats this fit. We fit both directions and average them.
+
+\textbf{What is left.} A transformation acts on the whole frame in the same way. It can undo an imaging change, but it cannot recreate a part of the specimen that changed. So the remaining difference measures real change. We turn it into a similarity between 0 and 1:
+\[ s_{ij} = 1 - \frac{\mathrm{Var}(T(F_i) - F_j) - (\sigma_T^2 + \sigma_j^2)}{S_j} . \]
+Here $\sigma_j^2$ is the pixel noise (known from the electron counts), $\sigma_T^2 = \sigma_i^2 \sum K^2$ is the noise that the transformation carries over, and $S_j$ is the signal variance of frame $j$.
+
+\textbf{Three patterns.} The ten similarities show the cause (FIG.~1a--c). A real sample keeps them all high. An instrument step makes two blocks that meet at the faulty frame. Beam damage makes them fall with the time between frames.
+
+\textbf{Four extra checks.} Some faults do not show in the similarity. Drift that the log missed is absorbed by the fitted shift, so cross-correlation looks for it. A bad pixel or column stays in place while the specimen moves. In crystals, a focus step can fade one set of lattice fringes more than a smear in any of 12 directions explains. In crystals and graphene, the fringes show drift very precisely.
+
+\textbf{Six rules, in order.} Defect, fringe strength, fringe position, drift, step (two blocks) and beam (a steady fall). Each rule divides its measured value by a threshold. The first rule with a ratio $r \ge 1$ decides; if none does, the answer is \emph{sample}. The answer is ``not sure'' when a ratio lies between $1/1.3$ and $1.3$, when a ``sample'' already has quite different frames, or when graphene is called ``sample''. The specimen name is used in a few places: fringe checks run only where there is a lattice, and replace the image drift check in crystals; gold, silicon and SrTiO$_3$ are never called beam damage; an unclear slow change is compared with the dose the material tolerates; and graphene called ``sample'' is never ``sure''. Only the thresholds are learned.
+
+\sect{03}{Benchmark}{How we tuned and tested it}
+We simulated 720 extra recordings in the challenge's format. For tuning, 600 of them and the 30 labelled recordings are split into five groups (5$\times$CV). Each of five models is tuned without one group: each threshold in turn is tried from $\tfrac14$ to 4 times its value and kept where more recordings come out correct. Three or four of the 12 thresholds moved, depending on the model. Each labelled recording is answered by the model tuned without it. The other 120 simulated recordings were never tuned on; we used them to choose between versions of the method. They and the 60 unlabelled recordings are answered by a vote of the five models. For the 60 we submit 23 sample, 17 instrument and 20 beam.
+
+\vspace{3pt}
+{\centering\fontsize{7.6}{9.4}\selectfont
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+{\mono Set} & {\mono Baseline} & {\mono Always sample} & {\mono Ours} \\
+\midrule
+Test, labelled ($n=30$) & 17 · 51.2 & 10 · 15.7 & \textcolor{green}{28 · 87.7} \\
+Validation, simulated ($n=120$) & 56 · 42.2 & 46 · 18.5 & \textcolor{green}{113 · 94.4} \\
+Tuning, out of fold ($n=600$) & 301 · 46.3 & 205 · 17.0 & \textcolor{green}{564 · 94.0} \\
+\bottomrule
+\end{tabular}\par}
+\vspace{2pt}
+{\fontsize{7.3}{9}\selectfont{\mono TABLE 1}\hspace{5pt}\textcolor{inkmuted}{Correct answers · score. Test: the challenge score (the mean of macro-F1 $\times$ 100 over all 30 and over their graphene and frozen protein). Validation and tuning: macro-F1 $\times$ 100 over all recordings. The baseline is the challenge's \texttt{baseline.py}.}\par}
+
+\end{multicols}
+
+\newpage
+\noindent\includegraphics[width=0.94\textwidth]{figures/report_fig1_method.png}\par\vspace{1pt}
+\figcap{1}{(a--c) Similarity of every pair of frames, after each pair's transformation, for three graphene recordings: a real sample, an instrument step and beam damage. (d--f) Three of the named parts of the transformation, with the kernel above and its effect on a frame below.}
+\vspace{2pt}
+\begin{multicols}{2}
+
+\sect{04}{Results}{What it gets right and wrong}
+\textbf{Correct answers.} We answer 28 of the 30 labelled recordings and 113 of the 120 validation recordings correctly; the baseline answers 17 and 56 (Table~1). Both test errors are frozen protein: an instrument fault that we call a real sample. We rarely blame the microscope for a real sample: 0 of 10 times on the test set and 2 of 46 on validation, against 4 of 10 and 26 of 46 for the baseline. Without the beam rule, validation falls from 113 to 79.
+
+\keyresult{%
+{\fontsize{7}{8}\monomed\textcolor{inkmuted}{KEY RESULT}}\par\vspace{2pt}
+{\fontsize{11.5}{13.5}\serif 28 of 30 labelled recordings correct (5$\times$CV) and 113 of 120 simulated ones; the baseline gets 17 and 56}}
+
+\textbf{Confidence.} Over test and validation together, ``sure'' answers are correct in 108 of 112 cases and ``not sure'' answers in 33 of 38 (FIG.~2c). On the 30 test recordings alone the flag does not help: 18 of 20 against 10 of 10.
+
+\textbf{Frames and first frame.} Four frames are enough: with 3, 4 and 5 frames, 93, 111 and 113 validation recordings are correct (FIG.~2b). For the 35 instrument faults we find on validation, the kind is right in 30 and the first frame in 29. The challenge labels do not give the frame, so we can check it on simulated data only.
+
+\sect{05}{Outlook}{Limits and next steps}
+\textbf{Built to be extended.} Each rule is a few lines of code with one readable threshold. A microscopist can tweak a threshold or add a rule for a new fault with their own expertise, without retraining. Every answer names the rule that decided and its value. Few simple rules from physics should also carry over to new instruments better than a learned classifier; real data must show this.
+
+\textbf{Limits.} All data is simulated, and we chose the effects in our tuning data, so these scores are a best case. Each labelled recording was tuned on by four of the five models and seen while we designed the method; with 30 recordings, 28 correct has a 95\% interval of 79--98\%. The 60 unlabelled recordings are balanced, but we answer 23 sample and 17 instrument, so about three instrument faults probably hide among our ``sample'' answers, most likely in frozen protein. A strong change of contrast transfer can look like ``no change plus a negative blur'' and is then missed. The next step is real microscope series, where the noise model and the stage-log error must be checked first.
+
+\vspace{4pt}
+{\fontsize{7}{8.6}\selectfont\color{inkmuted}%
+{\monomed REFERENCES}\par\vspace{2pt}
+[1] Challenge data, baseline, scorer and the TEM-view simulator: R.~dos Reis, TEM-view hackathon kit (2026).\par}
+
+\end{multicols}
+
+\vspace{-2pt}
+\noindent\includegraphics[width=0.90\textwidth]{figures/report_fig2_results.png}\par\vspace{1pt}
+\figcap{2}{(a) Score: the challenge score on the 30 test recordings, macro-F1 over all 120 on validation; ours green, baseline orange, always ``sample'' blue. (b) Correct answers with only the first 3, 4 or 5 frames (a simulated fault after the last frame given counts as sample). (c) Every answer of ours, one dot each: wrong and ``sure'' (filled orange) in only 4 of 150.}
+
+
+\end{document}

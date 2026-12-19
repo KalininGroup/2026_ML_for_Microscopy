@@ -1,0 +1,101 @@
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=1.7cm,top=1.5cm,bottom=1.6cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,graphicx,booktabs,xcolor,enumitem,caption,tabularx}
+\usepackage[hidelinks]{hyperref}
+\definecolor{accent}{HTML}{A31515}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\setlist{nosep,leftmargin=1.2em}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\section}[1]{\par\medskip{\large\bfseries\color{accent}#1}\par\smallskip}
+\newcommand{\todo}[1]{\colorbox{yellow}{\textbf{#1}}}
+\pagestyle{plain}
+\begin{document}
+{\LARGE\bfseries Rebuilding force curves from fewer points}\par\smallskip
+{\small Challenge 1.14 (Nanosurf) \quad Team: UCMerced-Team \quad Code: \href{https://github.com/teolima99/UCMerced-Team-microscopy-hackathon-3/tree/main/challenges/c1_14_force_reconstruction}{GitHub folder}}\par
+\medskip
+\textbf{In one sentence:} yes, fewer points are enough if the curve is low-pass filtered before points are removed: \textbf{1 point in 8} on a slow lever (77 of 612) and \textbf{1 in 4} on Nanosurf's WM0.8PTD (75 of 300, 42 of 166), rebuilt with a plain cubic spline, give the curve back with a typical rms deflection error of 0.05--0.2\,nm, leave adhesion, slope and energy loss closer than two scans of the same pixel are, and make the files 3 to 6.5 times smaller.
+
+\section{The problem}
+In WaveMode every pixel of the image stores a force curve, sampled at 3 million samples per second: up to 690\,MB per map. Nanosurf asked: do fewer points per curve, plus a reconstruction, give similar or good enough results? Expected: rebuilt curves, and a comparison of data size, reconstruction error and the accuracy of a measurement taken from the curve.
+Three measurements are used. \textbf{Adhesion}: the largest pulling force when the tip leaves. \textbf{Slope}: how much the cantilever bends per nanometre of travel while the tip touches; 1 = rigid. \textbf{Energy loss}: the energy lost per cycle.
+\textbf{The gain is smaller files, not speed.} In air the ringing of the cantilever (its free oscillation) spoils force curves above about 10\,\% of its resonance (Gunstheimer et al.), however few points are stored.
+
+\textbf{Data} (real). Two maps of a PS-LDPE blend with a slow lever (4.9\,kHz), and two maps of an SBS-PS blend with Nanosurf's probe WM0.8PTD (10 and 18\,kHz).
+
+\section{What we did}
+\begin{enumerate}
+\item \textbf{Fewer points, in the computer: filter, then decimate.} An anti-alias low-pass filter (cut-off at half the new sampling rate), then 1 sample in $s$ kept (decimation). Without the filter, dropping samples fails by aliasing: ringing too fast for the new sampling folds back as a false, slower wiggle. Also tried: the average over $s$ samples, and dropping with no filter (worst starting sample counts).
+\item \textbf{Rebuild} with a plain cubic spline (a smooth curve through the kept points); it has nothing to train.
+\item \textbf{One rule for both probes:} adhesion, slope and energy loss may each move by more than a yardstick in at most 5\,\% of the pixels. The yardstick is the typical change between the two scans of the same pixel (adhesion 0.26\,nN on the slow lever, 0.31 and 0.20 on WM0.8PTD).
+\item \textbf{File size} measured on files that were written, read back and compared with \emph{all} curves of the map, both scans (131,072 or 524,288 curves).
+\end{enumerate}
+
+\begin{center}\includegraphics[width=0.68\linewidth]{curves.png}
+\captionof{figure}{Grey: the full curve. Red: rebuilt from the blue points. Left: the typical curve (median error) of 4,000 random ones. Centre: the worst of the 4,000. Right, the failure: with half as many points the ringing is wrong. Maps shown: slow lever map 1 and WM0.8PTD at 10\,kHz; the free motion of the cantilever is subtracted. Data: Nanosurf.}
+\end{center}\vspace{-6pt}
+
+\section{Results}
+\textbf{How many points are needed.} Under the rule above:\par
+{\small\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.6cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Points removed by & Slow lever & WM0.8PTD \\
+\midrule
+\textbf{low-pass filter, then 1 in $s$} & \textbf{holds to 1 in 10}; we advise 1 in 8 & \textbf{holds to 1 in 4} \\
+average over $s$ samples & holds to 1 in 9 & 1 in 3; at 1 in 4 the slope fails in 14\,\% of the pixels at 18\,kHz \\
+dropping samples, no filter & fails even at 1 in 4 (slope, 6\,\% on one map; 24\,\% at 1 in 8) & 1 in 3; at 1 in 4 the slope fails in up to 30\,\% \\
+\emph{looser rule:} median error below the yardstick, samples dropped & 1 in 11 & 1 in 6 \\
+\bottomrule
+\end{tabularx}}
+
+\textbf{Accuracy of the measurements.} Median errors with the filter, two maps each, next to the change between two scans:\par
+{\small\begin{tabular}{@{}llll@{}}
+\toprule
+ & Adhesion (nN) & Slope & Energy loss (aJ) \\
+\midrule
+Slow lever, 1 in 8 & 0.007 / 0.013 & 0.001 / 0.002 & 1.8 / 2.5 \\
+\quad change between two scans & 0.26 / 0.26 & 0.008 / 0.013 & 76 / 65 \\
+WM0.8PTD, 1 in 4 (10 / 18\,kHz) & 0.013 / 0.024 & 0.003 / 0.008 & 0.4 / 0.4 \\
+\quad change between two scans & 0.31 / 0.20 & 0.027 / 0.033 & 12.5 / 4.5 \\
+\bottomrule
+\end{tabular}}
+
+\textbf{Size and curve error.} The instrument stores the curves uncompressed, and lossless compression alone halves the file. \textbf{Compress first.}\par
+{\small\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{4.3cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+ & Slow lever, 1 in 8 (two maps) & WM0.8PTD 10\,kHz, 1 in 4 & WM0.8PTD 18\,kHz, 1 in 4 \\
+\midrule
+File as stored (MB) & 686 & 90 & 55 \\
+Lossless compression only, no error & 354 / 358 & 46 & 28 \\
+\textbf{Fewer points only} & \textbf{105} & \textbf{26} & \textbf{17} \\
+Both together & 71 & 17 & 12 \\
+Curve error, rms (nm): median / 95\,\% / worst & 0.20 / 0.30 / 0.60 and 0.21 / 0.26 / 0.67 & 0.06 / 0.14 / 0.34 & 0.05 / 0.09 / 0.26 \\
+\bottomrule
+\end{tabularx}}
+
+With plain HDF5 compression, which any HDF5 program opens, it is 380, 49 and 30\,MB; the table stores differences between neighbouring samples, which need a running sum when read.
+
+\textbf{Is machine learning needed?} Not at these settings. Tried on the slow lever only, on places not used in training: at 1 in 8 a small neural network and the spline rebuild the curve equally well (0.27 / 0.22 against 0.24 / 0.21\,nm rms, two maps). At 1 in 16 the network is better (0.76 / 0.81 against 0.98 / 1.58\,nm), but its slope error exceeds the yardstick on both maps. A principal-component basis is better than the spline on one map and worse on the other. On WM0.8PTD no network was tried.
+
+The same curves feed our one-command report for challenges 1.13--1.15, which on the new probe keeps 75 points per curve at 10\,kHz and 42 at 18\,kHz (1 in 4, filter first), with a median curve error of 0.06 and 0.05\,nm.
+
+\section{Why we believe it}
+\begin{itemize}
+\item The spline has nothing to train, and a second draw of 4,000 random curves per map confirmed the first analysis at 1 in 8 and 1 in 4.
+\item We looked at typical and worst curves of all four maps. The one visible loss is the sharp spike at the jump into contact on stiff areas (4--5\,nm in the worst slow-lever curve).
+\item Accuracy is a different matter: against the true force of a simulator (5,775 curves) the \emph{full} curve reads the adhesion 6--8\,\% too high; thinning leaves that unchanged.
+\end{itemize}
+
+\section{Limits and open questions}
+\begin{itemize}
+\item \textbf{The slower recording is simulated:} stored curves were thinned in the computer, not recorded with fewer points by an instrument. Does the instrument filter, average or only drop samples when it records fewer points (\texttt{down\_sample\_factor})? Only the filter passes on all maps. We do not know; only a test recording or Nanosurf can settle it. To settle it: one place recorded with \texttt{down\_sample\_factor} 1, 2, 4, 8 and 1 again. Files already stored can be filtered and thinned as here.
+\item \textbf{The rule was fixed after seeing these maps}, and no map of another place exists to test it. The five other recordings of the same place on the slow lever pass at 1 in 8 with the filter (at most 0.7\,\% of 4,096 pixels each). Its 5\,\% and its yardstick are our choice; averages over many pixels may need smaller errors.
+\item \textbf{Two maps per probe, one sample each.} Another lever or frequency needs its own number, set by its ringing period: 39 samples on the slow lever (ringing near 77\,kHz), 11.5 on WM0.8PTD. Filtered, the slow lever passes at 1 in 10 (3.9 points per period), fails at 1 in 11 on one map (3.5); WM0.8PTD passes at 1 in 4 (2.9), fails at 1 in 5 at 18\,kHz (2.3). Below 2 points per period nothing rebuilds the ringing.
+\item \textbf{The contact point is more delicate.} On the slow lever at 1 in 8 it moves by 0--1 samples with the filter and by 5 (4\,nm) without, on stiff areas, with our earlier method. The contact-point network of 1.15 was not tried on thinned curves.
+\item Slope and energy loss rest on the height calibration, estimated by us for the slow lever.
+\end{itemize}
+
+\section{Sources and credits}
+Data: H\'ector Corte-Le\'on and Hans Gunstheimer (Nanosurf); figures made from these data are shown with permission of Nanosurf. Force formula and the 10\,\% limit: Gunstheimer et al., \emph{Small} 2025, doi 10.1002/smll.202507640. File format: package \texttt{nanosurf} 2.0.7 (MIT).
+ {\scriptsize\textit{Use of AI:} the code, the analyses and this text were written with an AI coding assistant (Claude Opus 5.5, Anthropic), directed by the team; the team set the goals, reviewed the results and approved this write-up.}
+\end{document}

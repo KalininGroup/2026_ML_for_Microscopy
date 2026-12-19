@@ -1,0 +1,54 @@
+# Every number the method uses lives here. Pixels are image pixels unless the name says otherwise.
+
+[run]
+version = "0.6.0"
+workers = 10
+
+[stage]
+readout_error_nm = 0.02        # per axis and frame, from the brief
+allowed_errors = 5.0           # a shift within this many readout errors (two frames combined) is not drift
+search_px = 15                 # how far from the logged position to look when lining two frames up
+
+[drift]                        # unlogged drift: a constant extra speed that starts at some frame
+max_speed_px = 7.0             # per frame
+speed_step_px = 0.5
+
+[filters]                      # "can the microscope's distortions turn one frame into the other?"
+compare = "parametric"         # one named transformation per pair (origin/parametric.py)
+parametric_iterations = 300
+                               # "per_pair" fits a filter for every pair instead (the method before 2026-12-17)
+restore_reference = "all"      # restore onto the mean of all other frames ("neighbours": previous and next only)
+restore_rounds = 1
+keep_below = 0.36              # cycles per pixel; finer detail cannot be moved by a fraction of a pixel reliably
+free_reach_px = 5              # any small filter: covers focus, astigmatism and smear
+smear_reach_px = 5             # a filter along one line: covers holder smear only
+smear_angles = 12
+ridge = 1e-4
+patch_px = 10                  # size of the patches in which a changed specimen is looked for
+
+[lattice]                      # crystals only: strength and position of the fringes
+fringes = 14
+lowest_frequency = 0.03        # cycles per pixel
+highest_frequency = 0.45
+smear_directions = 12          # the smear direction is not known: try this many, every 180/12 = 15 degrees
+longest_smear_px = 12.0
+
+[decision]                     # tests run in this order; the first that fires decides
+defect_sigmas = 25.0           # hot pixel or odd column, robust standard deviations
+drift_gain = 0.15              # gain in mean correlation with the first frame ...
+drift_explained = 0.35         # ... and share of the mismatch that the drift removes
+step_gap = 0.02                # optics step: every pair across it differs more than every pair beside it, by this much
+step_t = 3.0                   # ... and the two groups differ by this many standard errors
+fringe_misfit = 4.3            # crystals, optics step: change of the fringes beyond smear, in noise units ...
+fringe_contrast = 2.0          # ... and how many times smaller it gets when one step is allowed
+fringe_offset = 3.4            # crystals and graphene, unlogged drift: distance from the logged place, readout errors of a pair
+beam_change = 0.067            # gradual change that no filter explains, over the whole series
+unsure_factor = 1.3            # a deciding number within this factor of its threshold is reported as "not sure"
+blind_above = 0.08             # if even neighbouring frames differ this much (median pair), "sample" is reported as "not sure"
+lattice = ["au", "si", "sto", "gr"]      # specimens whose drift is read from the fringe positions
+never_sure = ["gr sample"]     # weak instrument changes can hide in graphene's noise, so "sample" there is never "sure"
+
+[dose]                         # used only when the gradual change is unclear (between faint_change and beam_change)
+faint_change = 0.02
+tolerated_e_per_A2 = { bio = 12.0, mof = 2.0 }      # fine detail in frozen protein fades at about 10-20 e/A2
+immune = ["au", "si", "sto"]   # the brief: these never change under this beam

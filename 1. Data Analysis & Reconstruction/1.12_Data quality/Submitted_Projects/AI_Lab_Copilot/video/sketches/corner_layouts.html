@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Video sketches: where the agent, MCP and the tools sit beside the content</title>
+<style>
+  html, body { margin: 0; background: #777; }
+  svg { display: block; margin: 0 auto 12px auto; }
+</style>
+</head>
+<body>
+<script>
+// Style A (line). Three places for the small chain "agent's head, MCP pictogram, one wrench per tool".
+// Open the file for all three; add ?s=1, ?s=2 or ?s=3 for one frame of 1920 x 1080.
+// MCP logo: Model Context Protocol project (github.com/modelcontextprotocol/docs, favicon.svg, MIT licence),
+// taken from Wikimedia Commons, File:Model_Context_Protocol_logo.svg; the logo is a trademark of its owner.
+
+const INK = "#1a1a1a", BLUE = "#2580e0", SOFT = "#6b6b6b", FAINT = "#c4c4c4";
+const FONT = "'Segoe UI', 'Helvetica Neue', Arial, sans-serif";
+const SCENE = new URLSearchParams(location.search).get("scene")
+  || "file:///F:/MicroHack_3_ext/mcp_agent_runs/g1_lopsided/stills/3_decided.png";
+
+const text = (x, y, s, size, weight, fill, anchor) =>
+  `<text x="${x}" y="${y}" font-family="${FONT}" font-size="${size}" font-weight="${weight || 400}" fill="${fill || INK}" text-anchor="${anchor || "start"}">${s}</text>`;
+const line = (d, ink, width, dash) =>
+  `<path d="${d}" fill="none" stroke="${ink}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"${dash ? ` stroke-dasharray="${dash}"` : ""}/>`;
+
+function head(cx, cy, r) {
+  const k = r / 60;
+  let s = `<g transform="translate(${cx},${cy}) scale(${k})">`;
+  for (const [x0, y0, x1, y1] of [[-30, -44, -46, -84], [0, -54, 0, -98], [30, -44, 46, -84]])
+    s += line(`M${x0},${y0} L${x1},${y1}`, INK, 5) + `<circle cx="${x1}" cy="${y1}" r="11" fill="${BLUE}" stroke="${INK}" stroke-width="4.5"/>`;
+  s += `<ellipse cx="0" cy="0" rx="62" ry="56" fill="#ffffff" stroke="${INK}" stroke-width="5"/>`;
+  s += `<ellipse cx="-22" cy="-8" rx="15" ry="19" fill="#ffffff" stroke="${INK}" stroke-width="4.5"/><ellipse cx="22" cy="-8" rx="15" ry="19" fill="#ffffff" stroke="${INK}" stroke-width="4.5"/>`;
+  s += `<circle cx="-18" cy="-5" r="6.5" fill="${INK}"/><circle cx="26" cy="-5" r="6.5" fill="${INK}"/>`;
+  s += line("M-19,27 q19,16 38,0", INK, 4.5);
+  return s + `</g>`;
+}
+
+function mcp(cx, cy, size) {
+  const k = size / 180;
+  return `<g transform="translate(${cx - size / 2},${cy - size / 2}) scale(${k})" stroke="${INK}" stroke-width="13" stroke-linecap="round" fill="none">`
+    + `<path d="M18 84.8528L85.8822 16.9706C95.2548 7.59798 110.451 7.59798 119.823 16.9706V16.9706C129.196 26.3431 129.196 41.5391 119.823 50.9117L68.5581 102.177"/>`
+    + `<path d="M69.2652 101.47L119.823 50.9117C129.196 41.5391 144.392 41.5391 153.765 50.9117L154.118 51.2652C163.491 60.6378 163.491 75.8338 154.118 85.2063L92.7248 146.6C89.6006 149.724 89.6006 154.789 92.7248 157.913L105.331 170.52"/>`
+    + `<path d="M102.853 33.9411L52.6482 84.1457C43.2756 93.5183 43.2756 108.714 52.6482 118.087V118.087C62.0208 127.459 77.2167 127.459 86.5893 118.087L136.794 67.8822"/></g>`;
+}
+
+function wrench(cx, cy, size, state) {            // state: "done", "active", "todo"
+  const k = size / 124, ink = state === "active" ? BLUE : state === "todo" ? FAINT : INK, w = 5;
+  let s = `<g transform="translate(${cx},${cy}) scale(${k})">`;
+  s += `<rect x="-62" y="-62" width="124" height="124" rx="28" fill="#ffffff" stroke="${ink}" stroke-width="${state === "active" ? 7 : w}"${state === "todo" ? ` stroke-dasharray="10 10"` : ""}/>`;
+  if (state !== "todo") {
+    s += `<g transform="translate(-4,4) rotate(-45)" stroke="${ink}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round" fill="#ffffff">`;
+    s += `<rect x="-62" y="-11" width="80" height="22" rx="11"/><circle cx="34" cy="0" r="28"/>`;
+    s += `<rect x="-2" y="-8.5" width="18" height="17" stroke="none"/><rect x="34" y="-11" width="36" height="22" stroke="none"/>`;
+    s += `<path d="M60,-11 L34,-11 L34,11 L60,11" fill="none"/></g>`;
+  }
+  return s + `</g>`;
+}
+
+function bubble(x, y, w, h, lines, tailX, tailY, size) {
+  const r = 20;
+  let s = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="#ffffff" stroke="${INK}" stroke-width="4"/>`;
+  s += `<path d="M${tailX - 14},${tailY > y ? y + h - 2 : y + 2} L${tailX},${tailY} L${tailX + 14},${tailY > y ? y + h - 2 : y + 2}" fill="#ffffff" stroke="${INK}" stroke-width="4" stroke-linejoin="round"/>`;
+  s += `<rect x="${tailX - 12}" y="${tailY > y ? y + h - 6 : y + 2}" width="24" height="5" fill="#ffffff"/>`;
+  const lh = size * 1.25, y0 = y + h / 2 - (lines.length - 1) * lh / 2 + size * 0.35;
+  lines.forEach((t, i) => s += text(x + w / 2, y0 + i * lh, t, size, 600, INK, "middle"));
+  return s;
+}
+
+function webcam(x, y, w, h) {
+  let s = `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="#eeeeee" stroke="${INK}" stroke-width="3"/>`;
+  for (const cx of [x + w * 0.33, x + w * 0.67]) {
+    s += `<circle cx="${cx}" cy="${y + h * 0.42}" r="${h * 0.17}" fill="#bdbdbd"/>`;
+    s += `<path d="M${cx - h * 0.3},${y + h - 2} q${h * 0.3},-${h * 0.55} ${h * 0.6},0 Z" fill="#bdbdbd"/>`;
+  }
+  return s + text(x + 10, y + 22, "webcam", 16, 400, SOFT);
+}
+
+function scene(x, y, w) {
+  const h = w * 1080 / 1920;
+  return `<image href="${SCENE}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"/>`
+    + `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="${FAINT}" stroke-width="2"/>`;
+}
+
+const STATES = ["done", "done", "done", "active", "todo"];      // quality, tuning, tip alarm, tip shape, report
+const SAY = ["I decide", "what to do."];
+
+function frame(n) {
+  let s = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080" width="1920" height="1080"><rect width="1920" height="1080" fill="#ffffff"/>`;
+  if (n === 1) {                                                // right rail
+    s += scene(0, 0, 1690);
+    s += line("M1805,150 V850", BLUE, 5);
+    s += head(1805, 118, 56) + bubble(1706, 196, 198, 92, SAY, 1805, 180, 25);
+    s += `<rect x="1757" y="306" width="96" height="96" rx="20" fill="#ffffff"/>` + mcp(1805, 354, 78);
+    STATES.forEach((st, i) => s += wrench(1805, 464 + i * 92, 76, st));
+    s += webcam(1702, 956, 212, 119);
+    s += wrench(60, 1016, 64, "active") + text(110, 1030, "Tip shape", 38, 600, BLUE);
+    s += text(330, 1030, "room for one short line, for example the source of the tip picture", 24, 400, SOFT);
+    s += text(1668, 1066, "1  rail at the right", 22, 400, SOFT, "end");
+  } else if (n === 2) {                                         // bar on top
+    s += scene(0, 130, 1690);
+    s += line("M90,66 H800", BLUE, 5);
+    s += head(86, 84, 40) + `<rect x="170" y="22" width="92" height="92" rx="20" fill="#ffffff"/>` + mcp(216, 68, 76);
+    STATES.forEach((st, i) => s += wrench(340 + i * 96, 68, 76, st));
+    s += text(830, 80, "Tip shape", 38, 600, BLUE);
+    s += bubble(1060, 22, 330, 88, ["I decide what to do."], 1040, 66, 28).replace(/<path d="M1026[^>]*>/, "").replace(/<rect x="1028"[^>]*>/, "")
+      + line("M1060,52 L1034,66 L1060,80", INK, 4);
+    s += webcam(1702, 956, 212, 119);
+    s += text(1900, 80, "2  bar on top", 22, 400, SOFT, "end");
+  } else {                                                      // bar below
+    s += scene(0, 0, 1690);
+    s += line("M90,1016 H800", BLUE, 5);
+    s += head(86, 1028, 42) + `<rect x="170" y="970" width="92" height="92" rx="20" fill="#ffffff"/>` + mcp(216, 1016, 76);
+    STATES.forEach((st, i) => s += wrench(340 + i * 96, 1016, 76, st));
+    s += text(830, 1028, "Tip shape", 38, 600, BLUE);
+    s += bubble(1060, 972, 330, 88, ["I decide what to do."], 1040, 1016, 28).replace(/<path d="M1026[^>]*>/, "").replace(/<rect x="1028"[^>]*>/, "")
+      + line("M1060,1002 L1034,1016 L1060,1030", INK, 4);
+    s += webcam(1702, 956, 212, 119);
+    s += text(1900, 40, "3  bar below", 22, 400, SOFT, "end");
+  }
+  return s + `</svg>`;
+}
+
+const pick = Number(new URLSearchParams(location.search).get("s"));
+document.body.innerHTML = (pick >= 1 && pick <= 3 ? [pick] : [1, 2, 3]).map(frame).join("");
+</script>
+</body>
+</html>

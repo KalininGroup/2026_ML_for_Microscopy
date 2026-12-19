@@ -1,0 +1,46 @@
+# Segmentation track. Candidate regions only. Learning category stated per method.
+common:
+  primary_input: SDM and PFM topography (Z Height), each scan direction separately
+  secondary_inputs: [SDM_amplitude_Aux4, SDM_phase_Aux5, PFM_amplitude_Aux2, PFM_phase_Aux3, Error_Signal]
+  image_to_uint8: stretch_0.5_99.5_percentile
+  region_rules: {min_area_px: 16}
+methods:
+  S0: {name: classical_watershed_v0, category: label-free classical, frozen: configs/label_free/v0_freeze.json}
+  S1: {name: kmeans_pixel_clustering, category: unsupervised, features: [gauss_s1, gauss_s2, gradient_magnitude_s1, laplacian_s2],
+       k: 4, k_sensitivity: [3, 6], regions: connected_components_of_cluster_labels, library: scikit-learn}
+  S2: {name: gmm_pixel_clustering, category: unsupervised, features: same_as_S1, k: 4, covariance: full, library: scikit-learn}
+  S3: {name: dinov2_vits14_feature_clustering, category: self-supervised pretrained features (no labels), backbone: dinov2_vits14,
+       license: Apache-2.0, upsample: bicubic_x4_to_1024_then_center_crop_1022, tokens: 73x73, feature_reduction: pca_16, k: 6,
+       k_sensitivity: [4, 8], regions: connected_components_of_cluster_labels_resampled_to_256}
+  S4: {name: dinov2_feature_gradient_watershed, category: self-supervised features + classical, relief: v0_relief_plus_w_times_feature_gradient,
+       markers: v0, w_chosen_on: development_only}
+  S5: {name: sam2_1_tiny_prompted_by_v0_markers, category: pretrained with mask annotations (not label-free), prompts: v0_region_centroids_positive_points,
+       overlap_rule: higher_predicted_iou_wins, unassigned_pixels: background, license: Apache-2.0}
+  S6: {name: hybrid_reconstruction_features_clustering_watershed, category: mixed (supervision of each component stated), components:
+       {reconstruction: best_of_R1_R5_on_development, features: S3_or_S4, clustering: S1, watershed: v0}}
+  S7: {name: synthetic_supervised_small_unet, category: supervised with generated labels (no real labels), optional: true, status: needs_separate_approval}
+versions:   # ordered, one change each; parameters chosen on development only
+  v0: S0
+  v1: {change: test_time_augmentation_8_flips_rotations_boundary_map_average, threshold: 0.5}
+  v2: {change: forward_backward_registered_lag_corrected_average_before_segmentation, scoring_rule: not_scored_with_FB_repeatability_uses_cross_acquisition_and_synthetic_truth}
+  v3: {change: relative_size_prior_merge_regions_below_fraction_of_image_median_area, fraction_chosen_on: development_only, not_a_fixed_nm_value: true}
+  v4: {change: sam2_1_tiny_seeded_by_v3_markers_reconciled_by_v3_prior}
+  v5: {change: v4_plus_dinov2_feature_gradient_in_relief, weight_chosen_on: development_only}
+real_data_metrics:
+  fb_repeatability: {definition: boundary_IoU_minus_shifted_reference_between_Forward_and_Backward_masks_each_from_its_own_scan, applies_to: versions_without_fusion}
+  cross_acquisition_consistency: {definition: registered_SDM_vs_PFM_topography_boundary_IoU_minus_chance, applies_to: all_versions_including_fusion,
+                                  uncertainty: position_bootstrap_with_registration_shift_resampling}
+  parameter_sensitivity: relative_range_of_region_count_and_median_diameter_under_one_step_perturbations
+  size_distribution_stability: wasserstein1_of_equivalent_diameter_nm_between_Forward_and_Backward
+  channel_agreement: boundary_IoU_minus_chance_between_channels
+  runtime_s_per_image: median_of_5
+  peak_memory_mb: resource_ru_maxrss
+synthetic_metrics: see synthetic_benchmark.yaml
+acceptance_for_name_GrainFuse_HZO_v1:   # supersedes protocol v1 section 6
+  all_required:
+    - synthetic_held_out_boundary_F_tol2_gain_vs_v0_at_least_0.03_with_paired_bootstrap_interval_excluding_0_in_the_main_and_the_robustness_block
+    - real_cross_acquisition_consistency_bootstrap_interval_lower_bound_of_(version_minus_v0)_at_least_minus_0.03
+    - real_unfused_FB_repeatability_not_lower_than_v0_by_more_than_0.01_where_applicable
+    - at_least_one_real_measure_improves_by_0.02_point_estimate
+    - runtime_at_most_60_s_per_image
+  note: a better synthetic score alone is not evidence about real grains

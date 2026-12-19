@@ -1,0 +1,487 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'"
+  />
+  <title>Force curve explorer · simulation</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 24px auto;
+      padding: 0 22px;
+      max-width: 1090px;
+      font:
+        16px/1.45 Arial,
+        Helvetica,
+        sans-serif;
+      color: #182d40;
+      background: white;
+      font-variant-numeric: tabular-nums;
+    }
+    header {
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+      align-items: baseline;
+      justify-content: space-between;
+    }
+    h1 {
+      font:
+        normal 24px Georgia,
+        serif;
+      margin: 2px 0 8px;
+    }
+    header span {
+      font:
+        14px Arial,
+        sans-serif;
+      color: #495566;
+    }
+    h2 {
+      font-size: 16px;
+      margin: 14px 0 6px;
+    }
+    strong,
+    small {
+      color: #006b60;
+    }
+    small {
+      font-weight: 700;
+      letter-spacing: 0.08em;
+    }
+    p {
+      margin: 5px 0 12px;
+    }
+    button,
+    select {
+      background: #fff;
+      color: #17334a;
+      border: 1px solid #8fa3b3;
+      border-radius: 0;
+      padding: 6px;
+      font: inherit;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #e7f2f0;
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      padding: 12px 0;
+      border-block: 1px solid #c8d4da;
+    }
+    main {
+      display: grid;
+      grid-template-columns: minmax(0, 2fr) minmax(210px, 1fr);
+      gap: 28px;
+    }
+    svg {
+      display: block;
+      width: 100%;
+      font-size: 16px;
+      fill: #20394d;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      font-size: 15px;
+    }
+    th,
+    td {
+      text-align: right;
+      padding: 6px 3px;
+      border-bottom: 1px solid #d1dce0;
+    }
+    th:first-child,
+    td:first-child {
+      text-align: left;
+    }
+    th {
+      font-weight: 600;
+    }
+    .bad {
+      color: #a63812;
+      font-weight: 650;
+    }
+    .good {
+      color: #007365;
+      font-weight: 650;
+    }
+    canvas {
+      width: 100%;
+      cursor: crosshair;
+      display: block;
+      max-width: 305px;
+      image-rendering: pixelated;
+    }
+    aside p,
+    footer {
+      font-size: 14px;
+      color: #405568;
+    }
+    footer {
+      border-top: 1px solid #c8d4da;
+      margin-top: 20px;
+      padding-top: 10px;
+    }
+    @media (max-width: 740px) {
+      main {
+        display: block;
+      }
+      body {
+        padding: 0 13px;
+        margin: 12px auto;
+      }
+      nav {
+        gap: 7px;
+      }
+      button,
+      select {
+        font-size: 14px;
+      }
+      canvas {
+        max-width: 305px;
+      }
+    }
+  </style>
+  <header>
+    <h1>Force reconstruction</h1>
+    <span>Simulated data · 64 × 64 pixels · 150 readings per curve</span>
+  </header>
+  <nav>
+    <select id="method" aria-label="Sampling pattern">
+      <option value="adaptive">Physics-guided</option>
+      <option value="uniform">Evenly spaced</option>
+    </select>
+    <select id="k" aria-label="Readings kept">
+      <option value="30">Keep 30</option>
+      <option value="50">Keep 50</option>
+      <option value="75">Keep 75</option>
+    </select>
+    <button id="start">Example pixel</button
+    ><button id="next">Next pixel</button
+    ><button id="fail">Next failed curve</button>
+  </nav>
+  <main>
+    <section>
+      <h2 id="pixel"></h2>
+      <svg
+        viewBox="0 0 610 332"
+        role="img"
+        aria-label="Original and reconstructed force, with signed error below"
+        id="plot"
+      ></svg>
+      <h2 id="verdict"></h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Error in nN</th>
+            <th>Value</th>
+            <th>Limit</th>
+          </tr>
+        </thead>
+        <tbody id="scores"></tbody>
+      </table>
+    </section>
+    <aside>
+      <h2>Late minimum · absolute error</h2>
+      <canvas
+        id="map"
+        width="512"
+        height="512"
+        aria-label="Map of error in the late minimum"
+      ></canvas>
+      <p style="margin-top: 8px; max-width: 305px">
+        <span
+          style="
+            display: block;
+            height: 9px;
+            background: linear-gradient(90deg, #e1f2ef, #167b77, #ad390f);
+          "
+        ></span>
+        <span style="display: grid; grid-template-columns: 1fr 1fr 1fr"
+          ><span>0</span><span style="text-align: center">0.10</span
+          ><span style="text-align: right">≥ 0.20 nN</span></span
+        >
+      </p>
+      <p>
+        Select a pixel to inspect its curve. White pixels were used for
+        training. The map shows the error in the dip alone.
+      </p>
+      <h2>Whole curves within limits</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Kept</th>
+            <th>Even</th>
+            <th>Guided</th>
+          </tr>
+        </thead>
+        <tbody id="rates"></tbody>
+      </table>
+      <p>3,584 test curves · 512 training curves</p>
+    </aside>
+  </main>
+  <footer>
+    The late minimum is the lowest force in the second half of the cycle. A
+    curve must meet all four study limits. The error plot rescales for each
+    curve.
+  </footer>
+  <script>
+    const data = __DATA__;
+    const el = (id) => document.getElementById(id);
+    const unpack = (s) =>
+      new Float32Array(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer);
+    const original = unpack(data.original),
+      z = data.z;
+    const example = data.ids.indexOf(3597);
+    let i = example;
+    for (const v of Object.values(data.variants)) {
+      v.err = unpack(v.errors);
+      v.y = unpack(v.pred);
+      v.failed = v.fail;
+      v.rate = (
+        100 *
+        (1 - v.failed.filter(Boolean).length / v.failed.length)
+      ).toFixed(2);
+    }
+    const model = () => data.variants[el("method").value + "-" + el("k").value];
+    el("rates").innerHTML = [30, 50, 75]
+      .map(
+        (k) =>
+          "<tr><td>" +
+          k +
+          "</td>" +
+          ["uniform", "adaptive"]
+            .map((m) => "<td>" + data.variants[m + "-" + k].rate + "%</td>")
+            .join("") +
+          "</tr>",
+      )
+      .join("");
+    function plot(v) {
+      const y = original.slice(i * 150, i * 150 + 150),
+        p = v.y.slice(i * 150, i * 150 + 150),
+        diff = p.map((d, j) => d - y[j]);
+      const ink = "#43596d",
+        col = el("method").value === "adaptive" ? "#007468" : "#b44a17";
+      let s = "";
+      function label(x, y, txt, anchor = "start") {
+        s +=
+          '<text x="' +
+          x +
+          '" y="' +
+          y +
+          '" text-anchor="' +
+          anchor +
+          '">' +
+          txt +
+          "</text>";
+      }
+      function path(a, c, w, dash = "") {
+        s +=
+          '<polyline fill="none" stroke="' +
+          c +
+          '" stroke-width="' +
+          w +
+          '" stroke-dasharray="' +
+          (dash || "none") +
+          '" points="' +
+          a.map((t) => t.join(",")).join(" ") +
+          '"/>';
+      }
+      const X = (a) => 69 + 8.1 * a,
+        Y = (a) => 140 - a * 16;
+      const lim = Math.max(
+        0.2,
+        Math.ceil(10 * Math.max(...diff.map(Math.abs))) / 10,
+      );
+      const E = (a) => 254 - (a * 29) / lim;
+      label(5, 18, "Force (nN)");
+      path(
+        [
+          [145, 12],
+          [175, 12],
+        ],
+        ink,
+        3,
+      );
+      label(182, 18, "Original");
+      path(
+        [
+          [284, 12],
+          [314, 12],
+        ],
+        col,
+        2.5,
+        "6 3",
+      );
+      label(322, 18, "Rebuilt");
+      label(448, 18, "Kept");
+      s += '<circle cx="432" cy="12" r="4" fill="' + col + '"/>';
+      for (const a of [-4, -2, 0, 2, 4, 6]) {
+        label(58, Y(a) + 5, a, "end");
+        path(
+          [
+            [69, Y(a)],
+            [588, Y(a)],
+          ],
+          "#d6e0e4",
+          1,
+        );
+      }
+      path(
+        z.map((q, j) => [X(q), Y(y[j])]),
+        ink,
+        3,
+      );
+      path(
+        z.map((q, j) => [X(q), Y(p[j])]),
+        col,
+        2.3,
+        "6 3",
+      );
+      for (const j of v.cols)
+        s +=
+          '<circle cx="' +
+          X(z[j]) +
+          '" cy="' +
+          Y(y[j]) +
+          '" fill="' +
+          col +
+          '" r="3.4"/>';
+      for (const a of [-lim, 0, lim]) {
+        label(58, E(a) + 5, a, "end");
+        path(
+          [
+            [69, E(a)],
+            [588, E(a)],
+          ],
+          "#c2cdd3",
+          1,
+        );
+      }
+      label(583, 189, "Rebuilt − original (nN)", "end");
+      path(
+        z.map((q, j) => [X(q), E(diff[j])]),
+        "#395da1",
+        1.5,
+      );
+      for (const a of [0, 16, 32, 48, 64]) label(X(a), 303, a, "middle");
+      label(326, 327, "Nominal probe travel (nm)", "middle");
+      el("plot").innerHTML = s;
+    }
+    function show() {
+      const v = model(),
+        id = data.ids[i],
+        x = id % 64,
+        y = Math.floor(id / 64);
+      el("pixel").textContent =
+        "Column " +
+        (x + 1) +
+        " · Row " +
+        (y + 1) +
+        "   /   " +
+        v.cols.length +
+        " retained, " +
+        (150 - v.cols.length) +
+        " predicted";
+      el("fail").disabled = !v.failed.includes(true);
+      el("verdict").className = v.failed[i] ? "bad" : "good";
+      el("verdict").textContent = v.failed[i]
+        ? "Outside the study limits"
+        : "Within all four study limits";
+      el("scores").innerHTML = [
+        "Root mean square",
+        "Largest point error",
+        "Maximum force",
+        "Late minimum",
+      ]
+        .map((label, j) => {
+          const a = v.err[i * 4 + j],
+            b = data.limits[j],
+            bad = a > Math.fround(b);
+          return (
+            "<tr><td>" +
+            label +
+            '</td><td class="' +
+            (bad ? "bad" : "good") +
+            '">' +
+            a.toFixed(4) +
+            (bad ? " ↑" : "") +
+            "</td><td>" +
+            b.toFixed(2) +
+            "</td></tr>"
+          );
+        })
+        .join("");
+      plot(v);
+      const c = el("map").getContext("2d");
+      c.fillStyle = "white";
+      c.fillRect(0, 0, 512, 512);
+      data.ids.forEach((n, j) => {
+        const q = Math.min(2, 10 * v.err[4 * j + 3]),
+          t = q > 1 ? q - 1 : q;
+        const [a, b] =
+          q > 1
+            ? [
+                [22, 123, 119],
+                [173, 57, 15],
+              ]
+            : [
+                [225, 242, 239],
+                [22, 123, 119],
+              ];
+        c.fillStyle =
+          "rgb(" +
+          a.map((v, k) => Math.round(v * (1 - t) + b[k] * t)).join(",") +
+          ")";
+        c.fillRect(8 * (n % 64), 8 * Math.floor(n / 64), 8, 8);
+      });
+      c.strokeStyle = "white";
+      c.lineWidth = 6;
+      c.strokeRect(8 * x - 5, 8 * y - 5, 18, 18);
+      c.strokeStyle = "#132c41";
+      c.lineWidth = 3;
+      c.strokeRect(8 * x - 5, 8 * y - 5, 18, 18);
+    }
+    el("map").onclick = (e) => {
+      const b = e.target.getBoundingClientRect(),
+        id =
+          Math.floor(((e.clientY - b.top) * 64) / b.height) * 64 +
+          Math.floor(((e.clientX - b.left) * 64) / b.width);
+      const j = data.ids.indexOf(id);
+      if (j >= 0) {
+        i = j;
+        show();
+      }
+    };
+    el("method").onchange = el("k").onchange = show;
+    el("start").onclick = () => {
+      i = example;
+      show();
+    };
+    el("next").onclick = () => {
+      i = (i + 1) % data.ids.length;
+      show();
+    };
+    el("fail").onclick = () => {
+      const f = model().failed;
+      i = f.indexOf(true, i + 1);
+      if (i < 0) i = f.indexOf(true);
+      show();
+    };
+    show();
+  </script>
+</html>

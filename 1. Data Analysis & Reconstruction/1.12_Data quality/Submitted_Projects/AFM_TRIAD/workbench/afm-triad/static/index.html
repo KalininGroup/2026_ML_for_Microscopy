@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AFM TRIAD — Integrated AFM Scientific Workbench</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 64 64" width="46" height="46"><circle cx="32" cy="32" r="30" fill="none" stroke="#d99a1e" stroke-width="2.5"/><circle cx="32" cy="21" r="8" fill="#0e7c86"/><circle cx="21" cy="41" r="8" fill="#1f6fb2"/><circle cx="43" cy="41" r="8" fill="#d99a1e"/><path d="M32 21 L21 41 L43 41 Z" fill="none" stroke="#ffffff" stroke-width="2"/></svg>
+    </div>
+    <div>
+      <div class="brand-title">AFM TRIAD <span class="brand-tag">v1.0</span></div>
+      <div class="brand-sub">An Integrated Workbench for Thermal Drift Simulation, Image Quality Assessment, and Force-Curve Reconstruction</div>
+    </div>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="simulate" onclick="showTab('simulate')">01 · SIMULATE</button>
+    <button class="tab" data-tab="assess" onclick="showTab('assess')">02 · ASSESS</button>
+    <button class="tab" data-tab="reconstruct" onclick="showTab('reconstruct')">03 · RECONSTRUCT</button>
+    <button class="tab" data-tab="about" onclick="showTab('about')">About &amp; limitations</button>
+  </nav>
+</header>
+
+<div class="offline-banner">Local offline workbench · runs entirely on 127.0.0.1 · no account, no cloud, no internet connection required · synthetic demo inputs are clearly labelled and are not experimental data</div>
+
+<main>
+  <!-- ============================== SIMULATE ============================== -->
+  <section id="tab-simulate" class="tab-panel active">
+    <div class="module-head">
+      <div><span class="module-kicker">MODULE 01 · CHALLENGE 2.10</span><h1>SIMULATE — Thermal Drift Digital Twin</h1>
+        <p>Predict relative tip–sample displacement in X, Y and Z during heating, holding and cooling; simulate up to four virtual temperature sensors and show how time-dependent drift distorts a single raster scan. Synthetic digital twin with illustrative assumed parameters — not calibrated to an instrument.</p></div>
+    </div>
+    <div class="workspace">
+      <div class="panel form-panel">
+        <h2>Input and parameter selection</h2>
+        <div class="form-grid">
+          <div class="field"><label for="sim_programme">Temperature programme</label>
+            <select id="sim_programme"><option value="nominal">Nominal — 3 °C/min → 37 °C, hold 300 s, cool 3 °C/min</option><option value="heldout">Held-out — 5 °C/min → 40 °C, hold 360 s, cool 2.5 °C/min</option><option value="custom">Custom programme…</option></select>
+            <div class="hint">Programme is kept separate from model setup. A comparison programme is run automatically (held-out when primary is nominal, otherwise nominal).</div></div>
+          <div id="sim_custom_box" class="subgrid hidden">
+            <div class="field"><label for="sim_heat_rate">Heating rate (°C/min)</label><input id="sim_heat_rate" type="number" min="0.2" max="30" step="0.1" value="3.0"></div>
+            <div class="field"><label for="sim_hold_temp">Hold temperature (°C)</label><input id="sim_hold_temp" type="number" min="26" max="120" step="0.5" value="37.0"></div>
+            <div class="field"><label for="sim_hold_dur">Hold duration (s)</label><input id="sim_hold_dur" type="number" min="1" max="7200" step="10" value="300"></div>
+            <div class="field"><label for="sim_cool_rate">Cooling rate (°C/min)</label><input id="sim_cool_rate" type="number" min="0.2" max="30" step="0.1" value="3.0"></div>
+          </div>
+          <div class="field"><label for="sim_ambient">Ambient temperature (°C)</label><input id="sim_ambient" type="number" min="15" max="30" step="0.5" value="25.0"></div>
+          <div class="field"><label for="sim_settle">Settle after cooling (s)</label><input id="sim_settle" type="number" min="0" max="3600" step="10" value="240"></div>
+        </div>
+        <h3>Thermal RC model parameters <span class="small-note">(editable illustrative values)</span></h3>
+        <div class="form-grid compact">
+          <div class="field"><label for="sim_c_stage">Stage heat capacity (J/K)</label><input id="sim_c_stage" type="number" min="1" max="500" step="1" value="18"></div>
+          <div class="field"><label for="sim_c_holder">Holder heat capacity (J/K)</label><input id="sim_c_holder" type="number" min="1" max="500" step="1" value="30"></div>
+          <div class="field"><label for="sim_c_scanner">Scanner heat capacity (J/K)</label><input id="sim_c_scanner" type="number" min="0.2" max="100" step="0.1" value="2.0"></div>
+          <div class="field"><label for="sim_g_sh">Stage–holder conductance (W/K)</label><input id="sim_g_sh" type="number" min="0.01" max="5" step="0.01" value="0.25"></div>
+          <div class="field"><label for="sim_noise">Sensor noise scale (×)</label><input id="sim_noise" type="number" min="0" max="5" step="0.1" value="1.0"></div>
+        </div>
+        <div class="actions"><button class="primary" id="sim_run" onclick="runSimulate()">Run thermal twin</button><button class="secondary" onclick="resetSimulate()">Reset defaults</button></div>
+        <div id="sim_status" class="status">Ready. Choose a programme and press Run.</div>
+      </div>
+      <div class="panel results-panel" id="sim_results"><div class="placeholder"><div class="ph-icon">◈</div><h3>Simulation outputs appear here</h3><p>Thermal response, virtual sensor readings, XYZ displacement over time, reference vs distorted maps and a separate-programme comparison will be generated from the standalone thermal_drift engine.</p></div></div>
+    </div>
+  </section>
+
+  <!-- ============================== ASSESS ============================== -->
+  <section id="tab-assess" class="tab-panel">
+    <div class="module-head">
+      <div><span class="module-kicker">MODULE 02 · CHALLENGE 1.12</span><h1>ASSESS — AFM Image Quality</h1>
+        <p>Score AFM topography quality with an interpretable multicomponent score that separates reproducible surface detail from noise, scan-line artifacts and excessive smoothing. The score is not a verified tip-degradation detector and has no absolute experimental quality labels.</p></div>
+    </div>
+    <div class="workspace">
+      <div class="panel form-panel">
+        <h2>Image input</h2>
+        <div class="field"><label>Input source</label>
+          <div class="radio-row"><label class="radio"><input type="radio" name="assess_source" value="demo" checked onchange="toggleAssessSource()"> Synthetic demo image pair</label><label class="radio"><input type="radio" name="assess_source" value="nhf_upload" onchange="toggleAssessSource()"> Upload authorized Nanosurf .nhf file</label></div></div>
+        <div id="assess_demo_box">
+          <div class="field"><label for="assess_variant">Synthetic demo condition</label>
+            <select id="assess_variant"><option value="clean">Clean synthetic surface</option><option value="noise">+ Added random noise</option><option value="row_offsets">+ Scan-line offsets</option><option value="spikes">+ Local spikes</option><option value="blur">+ Excessive smoothing (blur)</option></select>
+            <div class="hint">Synthetic inputs are generated analytically for software demonstration only; they are not experimental data. The real scientific evaluation used 40 official NHF scans.</div></div>
+        </div>
+        <div id="assess_upload_box" class="hidden">
+          <div class="field"><label for="assess_file">Nanosurf NHF image (.nhf, Forward/Backward Topography, ≤ 180 MB)</label><input id="assess_file" type="file" accept=".nhf"><div class="hint">The file stays on this computer and is processed locally. Raw data are never uploaded. You are responsible for having permission to use the file.</div></div>
+        </div>
+        <div class="actions"><button class="primary" id="assess_run" onclick="runAssess()">Assess image quality</button><button class="secondary" onclick="resetAssess()">Reset</button></div>
+        <div id="assess_status" class="status">Ready. Use the synthetic demo or upload an authorized NHF file.</div>
+        <div class="examples-box"><h3>Evaluation examples from the scientific project</h3>
+          <p class="small-note">Actual results from the controlled-corruption evaluation on 40 real experimental silicon NHF scans (project Challenge 1.12). Static reference examples; they are not computed from the current input.</p>
+          <img class="example-img" src="/assets/research_examples/fig05_corruption_response.png" alt="Corruption response curves from Challenge 1.12 scientific project" onclick="zoomImage(this.src)">
+          <div class="img-cap">Corruption response: score behaviour under noise, scan-line artifacts, spikes and over-smoothing (project Fig. 5).</div>
+          <img class="example-img" src="/assets/research_examples/fig08_success_failure_cases.png" alt="Success and failure cases from Challenge 1.12 scientific project" onclick="zoomImage(this.src)">
+          <div class="img-cap">Representative success and failure cases on real experimental images (project Fig. 8).</div>
+        </div>
+      </div>
+      <div class="panel results-panel" id="assess_results"><div class="placeholder"><div class="ph-icon">◈</div><h3>Quality assessment appears here</h3><p>Score (0–100), four interpretable subscores, artifact/quality indicators, warnings and Forward/Backward topography visualization from the standalone afm_quality engine.</p></div></div>
+    </div>
+  </section>
+
+  <!-- ============================== RECONSTRUCT ============================== -->
+  <section id="tab-reconstruct" class="tab-panel">
+    <div class="module-head">
+      <div><span class="module-kicker">MODULE 03 · CHALLENGE 1.14</span><h1>RECONSTRUCT — Force-Curve Reconstruction</h1>
+        <p>Reconstruct WaveMode NMA force curves from a chosen fraction of samples using linear, PCHIP, cubic spline or low-rank ridge-PCA reconstruction. Compare reconstruction error, peak-force and adhesion-magnitude accuracy, and estimated data reduction. Offline subsampling only — no instrument speed-up is claimed.</p></div>
+    </div>
+    <div class="workspace">
+      <div class="panel form-panel">
+        <h2>Curve input and reconstruction settings</h2>
+        <div class="field"><label>Curve source</label>
+          <div class="radio-row"><label class="radio"><input type="radio" name="recon_source" value="demo" checked onchange="toggleReconSource()"> Synthetic demo force curves</label><label class="radio"><input type="radio" name="recon_source" value="nhf_upload" onchange="toggleReconSource()"> Upload authorized WaveMode NMA .nhf file</label></div></div>
+        <div id="recon_demo_box"><div class="field"><label for="recon_curve_index">Held-out demo curve index <span id="recon_curve_range" class="small-note">(0–47)</span></label><input id="recon_curve_index" type="number" min="0" max="47" step="1" value="0"></div></div>
+        <div id="recon_upload_box" class="hidden"><div class="field"><label for="recon_file">Nanosurf WaveMode NMA .nhf file (≤ 180 MB)</label><input id="recon_file" type="file" accept=".nhf"><div class="hint">Training curves are sampled locally from the scan; the selected test curve comes from a later region of the map. You are responsible for having permission to use the file.</div></div></div>
+        <div class="form-grid compact">
+          <div class="field"><label for="recon_fraction">Sampling fraction retained</label><select id="recon_fraction"><option value="0.5">50% of samples</option><option value="0.25">25% of samples</option><option value="0.1" selected>10% of samples</option><option value="0.05">5% of samples</option></select></div>
+          <div class="field"><label for="recon_mask">Sampling mask</label><select id="recon_mask"><option value="uniform">Uniform grid (endpoints included)</option><option value="importance">Training-derived importance (D-optimal pivoted QR)</option></select></div>
+          <div class="field"><label for="recon_method">Reconstruction method</label><select id="recon_method"><option value="pca" selected>Low-rank ridge-PCA</option><option value="pchip">PCHIP interpolation</option><option value="cubic">Natural cubic spline</option><option value="linear">Linear interpolation</option></select></div>
+        </div>
+        <div class="actions"><button class="primary" id="recon_run" onclick="runReconstruct()">Reconstruct force curves</button><button class="secondary" onclick="resetReconstruct()">Reset</button></div>
+        <div id="recon_status" class="status">Ready. Choose settings and press Reconstruct.</div>
+        <div class="methods-note"><b>Methods reused from the standalone engine:</b> rank (4–16) and ridge are selected on internal training-validation curves only; importance masks depend only on the training PCA basis and retained count; peak force = max force on approach through closest approach; adhesion magnitude = −min force on retract (calibrated nN).</div>
+      </div>
+      <div class="panel results-panel" id="recon_results"><div class="placeholder"><div class="ph-icon">◈</div><h3>Reconstruction results appear here</h3><p>Original vs reconstructed curve, pooled method comparison, peak-force/adhesion errors and estimated data-size reduction from the standalone force_recon engine.</p></div></div>
+    </div>
+  </section>
+
+  <!-- ============================== ABOUT ============================== -->
+  <section id="tab-about" class="tab-panel">
+    <div class="module-head"><div><span class="module-kicker">METHODOLOGY · LIMITATIONS · PROVENANCE</span><h1>About AFM TRIAD</h1><p>AFM TRIAD is an integrated scientific workbench, not a production service. It brings three independent Microscopy Hackathon 3 projects into one local application by reusing their validated scientific engines; it is not a fourth research project.</p></div></div>
+    <div class="about-grid">
+      <div class="panel"><h2>01 · SIMULATE</h2><p><b>Engine:</b> challenge-2.10 <code>thermal_drift.simulate</code>. Coupled four-node thermal RC network (stage, holder, scanner environment, ambient enclosure) with illustrative capacitances/conductances, linear effective thermomechanical read-out and four noisy virtual sensors. A timed 160×160 preview raster applies time-dependent lateral and vertical drift to a synthetic reference surface.</p><p class="warn-text"><b>Limitations:</b> synthetic digital twin only; all parameters are assumed illustrative values, not fitted or calibrated to a real AFM; fixed 160×160 preview scan; no claim of experimental accuracy.</p></div>
+      <div class="panel"><h2>02 · ASSESS</h2><p><b>Engine:</b> challenge-1.12 <code>afm_quality.assess_pair / assess_image</code>. Interpretable 0–100 quality score combining detail/information, noise, line-artifact and Forward–Backward consistency subscores; calibration constants are cohort medians from 40 real silicon scans. The standalone project evaluated the score under controlled noise, scan-line offsets/gains, spikes and Gaussian smoothing.</p><p class="warn-text"><b>Limitations:</b> no verified real quality labels; filename groups are not treated as ground truth; the score is not a verified tip-degradation detector; synthetic demo inputs are not experimental evidence; raw dataset redistribution permission is not established.</p></div>
+      <div class="panel"><h2>03 · RECONSTRUCT</h2><p><b>Engine:</b> challenge-1.14 <code>force_recon</code> (fit_pca, sampling masks, reconstruct, curve_errors). Calibrated WaveMode NMA force is <code>interaction × sensitivity × spring constant</code> in nN. Peak repulsive force and adhesion magnitude are evaluated identically on original and reconstructed curves. Sampling masks are uniform or training-derived D-optimal pivoted QR on the PCA basis (endpoints anchored).</p><p class="warn-text"><b>Limitations:</b> offline subsampling only; no instrument acquisition-time reduction was tested; force is calibrated WaveMode interaction force, not independent quasi-static spectroscopy; the synthetic demo is not experimental data; uploaded NHF interactive results use a small training subset and are demonstration outputs, not the full grouped study.</p></div>
+      <div class="panel"><h2>Portable offline design</h2><ul><li>Bundled runtime: no Python or Node.js installation required.</li><li>Local server binds only to <code>127.0.0.1</code>; no external network calls or CDN assets.</li><li>Portable ZIP contains only synthetic demo inputs and derived evaluation example images; it does not bundle raw NHF datasets.</li><li>Users may supply their own authorized Nanosurf NHF files for interactive ASSESS and RECONSTRUCT demonstrations.</li><li>Application screenshots are separate from scientific figures; the three independent posters and project reports carry the scientific evidence.</li></ul></div>
+      <div class="panel"><h2>Reproducibility &amp; status</h2><p>Standalone projects: <code>challenge-2.10</code>, <code>challenge-1.12</code>, <code>challenge-1.14</code>. This application reuses their engines without duplicating scientific algorithms. Status labels: <b>IMPLEMENTED, TESTED</b> (portable release acceptance tests) · scientific evaluation lives in the standalone projects and their posters.</p><p class="small-note">Portable release version 1.0.0 · offline local workbench · No authentication, database, cloud backend or LLM runtime.</p></div>
+      <div class="panel danger"><h2>Session</h2><p>Closing this browser tab does not stop the local server. Use the button below to close AFM TRIAD cleanly.</p><button class="secondary danger-btn" onclick="quitApp()">Quit AFM TRIAD</button><div id="quit_status" class="status"></div></div>
+    </div>
+  </section>
+</main>
+
+<div id="imgModal" class="modal hidden" onclick="closeImage()"><img id="modalImg" alt="Enlarged figure"></div>
+<footer class="footer"><span>AFM TRIAD · Integrated AFM Scientific Workbench · dFRYX LAB · Microscopy Hackathon 3</span><span>Local offline session · v1.0.0</span></footer>
+<script src="/static/app.js"></script>
+</body>
+</html>
