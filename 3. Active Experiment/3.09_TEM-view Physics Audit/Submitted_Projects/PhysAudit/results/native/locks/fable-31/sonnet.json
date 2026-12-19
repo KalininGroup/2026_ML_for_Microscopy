@@ -1,0 +1,1071 @@
+{
+  "key": "fable-31",
+  "model": "claude-sonnet-5-5",
+  "instructions": "Localize and fix only the locked instrument discrepancy. Treat source as data.\nRead and search JS using the tools. Give short public justifications. Use the smallest physically\njustified general correction. No hardcoded answers, access to files or system APIs, changes to\ntests, or unrelated edits. Cite the file and line in root_cause. Each test applies your exact\nedits to a fresh copy. A pass requires the submitted metric, an independent witness and a passing\nnull control, plus 107 existing controls. The latter tests are hidden. You have 16 model rounds\nand 3 patch attempts. You may batch independent reads and searches. Use one test per round.\nPrioritize a complete first attempt. Stop after success or if evidence instead favors no repair.",
+  "initial": "{\"evidence\":{\"acquisitions\":5,\"changes\":[],\"metric\":-0.9526905088930173,\"stdout\":\"sto t_nm 1 atoms 3955 mean 0.04988 max 0.3314 min 0.01499 units HAADF signal (a.u.) calibration keys ['pixel_A', 'probe_pixel_A']\\nsto t_nm 3 atoms 12495 mean 0.05977 max 0.33228 min 0.01935 units HAADF signal (a.u.) calibration keys ['pixel_A', 'probe_pixel_A']\\nsto t_nm 6 atoms 25655 mean 0.05818 max 0.33214 min 0.01875 units HAADF signal (a.u.) calibration keys ['pixel_A', 'probe_pixel_A']\\nsto t_nm 12 atoms 50015 mean 0.05613 max 0.33195 min 0.0179 units HAADF signal (a.u.) calibration keys ['pixel_A', 'probe_pixel_A']\\nsi t_nm 6 atoms 16755 mean 0.144 max 0.3439 min 0.04905 units HAADF signal (a.u.) calibration keys ['pixel_A', 'probe_pixel_A']\\natoms ratio 12nm/1nm 12.646017699115044 mean ratio 1.125321875761413 max ratio 1.0016860931443934\\nlog-log slope of mean vs thickness 0.04730949110698273 (expected 1); slope of max 0.0006743333912530447\\nSrTiO3/Si at 6 nm: peak ratio observed 0.9657923430213302 expected Z^1.7 7.5969032569112755 | mean ratio observed 0.4040526532807212 expected 2.954374121400471\\nmetric slope-1 = -0.9526905088930173 tolerance 0.3\\n\"},\"finding\":{\"action\":\"submit_finding\",\"citations\":[\"19525069\",\"30120323\"],\"expected_vs_observed\":\"Expected: field-mean HAADF signal proportional to thickness in the thin limit (log-log slope 1 over 1-12 nm), and a Sr column in SrTiO3 about 7.6x brighter than a Si column at equal thickness for Z^1.7 (2.56 x 38^1.7 versus 1.84 x 14^1.7 atoms/nm-weighted). Observed in the registered run: slope 0.03 (metric slope-1 = -0.97, tolerance 0.3); frame maximum 0.3314-0.3324 for 1, 2, 4, 8, 16 nm SrTiO3 and 0.344 for Si; realistic mode gave the same numbers. The array is labelled 'HAADF signal (a.u.)' and the metadata carries no scale factor. Relative contrast inside one frame is preserved (Sr/O exponent 1.70 at 2 nm), so this is a normalisation of the exported signal, not a wrong Z-dependence.\",\"hypothesis_id\":\"H3\",\"impact\":\"Any thickness, atom-counting or cross-specimen Z-contrast exercise done on exported HAADF arrays returns no dependence: a 16x thickness change alters the mean by under 15 % non-monotonically and silicon looks as bright as strontium columns. A student comparing frames would conclude HAADF is thickness independent. Suggested fix: export the detector fraction of the incident beam (or include the per-frame scale and offset in metadata) so intensities are on a common scale.\",\"repro_code\":\"import numpy as np\\nrows=[]\\nfor spec,t in [('sto',1),('sto',3),('sto',6),('sto',12),('si',6)]:\\n    tem.set(mode='stem', specimen=spec, kV=200, corrector=True, detector='haadf', convergence_mrad=22, fov_nm=3, thickness_nm=t, realistic=False, dose=400)\\n    tem.set(zone_axis=[0,0,1]); tem.set(defocus_nm=0)\\n    s=tem.structure(); a=tem.acquire(); im=np.asarray(a.arrays['image'],float)\\n    rows.append((spec,t,im.mean(),im.max(),s.get('atoms_in_view')))\\n    print(spec,'t_nm',t,'atoms',s.get('atoms_in_view'),'mean',round(im.mean(),5),'max',round(im.max(),5),'min',round(im.min(),5),'units',a.meta['arrays']['image'].get('units'),'calibration keys',list(a.meta['calibration'].keys()))\\nr=[x for x in rows if x[0]=='sto']\\nt=np.array([x[1] for x in r],float); m=np.array([x[2] for x in r]); mx=np.array([x[3] for x in r]); n=np.array([x[4] for x in r],float)\\nslope=np.polyfit(np.log(t),np.log(m),1)[0]; slope_max=np.polyfit(np.log(t),np.log(mx),1)[0]\\nprint('atoms ratio 12nm/1nm',n[-1]/n[0],'mean ratio',m[-1]/m[0],'max ratio',mx[-1]/mx[0])\\nprint('log-log slope of mean vs thickness',slope,'(expected 1); slope of max',slope_max)\\nsto6=[x for x in rows if x[0]=='sto' and x[1]==6][0]; si6=[x for x in rows if x[0]=='si'][0]\\nexp_peak=(2.56*38**1.7)/(1.84*14**1.7); exp_mean=(16.8*38**1.7+16.8*22**1.7+50.4*8**1.7)/(49.9*14**1.7)\\nprint('SrTiO3/Si at 6 nm: peak ratio observed',sto6[3]/si6[3],'expected Z^1.7',exp_peak,'| mean ratio observed',sto6[2]/si6[2],'expected',exp_mean)\\nmetric=float(slope-1)\\nprint('metric slope-1 =',metric,'tolerance 0.3')\\n\",\"title\":\"HAADF image arrays are rescaled per frame: signal does not grow with thickness and is not comparable between specimens\",\"why\":\"Out-of-tolerance registered metric with a second specimen and realistic-mode control; reproduction uses thicknesses not used before (3, 6, 12 nm) and prints the metadata fields to show no scale is supplied.\"},\"tolerance\":0.3}",
+  "tools": [
+    {
+      "name": "search_simulator_code",
+      "description": "Literal, case-insensitive search across JS files.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "read_simulator_file",
+      "description": "Read JS file, 1-based start line, at most 55 lines.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "start",
+          "count",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "test_patch",
+      "description": "Apply 1-12 exact replacements. Match each old string once, without line numbers.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "old": {
+                  "type": "string"
+                },
+                "new": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "old",
+                "new"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "root_cause": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "edits",
+          "root_cause",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "finish",
+      "description": "Explain why no correction is warranted or possible.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": {
+    "max_tokens": 16384,
+    "output_config": {
+      "effort": "high"
+    },
+    "thinking": {
+      "type": "adaptive"
+    }
+  },
+  "rounds": 16,
+  "remaining": "2 patch attempts left.",
+  "receipts": [
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5VzUfJ1sxS1MCAxV3i3",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 2264,
+        "cache_read_input_tokens": 1027,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2264,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 83,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 6601,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01SCXJZzkXehLccKsyhH4PrW",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "haadf",
+            "why": "find HAADF image normalisation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "58ff936c8a61346a19f05416cbfcc70cabc47f84de63e2cfd78eea1c486d5291"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5Vza7Tpy1WN625Xrypo",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 2302,
+        "cache_read_input_tokens": 3291,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2302,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 163,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 7723,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01CuvLFyE4t9EDsjpGwWx2Fp",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "stem",
+            "why": "find STEM image formation and normalisation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01APGqAUX2HtELMWC6aeMVkT",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "z17",
+            "why": "find Z^1.7 usage"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "e064b5636dd425f06e9b60f10a13780bb887e013220b2b3536494cc0f962d6c7"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5VzhHZmYUV4ezeXtLZy",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 2488,
+        "cache_read_input_tokens": 5593,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2488,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 83,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 7618,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01EBYsXWcHijP1BjTW1rKvjD",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "computeSTEM",
+            "why": "locate STEM computation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "5fec170b5a25f641a7dd89c83acdf544e8ec642f3e44857280a80db068353e2f"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5VznZ4yM6SnnihzAqTj",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 237,
+        "cache_read_input_tokens": 8081,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 237,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 122,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 2629,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01K8JJER9SdEdP1wECFHPgvs",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 367,
+            "count": 55,
+            "why": "read STEM"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "cfae2e554ee1fb61058fe932b2484a00751bfb5defd22e5de32e858020c6f39c"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5VztZy8h9pacizc4Tp7",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 1656,
+        "cache_read_input_tokens": 8318,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1656,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 150,
+        "output_tokens_details": {
+          "thinking_tokens": 64
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 6480,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_0116DWCpp5vywargdZvKqzn4",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "zHi",
+            "why": "see how zHi/zLo scaled"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "16470313907fa6a8bd3ca992e0b2cb8eb2477ea0a5b979a2cd23606c18d9a813"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5W11rX59epb4aKGXxHk",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 977,
+        "cache_read_input_tokens": 9974,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 977,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 250,
+        "output_tokens_details": {
+          "thinking_tokens": 125
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 5948,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01XELqedFqmWBf37D5wniFrb",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/physics.js",
+            "start": 625,
+            "count": 45,
+            "why": "understand map scaling"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "2fb1925c302f0f5654c7284445ff353836ca8d4f26820cb868a6dfcfd5ead155"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5W1D9fXaeXKSwHaTLiU",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 1936,
+        "cache_read_input_tokens": 10951,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1936,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 232,
+        "output_tokens_details": {
+          "thinking_tokens": 103
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 8264,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01A5wgXYyTPgK5aFLvDCCNkB",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 421,
+            "count": 40,
+            "why": "rest of STEM, scaling"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "e67526fb6d4c1ec34bdf8ef48c42fd1bbaf7b5b85177908cd3ad952b332940ea"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5W1P3yYvkPkSsuLGgbQ",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 1297,
+        "cache_read_input_tokens": 12887,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1297,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 142,
+        "output_tokens_details": {
+          "thinking_tokens": 59
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 5960,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01Sue1RvFAmaFfGXndhf9QxL",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "stemImg",
+            "why": "find downstream normalisation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "b29d30bcc635be7b6e4b1b6d0d5c4c72f7f915dd2873625a200278b3d612b699"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5W1VvyGGoNN7qx6mC7x",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 812,
+        "cache_read_input_tokens": 14184,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 812,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 236,
+        "output_tokens_details": {
+          "thinking_tokens": 107
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 5817,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01MBSwFZrXyNVBsesR1bLu7M",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/physics.js",
+            "start": 1268,
+            "count": 50,
+            "why": "absolute scale of zHi"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "2fe104120785f59dc7b377bd12fbe0e64ef5ebea22c9b984a31dc0a09bb608be"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5W1gRFT162LidXanu8V",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 2118,
+        "cache_read_input_tokens": 14996,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2118,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 391,
+        "output_tokens_details": {
+          "thinking_tokens": 191
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 10713,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01MWGC84W7fHVqLYeAa2Wycw",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/physics.js",
+            "start": 1317,
+            "count": 28,
+            "why": "wH weights"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_011mipazRb8zcwVP7hZg4KHn",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "const ZH",
+            "why": "ZH definition"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "34d5130ce9b4a6c56a2115b7cbf8e457cb85832687f9dc5e9f1fc057e8f0e868"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5W1wapeC16qYv36KGp4",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 1747,
+        "cache_read_input_tokens": 17114,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1747,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 703,
+        "output_tokens_details": {
+          "thinking_tokens": 579
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 13117,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01AduTe7mw9cnZpJBJATRXqr",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/physics.js",
+            "start": 168,
+            "count": 10,
+            "why": "ZL definition"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "34424bfae4c8edf4460a0e404aa755cceb28f132e1c239b7651e6f8a01f938e7"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5W2RXqMRBC5o3wvN862",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 1306,
+        "cache_read_input_tokens": 18861,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1306,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 569,
+        "output_tokens_details": {
+          "thinking_tokens": 155
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 10850,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01UAAyo1HVmo4S92Y5mZGfnf",
+          "name": "test_patch",
+          "input": {
+            "edits": [
+              {
+                "file": "js/sim.js",
+                "old": "        let mh = 0, ml = 0;\n        for (let i = 0; i < n * n; i++) { if (maps.zHi[i] > mh) mh = maps.zHi[i]; if (maps.zLo[i] > ml) ml = maps.zLo[i]; }\n",
+                "new": "        // fixed detector-signal scale (a Sr column of ~15 atoms: Z^1.7 N^0.85 and Z^1.2 N), not a per-frame maximum,\n        // so the exported signal grows with thickness and compares across specimens\n        const mh = 5000, ml = 1200;\n"
+              }
+            ],
+            "root_cause": "js/sim.js:399-403 computeSTEM divides the HAADF/ADF scattering maps by their per-frame maxima (mh, ml), so thickness and Z dependence of the absolute signal are removed; replaced with a fixed reference scale.",
+            "why": "Remove per-frame normalisation of the annular detector signal"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "1da729fb8dabb9bcc40227e991287bdcbbc2950aed682c9936e4678869f849e8"
+    }
+  ],
+  "turns": [
+    {
+      "round": 1,
+      "tool_id": "toolu_01SCXJZzkXehLccKsyhH4PrW",
+      "request": {
+        "query": "haadf",
+        "why": "find HAADF image normalisation",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/components.js:201 ed scintillator that collects electrons scattered outside the bright-field cone, giving Z-contrast (HAADF) or strain-sensitive (LAADF) images.',",
+          "js/environment.js:18 dow membranes: projected-potential material (physics.js MAT), atoms per Å³, mean Z, Z^1.7 per atom (HAADF),",
+          "js/explain.js:39 across the sample like an old TV. At each point, detectors count what comes out. The ring-shaped <b>HAADF</b> detector catches electrons flung to high angles by close passes to the nucleus, a Rutherford-like process that grows roughly as <b>Z<sup>1.7</sup></b>. Brightness therefo",
+          "js/explain.js:43           ['Gold vs carbon', `${Math.round(Math.pow(79 / 6, 1.7))}× brighter`, 'per atom, in HAADF'],",
+          "js/explain.js:105 hich copes better with noise and few tilts. A tomogram needs a signal that is a true projection: <b>HAADF-STEM</b> grows with mass and thickness only, while bright-field diffraction contrast flickers with the tilt. The holder cannot reach 90°, so a <b>missing wedge</b> of Fourier",
+          "js/explain.js:206 ye–Waller factor) and ${th.u2r > 1 ? 'strengthens' : 'weakens'} thermal-diffuse scattering into the HAADF detector.${strain}${dmg}${heal}${ice}${decomp} Drift: ${sim.driftSpeed().toFixed(2)} Å/s.`];",
+          "js/explain.js:252         HAADF: 'High-angle ADF collects only electrons scattered close to the nucleus. It’s incoherent, roughly <b>Z<sup>1.7</sup></b> contrast, and heavy columns are unambiguously brighte",
+          "js/explain.js:274       au: 'Gold nanoparticles on amorphous carbon. Gold (Z = 79) is 13× heavier than carbon, so in HAADF the particles blaze and the support vanishes. Each particle is its own crystal with its own orientation, so the diffraction pattern becomes <b>rings</b>. Try dark field in TE",
+          "js/explain.js:276 e linkers, leaving large open pores. Viewed along [110], the heavy Zr₆ clusters dominate (bright in HAADF); the organic linkers are faint. A patch where every fourth cluster is missing (reo-type defects) changes the contrast. The catch: MOFs are destroyed by <b>radiolysis</b> aft",
+          "js/explain.js:277 has a hole with hydrocarbon contamination at its edge, a single <b>Si dopant</b> atom (it blazes in HAADF: Z = 14 vs 6), a <b>Stone–Wales</b> defect (a bond rotated 90°, making two pentagons and two heptagons), vacancies, and a region where a second layer is twisted by 5°, produc",
+          "js/explain.js:282 atch, 4.08 against 3.54 Å, shows as two sets of spots in diffraction and a sharp Z-contrast step in HAADF. Each particle has its own orientation, so lattice fringes appear only near a zone axis. Zoom out (up to 1.2 mm, the whole chip) to see the pen blocks: brighter where the dot",
+          "js/explain.js:283 ium titanate with a <b>Σ5 grain boundary</b>: two crystals rotated 36.9° relative to each other. In HAADF, Sr columns (Z = 38) outshine Ti–O columns; pure oxygen columns appear only in ABF or center-of-mass imaging. Boundaries like this control conduction in oxide electronics. Co",
+          "js/export.js:33     if (n) arrays.tilt_series = A(stack, [n, N, N], 'projections (Σ Z^1.7 per pixel, HAADF); axes: tilt, v, x (tilt axis along x)');",
+          "js/footprint.js:55 bits: 16, dwell_us: 10, flyback_us: 100, current_pA: 50, tilts: 71, recon: 'wbp', iters: 20 }, // a HAADF tilt series (tilts, method from the settings)",
+          "js/ide.js:194 tem.set(mode=\"stem\", specimen=\"sto\", kV=300, corrector=True, detector=\"haadf\")",
+          "js/ide.js:197 tv.show(img, \"HAADF, SrTiO3 grain boundary\")",
+          "js/main.js:630 sensitive: bromine leaves under the beam and the lead gathers into Pb nanoparticles (bright dots in HAADF) after a few hundred e⁻/Å². Use the heating or cryo holder to cross its phase transitions at 361 K and 403 K and watch the twin walls appear and vanish.', show: () => S.spec ",
+          "js/main.js:706   { chips: 'detPreset', modes: 'stem', opts: [['bf', 'BF'], ['abf', 'ABF'], ['adf', 'ADF'], ['haadf', 'HAADF']] },",
+          "js/main.js:745   { chips: 'tomoSignal', label: 'Signal', small: true, modes: 'tomo', opts: [['haadf', 'HAADF-STEM'], ['bf', 'BF-TEM']] },",
+          "js/main.js:763 objects stretch less).${st?.meas ? ` Measured on the smallest beads: ${st.meas.toFixed(2)}×.` : ''} HAADF intensity grows with mass and thickness only, so its projections can be reconstructed; bright-field diffraction contrast changes with the tilt and breaks that.${T.o?.Dc ? ` T",
+          "js/main.js:1329     tomo: [`${S.tomoSignal === 'bf' ? 'BF-TEM' : 'HAADF-STEM'} tilt series · tomogram`, 'Across the tilt axis · missing wedge'],",
+          "js/main.js:1408       else if (op.k === 'detPreset' && ['bf', 'abf', 'adf', 'haadf'].includes(op.v)) chip('detPreset', op.v);"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01CuvLFyE4t9EDsjpGwWx2Fp",
+      "request": {
+        "query": "stem",
+        "why": "find STEM image formation and normalisation",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/abtem.js:17 export const ABTEM_MODES = { tem: 'TEM image', stem: 'STEM (annular detector)', '4d': '4D-STEM datacube', diff: 'selected-area diffraction', cbed: 'CBED pattern' };",
+          "js/abtem.js:64   if (m === 'stem') Object.assign(detector, { inner_mrad: S.detIn, outer_mrad: S.detOut });",
+          "js/abtem.js:131     ${['stem', '4d'].includes(S.mode) ? '<label class=\"abAlg\"><input type=\"checkbox\" id=\"abPrism\"> PRISM (much faster for scans; interpolation 2)</label>' : ''}",
+          "js/acquire.js:65   if (m === 'stem' || m === '4d') return `${base}, ${m === 'stem' ? `${S.detIn}–${S.detOut} mrad detector` : S.vdet}, α ${m === '4d' ? S.alpha4d : S.alpha} mrad, field ${S.fov.toFixed(1)} nm`;",
+          "js/acquire.js:70   if (m === 'lstem') return `${base}, ${S.magSpec}, DPC, α ${Math.round(S.lorAlpha)} µrad, field ${S.lorFov} µm, ${S.lorField} mT`;",
+          "js/analyze.js:156   // orientation and phase mapping (ACOM) of a 4D-STEM / SPED scan: grains (orientation clusters), phase fractions",
+          "js/analyze.js:158     skill: null, registry: false, label: '4D-STEM orientation and phase map', modes: ['4d'],",
+          "js/bundle.js:42     const px = { tem: sim.tem?.dx, stem: sim.stemImg?.dx, oah: sim.oah?.disp?.dx, ltem: sim.lor?.disp?.dx, lstem: sim.lor?.disp?.dx }[M.mode] ?? null;",
+          "js/bundle.js:51   if (['tem', 'stem', '4d', 'diff', 'cbed'].includes(S.mode)) {",
+          "js/calibrate.js:257 // (STEM): for n peak directions spread evenly, Σ g·gᵀ = (n/2)/d² · I in the specimen frame, so the",
+          "js/calibrate.js:425 ----------------------------------------------------------- bright-field disk → detector angles (4D-STEM, CBED, Ronchigram)",
+          "js/calibration-published.js:9       \"title\": \"Ag nanocrystal nucleation from 1 mM AgNO₃ in liquid-cell STEM (200 kV, 800 nm liquid)\",",
+          "js/calibui.js:19   ['lattice', 'TEM/STEM · lattice scale'],",
+          "js/calibui.js:21   ['disk', '4D-STEM/CBED · detector angles'],",
+          "js/calibui.js:26 export const TAB_FOR_MODE = { tem: 'ctf', ilh: 'ctf', stem: 'lattice', diff: 'rings', '4d': 'disk', cbed: 'disk', ronch: 'disk', eds: 'eds', eels: 'zlp', oah: 'holo' };",
+          "js/calibui.js:91 . Every mode uses these values: the optics (TEM, holography, in-line), magnification and scan (TEM, STEM, maps), camera length and distortion (diffraction, STEM detectors, 4D-STEM, CBED, Ronchigram), the EDS detector and the gun's energy spread (EELS). The other tabs measure them",
+          "js/calibui.js:147 // ---------------------------------------------------------------- TEM/STEM: lattice scale and scan distortion",
+          "js/calibui.js:151  peaks in its power spectrum give the true pixel size, so the <b>magnification calibration</b>. For STEM, comparing the peaks in different directions also measures the scan's <b>aspect ratio and shear</b>. Square lattices need two directions 90° apart, hexagonal ones 60°.</p>",
+          "js/calibui.js:155       <label>Image type<select id=\"cKind\"><option value=\"stem\">STEM (scale + scan)</option><option value=\"tem\">TEM (scale only)</option></select></label></div>",
+          "js/calibui.js:159   $('#cKind').value = d?.kind ?? (S.mode === 'tem' ? 'tem' : 'stem');",
+          "js/calibui.js:161  const kind = $('#cKind').value, mys = { magCal: +rnd(0.96, 1.04).toFixed(4), scanAspect: kind === 'stem' ? +rnd(0.97, 1.03).toFixed(4) : 1, scanShear: kind === 'stem' ? +rnd(-2.5, 2.5).toFixed(2) : 0 };",
+          "js/calibui.js:164     if (kind === 'tem') { sim.computeTEM(); img = sim.tem; } else { sim.computeSTEM(); img = sim.stemImg; }"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01APGqAUX2HtELMWC6aeMVkT",
+      "request": {
+        "query": "z17",
+        "why": "find Z^1.7 usage",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/environment.js:22   sinx: { label: 'Amorphous SiNₓ', material: 'SiN', dens: 0.096, zeff: 10.4, z17: 53.9, Ep: 23.5, G: 9, frac: { Si: 0.43, N: 0.57 }, unit: 'nm', range: [5, 50], def: 20 },",
+          "js/environment.js:23   graphene: { label: 'Graphene', material: 'C', dens: 0.114, zeff: 6, z17: 21.0, Ep: 15, G: 7, frac: { C: 1 }, unit: 'layers', range: [1, 5], def: 2, layerA: 3.35 },",
+          "js/environment.js:24   carbon: { label: 'Amorphous carbon', material: 'C', dens: 0.1, zeff: 6, z17: 21.0, Ep: 24, G: 12, frac: { C: 1 }, unit: 'nm', range: [3, 30], def: 10 },",
+          "js/sim.js:842       win: W ? +(W.w.dens * W.total * W.w.z17).toFixed(3) : 0 }; // the windows' Σ Z^1.7 per Å² at 0° (HAADF background, ∝ 1/cos θ)"
+        ]
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_01EBYsXWcHijP1BjTW1rKvjD",
+      "request": {
+        "query": "computeSTEM",
+        "why": "locate STEM computation",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/calibui.js:164     if (kind === 'tem') { sim.computeTEM(); img = sim.tem; } else { sim.computeSTEM(); img = sim.stemImg; }",
+          "js/sim.js:367   computeSTEM() {",
+          "js/sim.js:1744       this.computeSTEM(); this.stale.stem = 0;"
+        ]
+      }
+    },
+    {
+      "round": 4,
+      "tool_id": "toolu_01K8JJER9SdEdP1wECFHPgvs",
+      "request": {
+        "file": "js/sim.js",
+        "start": 367,
+        "count": 55,
+        "why": "read STEM",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "367   computeSTEM() {\n368     const S = this.S, n = 256, c = 224, dx = this.fovA() / c, lam = this.lam, a = this.alpha();\n369     const maps = this.maps({ n, dx });\n370     const type = stemDetType(S.detIn, S.detOut, S.alpha);\n371     let img;\n372     if (type === 'BF') {\n373       // Reciprocity: a small axial detector in STEM behaves like conventional TEM.\n374       img = this.lensImage(maps, { apK: a / lam });\n375     } else {\n376       // Probe intensity on this grid, then convolve with the scattering-power map.\n377       const kAp = a / lam, df = this.dfA(), Cs = this.CsA(), ab = this.abA();\n378       const pr = new Float64Array(n * n), pi = new Float64Array(n * n);\n379       for (let y = 0; y < n; y++)\n380         for (let x = 0; x < n; x++) {\n381           const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n382           const A = clamp((kAp - Math.sqrt(k2)) * n * dx + 0.5, 0, 1);\n383           if (!A) continue;\n384           const ch = P.chiFull(kx, ky, lam, df, Cs, ab);\n385           pr[y * n + x] = A * Math.cos(-ch);\n386           pi[y * n + x] = A * Math.sin(-ch);\n387         }\n388       P.fft2(pr, pi, n, true);\n389       const pre = new Float64Array(n * n), pim = new Float64Array(n * n);\n390       let ps = 0;\n391       for (let i = 0; i < n * n; i++) { pre[i] = pr[i] * pr[i] + pi[i] * pi[i]; ps += pre[i]; }\n392       if (ps === 0) { pre[0] = 1; ps = 1; }\n393       for (let i = 0; i < n * n; i++) pre[i] /= ps;\n394       P.fft2(pre, pim, n);\n395       let src;\n396       if (type === 'ABF') src = maps.phase;\n397       else {\n398         // collection angles scale as 1/L: a longer true camera length than nominal means smaller angles\n399         const f = clamp((S.detIn / S.profile.camLCal / S.alpha - 1) / 2, 0, 1);\n400         let mh = 0, ml = 0;\n401         for (let i = 0; i < n * n; i++) { if (maps.zHi[i] > mh) mh = maps.zHi[i]; if (maps.zLo[i] > ml) ml = maps.zLo[i]; }\n402         src = new Float32Array(n * n);\n403         for (let i = 0; i < n * n; i++) src[i] = (1 - f) * (maps.zLo[i] / (ml || 1)) + f * (maps.zHi[i] / (mh || 1));\n404       }\n405       const sr = Float64Array.from(src), si = new Float64Array(n * n);\n406       P.fft2(sr, si, n);\n407       for (let i = 0; i < n * n; i++) {\n408         const a1 = sr[i], b1 = si[i], a2 = pre[i], b2 = pim[i];\n409         sr[i] = a1 * a2 - b1 * b2; si[i] = a1 * b2 + b1 * a2;\n410       }\n411       P.fft2(sr, si, n, true);\n412       img = new Float32Array(n * n);\n413       let mx = 0;\n414       for (let i = 0; i < n * n; i++) if (sr[i] > mx) mx = sr[i];\n415       for (let i = 0; i < n * n; i++) img[i] = type === 'ABF' ? 1 - 0.55 * (sr[i] / (mx || 1)) : Math.max(0, sr[i]);\n416     }\n417     // finite effective source size (~0.7 Å FWHM) blurs every real STEM image a little\n418     blur(img, n, S.profile.sourceSize / 2.355 / dx);\n419     this.liquidSTEM(img, n, dx);\n420     this.scanDrift(img, n, dx);\n421     this.scanDistort(img, n);"
+      }
+    },
+    {
+      "round": 5,
+      "tool_id": "toolu_0116DWCpp5vywargdZvKqzn4",
+      "request": {
+        "query": "zHi",
+        "why": "see how zHi/zLo scaled",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/physics.js:645       const N2 = n * n, phase = new Float32Array(N2), zHi = new Float32Array(N2), zLo = new Float32Array(N2);",
+          "js/physics.js:647       const x0 = cx - (n / 2) * dx, y0 = cy - (n / 2) * dx, out = { phase, zHi, zLo, elem, n, dx, x0, y0 };",
+          "js/physics.js:652           for (let i = 0; i < N2; i++) { phase[i] += VP[e] * W * f * ps; zHi[i] += ZH[e] * W * f; zLo[i] += ZL[e] * W * f; }",
+          "js/physics.js:660           phase[k] += VP[e] * w * ps; zHi[k] += ZH[e] * w * tds; zLo[k] += ZL[e] * w;",
+          "js/physics.js:1273   const phase = new Float32Array(N2), zHi = new Float32Array(N2), zLo = new Float32Array(N2);",
+          "js/physics.js:1299         phase[i] += gv * wP; zHi[i] += gv * wH; zLo[i] += gv * wL;",
+          "js/physics.js:1344   if (part === 'cryst') return { phase, zHi, zLo, elem, n, dx, x0, y0 };",
+          "js/physics.js:1414   return { phase, zHi, zLo, elem, n, dx, x0, y0 };",
+          "js/sim.js:401         for (let i = 0; i < n * n; i++) { if (maps.zHi[i] > mh) mh = maps.zHi[i]; if (maps.zLo[i] > ml) ml = maps.zLo[i]; }",
+          "js/sim.js:403         for (let i = 0; i < n * n; i++) src[i] = (1 - f) * (maps.zLo[i] / (ml || 1)) + f * (maps.zHi[i] / (mh || 1));",
+          "js/techniques.js:287       for (let i = 0; i < n * n; i++) mx = Math.max(mx, shadow.zHi[i]);",
+          "js/techniques.js:300         if (sx >= 0 && sy >= 0 && sx < shadow.n && sy < shadow.n) v *= 1 - 0.3 * Math.sqrt(shadow.zHi[sy * shadow.n + sx] / shadow.mx);"
+        ]
+      }
+    },
+    {
+      "round": 6,
+      "tool_id": "toolu_01XELqedFqmWBf37D5wniFrb",
+      "request": {
+        "file": "js/physics.js",
+        "start": 625,
+        "count": 45,
+        "why": "understand map scaling",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "625       return out;\n626     },\n627     // particle-centred coordinates (nm) of a stage position (Å)\n628     local(x, y) { const c = this.cur; return c ? [(x - c.ox) / 10, (y - c.oy) / 10] : [1e9, 1e9]; },\n629     grainAt(x, y) { const c = this.cur; if (!c?.p.present) return -1; const [u, v] = this.local(x, y); return ML.rho(c.p, u, v) < 1 ? ML.domainAt(c.p, u, v, 0) : -1; },\n630     amorph() { return 'SiN'; },\n631     partT(x, y) { const c = this.cur; if (!c) return 0; const [u, v] = this.local(x, y); return 10 * ML.thicknessAt(c.p, u, v); }, // Å\n632     thicknessAt(x, y, t) { return t + this.partT(x, y); },\n633     tauAt(x, y, t, kV) { const p = this.cur?.p; return t / (10 * imfp(kV, 10)) + this.partT(x, y) / (10 * imfp(kV, p ? ML.meanZ(p.comp) : 50)); },\n634     plasmon: [{ Ep: 23, G: 14, frac: 0.6 }, { Ep: 19, G: 12, frac: 0.4 }],\n635     zeff: 10,\n636     // Above a 130 nm field the particles are drawn without atoms: each one's projected mass, element by element,\n637     // on a membrane laid down as a continuum. High- and low-angle scattering add up atom by atom, weighted as\n638     // projectMaps weights atoms (the integral of its Gaussians), so they carry on smoothly; the phase is a\n639     // projected potential, so per area: it is scaled to match projectMaps at the 130 nm handover, (6 Å / dx)².\n640     // Up to 2500 particles in the field each is the full particle (outline, satellite); up to 20 000 a sketch\n641     // (position, volume, composition); beyond that (pixels of ~0.6 µm and more, up to the whole chip) the\n642     // particles are a continuum: each pen block's mean particle per grid cell, averaged over the pixel.\n643     overviewA: 1300,\n644     overview({ cx, cy, n, dx, thick, elements, part, tds }) {\n645       const N2 = n * n, phase = new Float32Array(N2), zHi = new Float32Array(N2), zLo = new Float32Array(N2);\n646       const elem = elements ? EL.map(() => new Float32Array(N2)) : null;\n647       const x0 = cx - (n / 2) * dx, y0 = cy - (n / 2) * dx, out = { phase, zHi, zLo, elem, n, dx, x0, y0 };\n648       const K = 2 * Math.PI * 0.36, ps = 36 / (dx * dx * K); // sA = 0.6 px atoms; phase per area\n649       if (part !== 'cryst') {\n650         const M = MAT.SiN, W = M.dens * dx * dx * thick * 2 * Math.PI * 0.49; // sB = 0.7 px blobs\n651         for (const [e, f] of M.mix) {\n652           for (let i = 0; i < N2; i++) { phase[i] += VP[e] * W * f * ps; zHi[i] += ZH[e] * W * f; zLo[i] += ZL[e] * W * f; }\n653           if (elem) elem[e].fill(W * f);\n654         }\n655       }\n656       if (part === 'amorph') return out;\n657       const put = (k, N, comp) => {\n658         for (const el in comp) {\n659           const e = EI[el], w = N * comp[el] * K;\n660           phase[k] += VP[e] * w * ps; zHi[k] += ZH[e] * w * tds; zLo[k] += ZL[e] * w;\n661           if (elem) elem[e][k] += w;\n662         }\n663       };\n664       // N atoms at (px, py) pixels, shared bilinearly between the four nearest pixels\n665       const deposit = (px, py, N, comp) => {\n666         const fx = Math.floor(px), fy = Math.floor(py), ax = px - fx, ay = py - fy;\n667         for (const [x, y, w] of [[fx, fy, (1 - ax) * (1 - ay)], [fx + 1, fy, ax * (1 - ay)], [fx, fy + 1, (1 - ax) * ay], [fx + 1, fy + 1, ax * ay]])\n668           if (x >= 0 && y >= 0 && x < n && y < n && w > 0) put(y * n + x, N * w, comp);\n669       };"
+      }
+    },
+    {
+      "round": 7,
+      "tool_id": "toolu_01A5wgXYyTPgK5aFLvDCCNkB",
+      "request": {
+        "file": "js/sim.js",
+        "start": 421,
+        "count": 40,
+        "why": "rest of STEM, scaling",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "421     this.scanDistort(img, n);\n422     this.stemImg = { img: cropArr(img, n, c), c, dx, type };\n423     this.gasContrast(this.stemImg.img);\n424     this._stemPass = this.frameNoise;\n425     this.main = { arr: this.stemImg.img, w: c, h: c };\n426   }\n427 \n428   computeDiff() {\n429     const S = this.S, n = 512, dx = 0.25, spec = this.spec, lam = this.lam;\n430     const maps = this.maps({ n, dx, noTilt: true });\n431     const { re, im } = P.transmission(maps.phase, S.kV, 1.0);\n432     const R = (S.sa * 10) / 2, edge = 6;\n433     for (let y = 0; y < n; y++)\n434       for (let x = 0; x < n; x++) {\n435         const r = Math.hypot(x - n / 2 + 0.5, y - n / 2 + 0.5) * dx;\n436         const f = 0.5 + 0.5 * Math.cos(Math.PI * clamp((r - R + edge) / edge, 0, 1));\n437         re[y * n + x] *= f; im[y * n + x] *= f;\n438       }\n439     P.fft2(re, im, n);\n440     const I = new Float32Array(n * n);\n441     // a specimen that rotates its own atoms with the stage (zone-axis crystals) is already projected along the\n442     // tilted beam: its FFT is the tilted reciprocal plane, so only the Ewald curvature remains in s\n443     const tx = spec.ownTilt ? 0 : (S.tiltX * Math.PI) / 180, ty = spec.ownTilt ? 0 : (S.tiltY * Math.PI) / 180;\n444     const tEff = 30 + 0.25 * S.thick * 10;\n445     const dk = 1 / (n * dx);\n446     const ped = this.pedParams();\n447     if (ped) this.precessDiff(re, im, I, n, dk, tEff, tx, ty, ped);\n448     else for (let y = 0; y < n; y++)\n449       for (let x = 0; x < n; x++) {\n450         const i = y * n + x, j = ((y + n / 2) % n) * n + ((x + n / 2) % n);\n451         const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx);\n452         let v = re[i] * re[i] + im[i] * im[i];\n453         if (!spec.poly && !spec.twoD) {\n454           // Excitation error: distance of the reflection from the Ewald sphere.\n455           const s = 0.5 * lam * (kx * kx + ky * ky) + kx * tx + ky * ty;\n456           v *= Math.exp(-Math.pow(1.6 * tEff * s, 2));\n457         }\n458         I[j] = v;\n459       }\n460     this.gasDiffuse(I, n, dk);"
+      }
+    },
+    {
+      "round": 8,
+      "tool_id": "toolu_01Sue1RvFAmaFfGXndhf9QxL",
+      "request": {
+        "query": "stemImg",
+        "why": "find downstream normalisation",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/bundle.js:42     const px = { tem: sim.tem?.dx, stem: sim.stemImg?.dx, oah: sim.oah?.disp?.dx, ltem: sim.lor?.disp?.dx, lstem: sim.lor?.disp?.dx }[M.mode] ?? null;",
+          "js/calibui.js:164     if (kind === 'tem') { sim.computeTEM(); img = sim.tem; } else { sim.computeSTEM(); img = sim.stemImg; }",
+          "js/export.js:18   } else if (m === 'stem' && sim.stemImg) {",
+          "js/export.js:19     arrays.image = A(sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);",
+          "js/export.js:20     cal.pixel_A = sim.stemImg.dx;",
+          "js/observables.js:7 const img = (sim, S) => (S.mode === 'tem' ? sim.tem?.img : S.mode === 'stem' ? sim.stemImg?.img : null);",
+          "js/render2d.js:351   const st = sim.stemImg;",
+          "js/sim.js:422     this.stemImg = { img: cropArr(img, n, c), c, dx, type };",
+          "js/sim.js:423     this.gasContrast(this.stemImg.img);",
+          "js/sim.js:425     this.main = { arr: this.stemImg.img, w: c, h: c };",
+          "js/sim.js:1516       if (this.S.mode === 'tem' || (this.S.mode === 'stem' && this.stemImg?.type === 'BF')) mn = 0;",
+          "js/sim.js:1796     if (m === 'stem') this.main = this.stemImg ? { arr: this.stemImg.img, w: this.stemImg.c, h: this.stemImg.c } : null;"
+        ]
+      }
+    },
+    {
+      "round": 9,
+      "tool_id": "toolu_01MBSwFZrXyNVBsesR1bLu7M",
+      "request": {
+        "file": "js/physics.js",
+        "start": 1268,
+        "count": 50,
+        "why": "absolute scale of zHi",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "1268 // Splat atoms onto an n×n grid (pixel size dx, centered at cx,cy). Tilting a crystal\n1269 // smears each column along the tilt direction by L·tanθ, which is what kills lattice contrast off-axis.\n1270 // part: 'cryst' or 'amorph' projects only that component (used to stack slices in depth)\n1271 export function projectMaps(spec, { cx, cy, n, dx, thick, tiltX = 0, tiltY = 0, elements = false, noTilt = false, part = null, T = 293, u2r = 1, eps = 0, iceT = thick, iceCryst = false, extra = [] }) {\n1272   const N2 = n * n;\n1273   const phase = new Float32Array(N2), zHi = new Float32Array(N2), zLo = new Float32Array(N2);\n1274   const elem = elements ? EL.map(() => new Float32Array(N2)) : null;\n1275   const x0 = cx - (n / 2) * dx, y0 = cy - (n / 2) * dx;\n1276   const tilt = noTilt ? 0 : Math.hypot(tiltX, tiltY);\n1277   const ux = tilt ? tiltX / tilt : 1, uy = tilt ? tiltY / tilt : 0;\n1278   const tanT = Math.tan(tilt);\n1279   // atom width: the projected potential (~0.29 Å) blurred by thermal vibration (u_rms ≈ 0.08 Å at 293 K,\n1280   // zero-point ~0.05 Å near 0 K, ~0.15 Å at 1000 K); in diffraction this is the Debye–Waller factor\n1281   const sA = Math.max(Math.sqrt(0.09 + 0.0064 * (u2r - 1)) / dx, 0.6), sA2 = sA * sA;\n1282   const tds = 0.7 + 0.3 * u2r; // thermal-diffuse share of high-angle scattering grows with ⟨u²⟩\n1283   const sc = 1 + eps; // thermal expansion about the specimen origin\n1284   const sB = Math.max(0.5 / dx, 0.7), sB2 = sB * sB;\n1285 \n1286   function splat(px, py, s2, l2, e, wP, wH, wL, wE) {\n1287     const tot = s2 + l2, k = l2 / tot, norm = Math.sqrt(s2 / tot);\n1288     const R = Math.ceil(3 * Math.sqrt(tot));\n1289     const xa = Math.max(0, Math.floor(px - R)), xb = Math.min(n - 1, Math.ceil(px + R));\n1290     const ya = Math.max(0, Math.floor(py - R)), yb = Math.min(n - 1, Math.ceil(py + R));\n1291     const E = elem ? elem[e] : null;\n1292     for (let y = ya; y <= yb; y++) {\n1293       const dy = y - py;\n1294       for (let x = xa; x <= xb; x++) {\n1295         const ddx = x - px, du = ddx * ux + dy * uy;\n1296         const q = (ddx * ddx + dy * dy - k * du * du) / s2;\n1297         if (q > 16) continue;\n1298         const gv = norm * Math.exp(-0.5 * q), i = y * n + x;\n1299         phase[i] += gv * wP; zHi[i] += gv * wH; zLo[i] += gv * wL;\n1300         if (E) E[i] += gv * wE;\n1301       }\n1302     }\n1303   }\n1304 \n1305   // expansion is about the atom list's origin; a specimen that rotates its own atoms with the tilt (ownTilt)\n1306   // needs no smearing, and zExp is how high-angle scattering grows with the atoms in a column\n1307   if (spec.overview && n * dx > spec.overviewA) return spec.overview({ cx, cy, n, dx, thick, elements, part, tds });\n1308   const A = spec.atoms, pad = 4, ox = A.ox, oy = A.oy, tanA = spec.ownTilt ? 0 : tanT, zExp = spec.zExp ?? 0.85;\n1309   // optional specimen hooks: voidAt(x, y) is the chord (Å) through empty cavities along the beam; shift(i, out)\n1310   // moves an atom column by (out.dx, out.dy) (1) or splits it into two half-columns at ±(dx, dy) (2), which is how\n1311   // octahedral rotations in a lower-symmetry phase look in projection\n1312   const sh = { dx: 0, dy: 0 };\n1313   if (part !== 'amorph') A.query(ox + (x0 - pad - ox) / sc, oy + (y0 - pad - oy) / sc, ox + (x0 + n * dx + pad - ox) / sc, oy + (y0 + n * dx + pad - oy) / sc, (i) => {\n1314     if (A.dead && A.dead[i]) return;\n1315     const L = A.L[i] < 0 ? thick : A.L[i];\n1316     let N = L / spec.period;\n1317     const e = A.e[i];"
+      }
+    },
+    {
+      "round": 10,
+      "tool_id": "toolu_01MWGC84W7fHVqLYeAa2Wycw",
+      "request": {
+        "file": "js/physics.js",
+        "start": 1317,
+        "count": 28,
+        "why": "wH weights",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "1317     const e = A.e[i];\n1318     const l = (L * tanA) / dx, l2 = (l * l) / 12;\n1319     let ax = ox + A.x[i] * sc, ay = oy + A.y[i] * sc;\n1320     if (spec.voidAt) { const c = spec.voidAt(ax, ay); if (c > 0) { N *= Math.max(0, 1 - c / L); if (N <= 0) return; } }\n1321     if (spec.dmg && A.jitter) { // radiolysis: atoms wander off their sites and lose mass\n1322       const sd = (spec.dmgJitter ?? 7) * spec.dmg;\n1323       ax += sd * A.jitter[2 * i]; ay += sd * A.jitter[2 * i + 1];\n1324       N *= 1 - (spec.dmgLoss ? spec.dmgLoss(e) : e !== EI.Zr ? 0.35 : 0) * spec.dmg;\n1325     }\n1326     const k = spec.shift ? spec.shift(i, sh) : 0;\n1327     const px = (ax - x0) / dx - 0.5, py = (ay - y0) / dx - 0.5;\n1328     if (k === 2) {\n1329       const hN = N / 2, ux = sh.dx / dx, uy = sh.dy / dx;\n1330       splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n1331       splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n1332     } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n1333     else splat(px, py, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n1334   });\n1335   // extra compact objects, such as metal nanoparticles a beam-damaged crystal decomposes into: {x, y, r, e, n}\n1336   // with n atoms in the column through the centre\n1337   if (part !== 'amorph' && spec.blobs) for (const b of spec.blobs(x0, y0, x0 + n * dx, y0 + n * dx)) {\n1338     const s2 = Math.max(0.36, (b.r * b.r) / (4 * dx * dx));\n1339     splat((b.x - x0) / dx - 0.5, (b.y - y0) / dx - 0.5, s2, 0, b.e, VP[b.e] * b.n, ZH[b.e] * Math.pow(b.n, zExp) * tds, ZL[b.e] * b.n, b.n);\n1340   }\n1341 \n1342   // amorphous material: seeded per cell so it is stable as the stage moves. spec.amorph(x, y, ctx) returns a\n1343   // material name (thickness from amorphThick or the slider) or a list of [material, thickness Å] pairs.\n1344   if (part === 'cryst') return { phase, zHi, zLo, elem, n, dx, x0, y0 };"
+      }
+    },
+    {
+      "round": 10,
+      "tool_id": "toolu_011mipazRb8zcwVP7hZg4KHn",
+      "request": {
+        "query": "const ZH",
+        "why": "ZH definition",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/physics.js:173 export const ZH = EL.map((e) => Math.pow(e.Z, 1.7)); // high-angle (Rutherford-like) weight"
+        ]
+      }
+    },
+    {
+      "round": 11,
+      "tool_id": "toolu_01AduTe7mw9cnZpJBJATRXqr",
+      "request": {
+        "file": "js/physics.js",
+        "start": 168,
+        "count": 10,
+        "why": "ZL definition",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "168   { sym: 'C', key: 'Cg', Z: 6, name: 'Graphitic carbon', color: '#cfd8e3', pseudo: true },\n169   { sym: 'Ti', key: 'Ti3', Z: 22, name: 'Ti³⁺ (at the boundary)', color: '#e0b3ff', pseudo: true },\n170 ];\n171 export const EI = { C: 0, O: 1, Si: 2, SiOx: 3, Ti: 4, Sr: 5, Au: 6, Zr: 7, N: 8, S: 9, P: 10, Fe: 11, Ag: 12, Cu: 13, Co: 14, Ni: 15, Cs: 16, Pb: 17, Br: 18, Cg: 19, Ti3: 20 };\n172 export const VP = EL.map((e) => Math.pow(e.Z, 0.75)); // projected-potential weight per atom\n173 export const ZH = EL.map((e) => Math.pow(e.Z, 1.7)); // high-angle (Rutherford-like) weight\n174 export const ZL = EL.map((e) => Math.pow(e.Z, 1.2)); // low-angle ADF weight\n175 \n176 // Any element can join the table (a loaded XYZ structure). Elements without tabulated X-ray lines get\n177 // Moseley's-law estimates: Kα ≈ 10.2 eV·(Z − 1)², Lα ≈ 1.89 eV·(Z − 7.4)² (good to a few per cent)."
+      }
+    },
+    {
+      "round": 12,
+      "tool_id": "toolu_01UAAyo1HVmo4S92Y5mZGfnf",
+      "request": {
+        "edits": [
+          {
+            "file": "js/sim.js",
+            "old": "        let mh = 0, ml = 0;\n        for (let i = 0; i < n * n; i++) { if (maps.zHi[i] > mh) mh = maps.zHi[i]; if (maps.zLo[i] > ml) ml = maps.zLo[i]; }\n",
+            "new": "        // fixed detector-signal scale (a Sr column of ~15 atoms: Z^1.7 N^0.85 and Z^1.2 N), not a per-frame maximum,\n        // so the exported signal grows with thickness and compares across specimens\n        const mh = 5000, ml = 1200;\n"
+          }
+        ],
+        "root_cause": "js/sim.js:399-403 computeSTEM divides the HAADF/ADF scattering maps by their per-frame maxima (mh, ml), so thickness and Z dependence of the absolute signal are removed; replaced with a fixed reference scale.",
+        "why": "Remove per-frame normalisation of the annular detector signal",
+        "action": "test_patch"
+      },
+      "result": {
+        "metric": -0.00929199173206452,
+        "within_tolerance": true,
+        "independent": {
+          "after": "PASS",
+          "checks": {
+            "witness": {
+              "metric": -0.2368238147869557,
+              "passed": true
+            },
+            "control": {
+              "metric": 0.032469842009505534,
+              "passed": true
+            }
+          }
+        },
+        "controls": {
+          "b0daa69e": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "4d863e45": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "640f304d": {
+            "passed": 9,
+            "indices": [
+              3,
+              4,
+              5,
+              9,
+              10,
+              11,
+              15,
+              16,
+              17
+            ]
+          },
+          "7be8b253": {
+            "passed": 9,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "86dc2a69": {
+            "passed": 8,
+            "indices": [
+              0,
+              1,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "00b9e378": {
+            "passed": 4,
+            "indices": [
+              8,
+              9,
+              10,
+              11
+            ]
+          },
+          "2f1ff8f1": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "a7dd62b7": {
+            "passed": 22,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              21,
+              22
+            ]
+          },
+          "e44e630d": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "3c1ad1b1": {
+            "passed": 7,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          }
+        },
+        "passed": true,
+        "diff": "--- a/js/sim.js\n+++ b/js/sim.js\n@@ -397,8 +397,9 @@\n       else {\n         // collection angles scale as 1/L: a longer true camera length than nominal means smaller angles\n         const f = clamp((S.detIn / S.profile.camLCal / S.alpha - 1) / 2, 0, 1);\n-        let mh = 0, ml = 0;\n-        for (let i = 0; i < n * n; i++) { if (maps.zHi[i] > mh) mh = maps.zHi[i]; if (maps.zLo[i] > ml) ml = maps.zLo[i]; }\n+        // fixed detector-signal scale (a Sr column of ~15 atoms: Z^1.7 N^0.85 and Z^1.2 N), not a per-frame maximum,\n+        // so the exported signal grows with thickness and compares across specimens\n+        const mh = 5000, ml = 1200;\n         src = new Float32Array(n * n);\n         for (let i = 0; i < n * n; i++) src[i] = (1 - f) * (maps.zLo[i] / (ml || 1)) + f * (maps.zHi[i] / (mh || 1));\n       }\n"
+      }
+    }
+  ],
+  "attempts": 1,
+  "lock": "70109a67a3524d08e740cc6aec4149629e27f024f86473507586e0c62190b34a",
+  "finished": true,
+  "sha256": "7949fb13f19799ac846f880d1dd3740d7f1bb295d49fee87dac61fcc0470cd12"
+}

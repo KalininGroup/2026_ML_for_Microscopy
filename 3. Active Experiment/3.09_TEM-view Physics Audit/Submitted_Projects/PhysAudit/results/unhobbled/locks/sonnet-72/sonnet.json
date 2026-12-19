@@ -1,0 +1,916 @@
+{
+  "schema": "unhobbled-repair-v3",
+  "key": "sonnet-72",
+  "model": "claude-sonnet-5-5",
+  "instructions": "You are a scientific software engineer fixing a verified physics or calibration bug in the\nopen-source TEM-view electron microscope simulator (JavaScript, under `js/`).\n\nAn independent black-box audit and peer review have confirmed the discrepancy described in the user message.\nWorkflow:\n1. Use `search_simulator_code` and `read_simulator_file` to find the relevant calculation or export in `js/`.\n2. Diagnose the root cause (citing file and line numbers).\n3. Submit a minimal, general, physically justified edit via `apply_fix`. Each call tests your edit on a\n   clean copy of TEM-view against the finding's reproduction, the independent witness and null control,\n   and the simulator regression suite.\n4. You have up to 16 rounds and 3 patch attempts. Batch independent searches/reads when convenient.\n5. Stop after a passing patch, OR call `finish` if reading the code shows the optical behavior is\n   intentional and only documentation/metadata (or no code edit) is appropriate.",
+  "initial": "{\"bug_title\":\"EELS meta \\\"t_over_lambda\\\" ignores collection angle β while the spectrum's plural scattering follows Malis λ(β)\",\"expected_vs_observed\":\"Si, 50 nm, 200 kV, direct detector, realistic=False. Spectrum log-ratio ln(It/I0) = 0.342 / 0.447 / 0.572 for β = 5 / 20 / 100 mrad, matching t/λ_Malis (50/144.1, 50/110.9, 50/87.5 = 0.347/0.451/0.571). Reported calibration['t_over_lambda'] stays 0.434 for all β (and equals the β=20 value ×1.04). Error −24% at β=100 mrad, +27% at β=5. At fixed β=20 the reported value is consistent with the spectrum over 80/200/300 kV and 50/100 nm (ratio 1.04). Reference: λ = 106F(E0/Em)/ln(2βE0/Em) (Malis et al. 1988).\",\"impact\":\"A student/analysis using the displayed t/λ as ground truth for log-ratio thickness gets a β-dependent mismatch of up to ~25–30%; it hides the β dependence of λ that the spectrum itself shows. Fix: compute meta t_over_lambda with the same β-dependent λ as the spectrum generator.\",\"measured_before_metric\":-0.2413138107827114,\"reproduction_script\":\"\\ntem.set(mode=\\\"eels\\\",specimen=\\\"si\\\",realistic=False,eels_range=\\\"low\\\",eels_dispersion=0.25,thickness_nm=50,kV=200,eels_beta_mrad=100,eels_detector=\\\"direct\\\",eels_current_pA=1)\\na=tem.acquire();S=np.array(a.arrays['spectrum'],float);c=a.meta['calibration']\\nE=c['energy_start_eV']+np.arange(len(S))*c['energy_eV_per_channel']\\nzl=S[(E>-4)&(E<3.5)].sum(); tot=S[E>-4].sum()\\ntl=np.log(tot/zl)\\nmetric=c['t_over_lambda']/tl-1\\nprint(tl,c['t_over_lambda'],metric,c['collection_semi_angle_mrad'])\\n\",\"reproduction_stdout\":\"0.5720415188363234 0.434 -0.2413138107827114 100\\n\",\"tolerance\":0.2}",
+  "tools": [
+    {
+      "name": "search_simulator_code",
+      "description": "Case-insensitive literal search across JavaScript files under js/.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "read_simulator_file",
+      "description": "Read lines from a JavaScript file under js/ (1-based start line, up to 55 lines).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "start",
+          "count",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "apply_fix",
+      "description": "Apply 1-12 exact text replacements to js/ files and run the physical validation and regression suite.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "old": {
+                  "type": "string"
+                },
+                "new": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "old",
+                "new"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "root_cause": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "edits",
+          "root_cause",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "finish",
+      "description": "Conclude if no code change is warranted or after summarizing the outcome.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": {
+    "max_tokens": 16384,
+    "output_config": {
+      "effort": "high"
+    },
+    "thinking": {
+      "type": "adaptive"
+    }
+  },
+  "rounds": 16,
+  "remaining": "2 patch attempts left.",
+  "receipts": [
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5exw7kueSFhMxuNxd1V",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 897,
+        "cache_read_input_tokens": 1149,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 897,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 154,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 3906,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01V57x6ifsL9QKkNKLYZLbTE",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "t_over_lambda",
+            "why": "find meta"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01X5KMeTk3guzTcsdZyY8unR",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "malis",
+            "why": "find lambda function"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "55517bac1e90eaf7eae0bdb880907740b257036813ea3685ba06d535272d50ae"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5ey7eWiyKc4S96bis7R",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 893,
+        "cache_read_input_tokens": 2046,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 893,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 198,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 4422,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01Weckb8qhscgybfS9mNr1kS",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "tau",
+            "why": "find tau computation in eels"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01XE3kRoo9wUNjAddGsuPHwg",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/physics.js",
+            "start": 20,
+            "count": 30,
+            "why": "lambda"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "0a435baf5cd40c1a6e1d5d3371febadfc0e750e3e7df3640e84f6b78069f6639"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5eyJRQxjgHzEXfi3i4e",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2518,
+        "cache_read_input_tokens": 2939,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2518,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 276,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 9353,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01XxsAjJF7eZRE1RA9KBjido",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/eels.js",
+            "start": 70,
+            "count": 20,
+            "why": "tauBetaFactor"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01X3BtaEivyJZWGkzMJ6SsGL",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "tauBetaFactor",
+            "why": "usages"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01L7sKM11mRfW93ijTzScgaj",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "imfp(",
+            "why": "usages"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "2d67112738c70221fd7f536ec2054c1b7e4d82b977ce0755fe02c1c1762945eb"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5eyVHmYYE9YDqyTr92M",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 3030,
+        "cache_read_input_tokens": 5457,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 3030,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 217,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 10295,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "text",
+          "text": "Now look at the meta in scripting.js and the sim.js area."
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_0136dCDbLBe5AtG61zTLTAui",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/scripting.js",
+            "start": 280,
+            "count": 25,
+            "why": "meta"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01XpNt6FjrZKdMg6LoK5sgDU",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "REF = ",
+            "why": "ref beta"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "4bc77a5f77c61441b7b8919add6e73eeabacf9dc8fca6e0b83bf82fd841da330"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5eyhJ5ahro2MDkYBHPG",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1901,
+        "cache_read_input_tokens": 8487,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1901,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 261,
+        "output_tokens_details": {
+          "thinking_tokens": 55
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 8216,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01HfUiF11fwRBmM4MCh9aSKp",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "collection_semi_angle_mrad",
+            "why": "find calibration meta"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_013AKvLGRBYrEReTnNVFvFuC",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 1328,
+            "count": 20,
+            "why": "context"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "48305d7feccdf706c455b6a341dbe57703ae308fd18e8f015c79d5793881bbbb"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5eyvJRAMxmnD7YWrPQW",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1343,
+        "cache_read_input_tokens": 10388,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1343,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 243,
+        "output_tokens_details": {
+          "thinking_tokens": 122
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 6831,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01HQmfWT1gRfq52qEnJPTRpL",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/export.js",
+            "start": 70,
+            "count": 26,
+            "why": "meta context"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "bff530413abf32a2cacf39d741150fdc36a2bbfeaa69955a8966c139168914b9"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5ezApnsbStJBvsqdvCp",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1645,
+        "cache_read_input_tokens": 11731,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1645,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 446,
+        "output_tokens_details": {
+          "thinking_tokens": 154
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 9750,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01GZV4MtJFgerrCp8L1HGQSs",
+          "name": "apply_fix",
+          "input": {
+            "edits": [
+              {
+                "file": "js/export.js",
+                "old": "t_over_lambda: +site.tau.toFixed(4),",
+                "new": "t_over_lambda: +sim.eelsModel(site).tau.toFixed(4),"
+              }
+            ],
+            "root_cause": "export.js:85 reported the raw reference-β (20 mrad) site.tau, whereas the spectrum generator (sim.eelsModel, sim.js:1335) scales tau by the Malis β-dependent factor tauBetaFactor and adds environment layers. Meta now uses the same model tau.",
+            "why": "Make the reported t/λ consistent with the spectrum's β-dependent λ."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "bb2a484056b5a7883e2df687156546f170eb7716fbc9531b582beed8f9bce1fc"
+    }
+  ],
+  "turns": [
+    {
+      "round": 1,
+      "tool_id": "toolu_01V57x6ifsL9QKkNKLYZLbTE",
+      "request": {
+        "query": "t_over_lambda",
+        "why": "find meta",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/export.js:85       detector: sim.eelsDet().label, probe_pixel: site.px, t_over_lambda: +site.tau.toFixed(4),",
+          "js/export.js:92 .E0, low_loss_exposure_s: S.eelsExpLow, low_loss_saturated_channels: sim.eels.low.ro.sat, thickness_t_over_lambda: sim.eels.low.tau });",
+          "js/footprint.js:298     ...(f.specimen ? { thickness_nm: r(f.specimen.thickness_A / 10), ...(f.specimen.tau != null ? { t_over_lambda: r(f.specimen.tau, 3) } : {}) } : {}),",
+          "js/scripting.js:294       t_over_lambda: bt.tau != null ? +bt.tau.toFixed(4) : null, tilt_deg: [this.S.tiltX, this.S.tiltY],"
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "tool_id": "toolu_01X5KMeTk3guzTcsdZyY8unR",
+      "request": {
+        "query": "malis",
+        "why": "find lambda function",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/footprint.js:153       if (p.recon === 'sirt') { parts.push(['SIRT update and normalisation', 2 * V * 4]); procFlops = p.iters * p.tilts * V * 8; }",
+          "js/insitu-cal.js:135 // residuals of one dataset (normalised by σ); positive quantities compared in log where σ is relative to them",
+          "js/insitu-cal.js:237   // uncertainty: J at the optimum, cov = (JᵀJ)⁻¹ (residuals are σ-normalised)",
+          "js/megalibrary.js:191   // back to the unrotated frame so the plane is in sample coordinates, normalised to the unit sphere",
+          "js/physics.js:29 // Inelastic mean free path (Malis et al.), nm. E0 in keV, beta in mrad.",
+          "js/specimage.js:73   // normalise: a \"typical\" atom (the scan mean composition) gives 1 detected X-ray per unit of XRAY_PER_ATOM"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01Weckb8qhscgybfS9mNr1kS",
+      "request": {
+        "query": "tau",
+        "why": "find tau computation in eels",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/acquire.js:25       png: this.mainCv.toDataURL('image/png'), png2: this.secCv.toDataURL('image/png'),",
+          "js/bias.js:93 export function vacuum(sol, tau) {",
+          "js/bias.js:94   const key = tau.toPrecision(3);",
+          "js/bias.js:104     const f = k ? Math.exp(-Math.PI * k * tau) / (Math.PI * k) : 0;",
+          "js/components.js:242     live: (S, sim) => (sim.si ? [['t/λ (field of view)', `${f2(sim.si.tauMean)}`]] : []),",
+          "js/eels.js:82 export function tauBetaFactor(kV, zeff, betaMrad) {",
+          "js/eels.js:88 // model = { tau, plasmons: [{Ep, G, frac}], edges: [{ edge, w, peaks? }]  (w = τ × atomic fraction),",
+          "js/eels.js:108 // edges. comps: [{ label, tau, plasmons: [{Ep, G, frac}], edges: [{ key | edge, frac }] }]. Returns a new model.",
+          "js/eels.js:111   const tau = model.tau + comps.reduce((a, c) => a + (c.tau || 0), 0);",
+          "js/eels.js:112   const pl = [...model.plasmons.map((p) => ({ ...p, frac: (p.frac * model.tau) / (tau || 1) }))];",
+          "js/eels.js:115     for (const p of c.plasmons ?? []) pl.push({ ...p, frac: (p.frac * (c.tau || 0)) / (tau || 1) });",
+          "js/eels.js:118       if (edge) edges.push({ edge, w: (c.tau || 0) * (e.frac ?? 1), peaks: e.peaks, label: c.label });",
+          "js/eels.js:121   return { ...model, tau, plasmons: pl, edges, components: [...(model.components ?? []), ...comps.map((c) => c.label)] };",
+          "js/eels.js:155   const tail = tailShare(m), tauPl = m.tau * (1 - tail) / Math.max(1e-9, m.plasmons.reduce((a, p) => a + p.frac, 0));",
+          "js/eels.js:161     for (const p of m.plasmons) v += tauPl * p.frac * plasmonDensity(E, p);",
+          "js/eels.js:162     v += m.tau * bgDensity(E, m);",
+          "js/eels.js:163     if (m.extraLoss) v += m.tau * m.extraLoss(E, 0.05);",
+          "js/eels.js:174   const P0 = Math.exp(-m.tau), Hr = new Float64Array(N), Hi = new Float64Array(N);",
+          "js/environment.js:43 // the gas column now (gas.js; specimenT for the gas temperature): { cell, pathA, col: { N, tau, transmitted, … } } or null",
+          "js/environment.js:69 .cell.gas].label}, ${g.cell.pMbar} mbar over ${(g.pathA / 1e4).toFixed(g.pathA > 1e6 ? 0 : 1)} µm`, tau: g.col.tauIn, plasmons: [{ Ep: 14, G: 10, frac: 1 }], edges: GAS.GASES[g.cell.gas].edges.map((e) => { const base = EDGES.find((x) => x.key === e.key); return base ? { ...e, edg",
+          "js/environment.js:70   if (tl > 0) out.push({ label: `liquid water, ${(tl / 10).toFixed(0)} nm`, tau: tl / (10 * imfp(kV, 7.4)), plasmons: [{ Ep: 21.4, G: 8, frac: 1 }], edges: [{ key: 'O', frac: 1 }] });",
+          "js/environment.js:72   const w = W.w, tau = W.total / (10 * imfp(kV, w.zeff));"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01XE3kRoo9wUNjAddGsuPHwg",
+      "request": {
+        "file": "js/physics.js",
+        "start": 20,
+        "count": 30,
+        "why": "lambda",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "20   return ((2 * Math.PI) / (wavelength(kV) * V)) * (MC2 + V) / (2 * MC2 + V);\n21 }\n22 // Optimum defocus mirrors the sign of Cs: positive Cs wants underfocus (atoms dark), negative Cs wants\n23 // overfocus (negative-Cs imaging, atoms bright). Cs = 0 gives no phase contrast at any single optimum.\n24 export const scherzerDefocus = (CsA, lam) => -1.2 * Math.sign(CsA) * Math.sqrt(Math.abs(CsA) * lam);\n25 export const probeDefocus = (CsA, lam) => -0.75 * Math.sign(CsA) * Math.sqrt(Math.abs(CsA) * lam);\n26 export const pointResolution = (CsA, lam) => 0.66 * Math.pow(Math.abs(CsA), 0.25) * Math.pow(lam, 0.75);\n27 export const infoLimit = (lam, focalSpread) => Math.sqrt((Math.PI * lam * focalSpread) / 2);\n28 \n29 // Inelastic mean free path (Malis et al.), nm. E0 in keV, beta in mrad.\n30 export function imfp(kV, zeff, betaMrad = 20) {\n31   const F = (1 + kV / 1022) / Math.pow(1 + kV / 511, 2);\n32   const Em = 7.6 * Math.pow(zeff, 0.36);\n33   return (106 * F * kV) / (Em * Math.log((2 * betaMrad * kV) / Em));\n34 }\n35 \n36 // ---------------------------------------------------------------- random\n37 export function mulberry32(a) {\n38   return function () {\n39     a |= 0; a = (a + 0x6d2b79f5) | 0;\n40     let t = Math.imul(a ^ (a >>> 15), 1 | a);\n41     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;\n42     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;\n43   };\n44 }\n45 function hash2(i, j, s) {\n46   let h = (Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(s, 1442695041)) | 0;\n47   h = Math.imul(h ^ (h >>> 13), 1274126177);\n48   h ^= h >>> 16;\n49   return h >>> 0;"
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_01XxsAjJF7eZRE1RA9KBjido",
+      "request": {
+        "file": "js/eels.js",
+        "start": 70,
+        "count": 20,
+        "why": "tauBetaFactor",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "70 export function relativistic(kV) {\n71   const gamma = 1 + (kV * 1e3) / M0C2, beta2 = 1 - 1 / (gamma * gamma);\n72   return { gamma, beta2, T: 0.5 * M0C2 * beta2 }; // T = m₀v²/2 (eV), the \"T\" of the Bethe formula\n73 }\n74 export const thetaE = (E, kV) => { const r = relativistic(kV); return Math.max(E, 0.5) / (2 * r.gamma * r.T); }; // rad\n75 export const angularFactor = (E, kV, betaMrad) => Math.log(1 + ((betaMrad * 1e-3) / thetaE(E, kV)) ** 2);\n76 // relative to the reference conditions; 1/v² of the Bethe prefactor included\n77 export function crossFactor(E, kV, betaMrad) {\n78   const r = relativistic(kV), r0 = relativistic(REF.kV);\n79   return (angularFactor(E, kV, betaMrad) / angularFactor(E, REF.kV, REF.beta)) * (r0.beta2 / r.beta2);\n80 }\n81 // t/λ scales with β through the inelastic mean free path, λ ∝ 1 / ln(2βE₀/E_m), E_m = 7.6 Z^0.36 eV\n82 export function tauBetaFactor(kV, zeff, betaMrad) {\n83   const Em = 7.6 * Math.pow(zeff || 10, 0.36), f = (b) => Math.log(Math.max(1.0001, (2 * b * kV) / Em));\n84   return f(betaMrad) / f(REF.beta);\n85 }\n86 \n87 // ---------------------------------------------------------------- model\n88 // model = { tau, plasmons: [{Ep, G, frac}], edges: [{ edge, w, peaks? }]  (w = τ × atomic fraction),\n89 //           extraLoss?(E, res), kV, beta, zlp: zlpParams(...), realistic, bg: { amp, s } }"
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_01X3BtaEivyJZWGkzMJ6SsGL",
+      "request": {
+        "query": "tauBetaFactor",
+        "why": "usages",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/eels.js:82 export function tauBetaFactor(kV, zeff, betaMrad) {",
+          "js/sim.js:1335     const S = this.S, spec = this.spec, zeff = spec.zeff ?? 10, tau = site.tau * EELS.tauBetaFactor(S.kV, zeff, S.eelsBeta), ctx = { q: spec.dmg ?? 0, T: this.temp() };"
+        ]
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_01L7sKM11mRfW93ijTzScgaj",
+      "request": {
+        "query": "imfp(",
+        "why": "usages",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/components.js:95     live: (S, sim) => [['Thickness', `${S.thick} nm`], ['t/λ (approx.)', `${f2((S.thick) / P.imfp(S.kV, sim.spec.zeff))}`], ['Dose', `${Math.round(S.dose).toLocaleString()} e⁻/Å²`], ['Tilt', `${f2(S.tiltX)}°, ${f2(S.tiltY)}°`]],",
+          "js/environment.js:70   if (tl > 0) out.push({ label: `liquid water, ${(tl / 10).toFixed(0)} nm`, tau: tl / (10 * imfp(kV, 7.4)), plasmons: [{ Ep: 21.4, G: 8, frac: 1 }], edges: [{ key: 'O', frac: 1 }] });",
+          "js/environment.js:72   const w = W.w, tau = W.total / (10 * imfp(kV, w.zeff));",
+          "js/environment.js:88   return 1 - Math.exp(-(W ? W.total / (13 * imfp(kV, W.w.zeff)) : 0) - tl / (13 * imfp(kV, 7.4)) - (g ? g.col.tauEl : 0));",
+          "js/explain.js:180       const imfp = P.imfp(S.kV, spec.zeff);",
+          "js/explain.js:258 lurs detail. HRTEM and EELS want samples thinner than one inelastic mean free path (~${Math.round(P.imfp(S.kV, spec.zeff))} nm here)${tau ? `; this is t/λ ≈ ${f2(tau)}` : ''}. A thicker crystal also has to be aligned more precisely.`];",
+          "js/explain.js:447   rows.push(['Inelastic mean free path', `${Math.round(P.imfp(S.kV, sim.spec.zeff))} nm`]);",
+          "js/main.js:348     const tb = LIQ.temBlur(n.tA, n.below, S.kV, { Cc: (S.profile.Cc ?? 1.4) * 1e7, lambdaA: 10 * P.imfp(S.kV, 7.4) });",
+          "js/physics.js:30 export function imfp(kV, zeff, betaMrad = 20) {",
+          "js/physics.js:294       let s = t / (10 * imfp(kV, 6));",
+          "js/physics.js:295 = (x - p.x) ** 2 + (y - p.y) ** 2; if (d2 < p.r * p.r) s += (2 * Math.sqrt(p.r * p.r - d2)) / (10 * imfp(kV, 79)); }",
+          "js/physics.js:327     tauAt(x, y, t, kV) { return t / (10 * imfp(kV, x > bnd(y) ? 10.8 : 14)); },",
+          "js/physics.js:371     tauAt(x, y, t, kV) { return t / (10 * imfp(kV, 24)); },",
+          "js/physics.js:438     tauAt(x, y, t, kV) { return (LAYER * layers(x, y) + (contam(x, y) ? 4 : 0)) / (10 * imfp(kV, 6)); },",
+          "js/physics.js:516     tauAt(x, y, t, kV) { return (x < edge(y) ? SUP : t) / (10 * imfp(kV, 8)); },",
+          "js/physics.js:588     tauAt(x, y, t, kV) { return (t + (x < edge(y) ? CF : 0)) / (10 * imfp(kV, 7)); },",
+          "js/physics.js:633     tauAt(x, y, t, kV) { const p = this.cur?.p; return t / (10 * imfp(kV, 10)) + this.partT(x, y) / (10 * imfp(kV, p ? ML.meanZ(p.comp) : 50)); },",
+          "js/physics.js:828     tauAt(x, y, t, kV) { return t / (10 * imfp(kV, 6)) + (this.thicknessAt(x, y, 0)) / (10 * imfp(kV, zbar)); },",
+          "js/physics.js:876       tauAt(x, y, t, kV) { return Math.max(t, this.columnA(x, y)) / (10 * imfp(kV, 7)); },",
+          "js/physics.js:974     tauAt(x, y, t, kV) { return Math.max(0, t - spec.voidAt(x, y)) / (10 * imfp(kV, 14)); },",
+          "js/physics.js:1134     tauAt(x, y, t, kV) { let s = 30 / (10 * imfp(kV, 6)); for (const c of cubes) if (inCube(c, x, y)) s += c.e / (10 * imfp(kV, cfg.zeff)); return s; },",
+          "js/sim.js:1129 t b = LIQ.temBlur(L.tA, L.below, this.S.kV, { Cc: (this.S.profile.Cc ?? 1.4) * 1e7, lambdaA: 10 * P.imfp(this.S.kV, 7.4) });"
+        ]
+      }
+    },
+    {
+      "round": 4,
+      "tool_id": "toolu_0136dCDbLBe5AtG61zTLTAui",
+      "request": {
+        "file": "js/scripting.js",
+        "start": 280,
+        "count": 25,
+        "why": "meta",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "280     }\n281     if (apply) { this.guard(); S.plan = { ...S.plan, [t]: { ...(S.plan?.[t] ?? {}), ...plan } }; this.h.refresh?.(); }\n282     const merged = { ...(S.plan?.[t] ?? {}), ...plan };\n283     return fpSummary(footprintFor({ ...S, mode: t, plan: { ...S.plan, [t]: merged } }, this.sim, this.h.vram ? { vram_bytes: this.h.vram } : {}));\n284   }\n285 \n286   // the specimen as a 3D structure (structure.js): atoms in the region around the stage, formula, size, and the\n287   // thickness along the beam including the goniometer tilt (the number footprint() uses)\n288   structure() {\n289     const st = buildStructure(this.S, this.sim), bt = beamThickness(this.S, this.sim);\n290     return {\n291       name: st.name, kind: st.kind, atoms_in_view: st.total, atoms_drawn: st.count, formula: st.formula,\n292       species: Object.fromEntries(st.species.filter((s) => s.count).map((s) => [s.label, s.count])),\n293       size_nm: st.box.map((v) => +(v / 10).toFixed(3)), thickness_nm: +(bt.t_A / 10).toFixed(3), flat_thickness_nm: +(bt.slab_A / 10).toFixed(3),\n294       t_over_lambda: bt.tau != null ? +bt.tau.toFixed(4) : null, tilt_deg: [this.S.tiltX, this.S.tiltY],\n295       materials: [...st.voxels.map((v) => v.name), ...new Set(st.shells.map((s) => s.label))], notes: st.notes,\n296     };\n297   }\n298 \n299   // the EELS spectrum (and the low-loss one with Dual EELS) as EMSA/MSA text, for HyperSpy or DigitalMicrograph\n300   export_msa({ steps } = {}) {\n301     if (this.S.mode !== 'eels') throw new Error('export_msa needs EELS mode: set(mode=\"eels\")');\n302     this.settle(steps ?? 6);\n303     const S = this.S, sim = this.sim, e = sim.eels, a = sim.accE, real = S.clarity === 'real';\n304     const one = (sp, acc, fr, t, tag) => toMSA(real && fr ? Float32Array.from(acc, (v) => v / fr) : Float32Array.from(sp.ro.ro), {"
+      }
+    },
+    {
+      "round": 4,
+      "tool_id": "toolu_01XpNt6FjrZKdMg6LoK5sgDU",
+      "request": {
+        "query": "REF = ",
+        "why": "ref beta",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/eels.js:16 export const REF = { kV: 200, beta: 20 };",
+          "js/ide.js:24 const loadCss = (href) => { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = href; document.head.appendChild(l); };",
+          "js/ide.js:78 ode()], { type: 'text/x-python' }), u = URL.createObjectURL(b), l = document.createElement('a'); l.href = u; l.download = 'temview_script.py'; l.click(); setTimeout(() => URL.revokeObjectURL(u), 1000); }",
+          "js/insitu-cal.js:287 function userDataset(S, { rows = [], targets = [], fitKeys, id = 'mine', title = 'My measurements', ref = '' } = {}) {",
+          "js/main.js:182 const shortRef = (d) => (d?.ref ? `${d.ref.split(',')[0].split(' ')[0]} ${d.ref.match(/(19|20)\\d\\d/)?.[0] ?? ''}`.trim() : d?.title ?? '');",
+          "js/main.js:1606   a.href = URL.createObjectURL(blob); a.download = name;",
+          "js/main.js:1778   if (SUPPORT.coffee) { $('#btnCoffee').href = SUPPORT.coffee; $('#btnCoffee').hidden = false; }",
+          "js/scenarios.js:27   const ref = refMrad * 1e-3; let m = 0;",
+          "js/scenarios.js:33   const z = { A1: 0, A1a: 0, B2: 0, B2a: 0, A2: 0, A2a: 0, A3: 0, A3a: 0 }, ref = refMrad * 1e-3;",
+          "js/scenarios.js:91       const { S, sim } = api, ab = sim.abA(), ref = sc.target.flat_mrad;",
+          "js/spa.js:45   const v = renderParts(N, px, betaGalParts()), ref = apoferritin(N, px);",
+          "js/spa.js:131 export function sampleView(rng, pref = 0, spread = 10) {"
+        ]
+      }
+    },
+    {
+      "round": 5,
+      "tool_id": "toolu_01HfUiF11fwRBmM4MCh9aSKp",
+      "request": {
+        "query": "collection_semi_angle_mrad",
+        "why": "find calibration meta",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/export.js:84       collection_semi_angle_mrad: S.eelsBeta, convergence_semi_angle_mrad: S.alpha, beam_energy_keV: S.kV, source: S.eelsSource, zero_loss_fwhm_eV: +z.fwhm.toFixed(4),"
+        ]
+      }
+    },
+    {
+      "round": 5,
+      "tool_id": "toolu_013AKvLGRBYrEReTnNVFvFuC",
+      "request": {
+        "file": "js/sim.js",
+        "start": 1328,
+        "count": 20,
+        "why": "context",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "1328     for (const e of si.els) { comp[e.key] = (comp[e.key] || 0) + e.map[k]; tot += e.map[k]; }\n1329     for (const key in comp) comp[key] /= tot || 1;\n1330     return { tau: si.tau[k], comp, px: [i, j] };\n1331   }\n1332   // the single-scattering model for a site: specimen plasmons, the β- and kV-dependent cross-sections, the\n1333   // specimen's own ELNES (with its damage state), plus extra layers from addInelasticComponents (in situ)\n1334   eelsModel(site) {\n1335     const S = this.S, spec = this.spec, zeff = spec.zeff ?? 10, tau = site.tau * EELS.tauBetaFactor(S.kV, zeff, S.eelsBeta), ctx = { q: spec.dmg ?? 0, T: this.temp() };\n1336     const edges = [];\n1337     const oLeft = this.gasSt?.xi && S.spec === 'sto' ? 1 - 0.15 * this.gasSt.xi : 1;\n1338     for (const ed of P.EDGES) { const c = (site.comp[ed.key] ?? 0) * (ed.key === 'O' ? oLeft : 1); if (c) edges.push({ edge: ed, w: tau * c, peaks: spec.elnes?.[ed.key]?.(ctx) }); }\n1339     const m = { tau, plasmons: spec.plasmon, edges, extraLoss: spec.extraLoss ? (E, r) => spec.extraLoss(E, r) : null, kV: S.kV, beta: S.eelsBeta, zlp: this.zlp(), realistic: S.clarity === 'real', bg: { amp: 0.012, s: 3.1 } };\n1340     return EELS.addInelasticComponents(m, [...ENV.inelastic(S, S.kV, this.liq), ...(this.inelastic ?? [])]); // the environment's windows, then any other layers\n1341   }\n1342   // In situ hook (M13–M15): extra inelastic layers in the beam path, e.g. windows, water, gas:\n1343   // [{ label, tau, plasmons: [{Ep, G, frac}], edges: [{ key, frac, name? }] }]\n1344   addInelasticComponents(list = []) { this.inelastic = list; this.stale.eels = 1; }\n1345 \n1346 \n1347   // One recorded spectrum on the 2048-channel detector, starting at E0 (eV), with the zero loss shifted by sh:"
+      }
+    },
+    {
+      "round": 6,
+      "tool_id": "toolu_01HQmfWT1gRfq52qEnJPTRpL",
+      "request": {
+        "file": "js/export.js",
+        "start": 70,
+        "count": 26,
+        "why": "meta context",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "70     for (const [sym, map] of Object.entries(sim.acc?.maps ?? {})) arrays[`map_${sym}`] = A(map, [sim.si.n, sim.si.n], 'counts');\n71     cal.map_pixel_A = sim.si?.dx;\n72   } else if ((m === 'eds' || m === 'eels') && S.siView === 'si' && sim.siAcq?.rows && sim.siAcq.plan.mode === m) {\n73     // the recorded spectrum image: [y, x, channel] counts, with HyperSpy-style axes\n74     const r = SPI.siArrays(sim.siAcq);\n75     arrays.spectrum_image = A(r.data, r.shape, m === 'eels' ? 'electrons per channel' : 'X-ray counts per channel');\n76     arrays.mean_spectrum = A(SPI.meanSpectrum(sim.siAcq), [sim.siAcq.plan.nch], 'mean counts per channel');\n77     Object.assign(cal, r.calibration, { complete: sim.siAcq.done && sim.siAcq.rows === sim.siAcq.plan.n });\n78   } else if (m === 'eels' && sim.eels) {\n79     const rec = (acc, fr, sp) => (acc && fr ? acc.map((v) => v / fr) : sp);\n80     arrays.spectrum = A(rec(sim.accE?.spec, sim.accE?.frames, sim.eels.ro.ro), [sim.eels.nb], 'electrons per channel per readout');\n81     Object.assign(cal, { energy_start_eV: sim.eels.E0, energy_eV_per_channel: sim.eels.dE, exposure_s: S.eelsExp, probe_current_pA: S.eelsCurrent, saturated_channels: sim.eels.ro.sat, readouts: sim.accE?.frames ?? 0, map_pixel_A: sim.si?.dx });\n82     const site = sim.eelsSite(), z = sim.zlp();\n83     Object.assign(cal, {\n84       collection_semi_angle_mrad: S.eelsBeta, convergence_semi_angle_mrad: S.alpha, beam_energy_keV: S.kV, source: S.eelsSource, zero_loss_fwhm_eV: +z.fwhm.toFixed(4),\n85       detector: sim.eelsDet().label, probe_pixel: site.px, t_over_lambda: +site.tau.toFixed(4),\n86       // the same information in HyperSpy's layout (signal axis and Acquisition_instrument.TEM), for hs.signals.EELSSpectrum\n87       hyperspy: { axes: [{ name: 'Energy loss', units: 'eV', offset: sim.eels.E0 + sim.eels.dE / 2, scale: sim.eels.dE, size: sim.eels.nb }], signal_type: 'EELS',\n88         Acquisition_instrument: { TEM: { beam_energy: S.kV, convergence_angle: S.alpha, Detector: { EELS: { collection_angle: S.eelsBeta, exposure: S.eelsExp } } } } },\n89     });\n90     if (sim.eels.low) {\n91       arrays.spectrum_low_loss = A(rec(sim.accE?.low, sim.accE?.framesLow, sim.eels.low.ro.ro), [sim.eels.nb], 'electrons per channel per readout');\n92       Object.assign(cal, { dual_eels: true, low_loss_start_eV: sim.eels.low.E0, low_loss_exposure_s: S.eelsExpLow, low_loss_saturated_channels: sim.eels.low.ro.sat, thickness_t_over_lambda: sim.eels.low.tau });\n93     }\n94     if (sim.eels.map) arrays.map = A(sim.eels.map, [sim.si.n, sim.si.n], 'window signal');\n95   } else if (m === 'oah' && sim.oah.disp) {"
+      }
+    },
+    {
+      "round": 7,
+      "tool_id": "toolu_01GZV4MtJFgerrCp8L1HGQSs",
+      "request": {
+        "edits": [
+          {
+            "file": "js/export.js",
+            "old": "t_over_lambda: +site.tau.toFixed(4),",
+            "new": "t_over_lambda: +sim.eelsModel(site).tau.toFixed(4),"
+          }
+        ],
+        "root_cause": "export.js:85 reported the raw reference-β (20 mrad) site.tau, whereas the spectrum generator (sim.eelsModel, sim.js:1335) scales tau by the Malis β-dependent factor tauBetaFactor and adds environment layers. Meta now uses the same model tau.",
+        "why": "Make the reported t/λ consistent with the spectrum's β-dependent λ.",
+        "action": "apply_fix"
+      },
+      "result": {
+        "metric": -0.04009506154731912,
+        "within_tolerance": true,
+        "independent": {
+          "after": "PASS",
+          "checks": {
+            "witness": {
+              "metric": -0.01546176630038254,
+              "passed": true
+            },
+            "control": {
+              "metric": -0.038826834497410756,
+              "passed": true
+            }
+          }
+        },
+        "controls": {
+          "b0daa69e": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "4d863e45": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "640f304d": {
+            "passed": 9,
+            "indices": [
+              3,
+              4,
+              5,
+              9,
+              10,
+              11,
+              15,
+              16,
+              17
+            ]
+          },
+          "7be8b253": {
+            "passed": 9,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "86dc2a69": {
+            "passed": 8,
+            "indices": [
+              0,
+              1,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "00b9e378": {
+            "passed": 4,
+            "indices": [
+              8,
+              9,
+              10,
+              11
+            ]
+          },
+          "2f1ff8f1": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "a7dd62b7": {
+            "passed": 22,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              21,
+              22
+            ]
+          },
+          "e44e630d": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "3c1ad1b1": {
+            "passed": 7,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          }
+        },
+        "passed": true,
+        "diff": "--- a/js/export.js\n+++ b/js/export.js\n@@ -82,7 +82,7 @@\n     const site = sim.eelsSite(), z = sim.zlp();\n     Object.assign(cal, {\n       collection_semi_angle_mrad: S.eelsBeta, convergence_semi_angle_mrad: S.alpha, beam_energy_keV: S.kV, source: S.eelsSource, zero_loss_fwhm_eV: +z.fwhm.toFixed(4),\n-      detector: sim.eelsDet().label, probe_pixel: site.px, t_over_lambda: +site.tau.toFixed(4),\n+      detector: sim.eelsDet().label, probe_pixel: site.px, t_over_lambda: +sim.eelsModel(site).tau.toFixed(4),\n       // the same information in HyperSpy's layout (signal axis and Acquisition_instrument.TEM), for hs.signals.EELSSpectrum\n       hyperspy: { axes: [{ name: 'Energy loss', units: 'eV', offset: sim.eels.E0 + sim.eels.dE / 2, scale: sim.eels.dE, size: sim.eels.nb }], signal_type: 'EELS',\n         Acquisition_instrument: { TEM: { beam_energy: S.kV, convergence_angle: S.alpha, Detector: { EELS: { collection_angle: S.eelsBeta, exposure: S.eelsExp } } } } },\n"
+      }
+    }
+  ],
+  "attempts": 1,
+  "lock": "c1fe5766ce1bded48a6b39371918bc888e963a9fcc9a46b024fd20d24c280b4e",
+  "finished": true,
+  "sha256": "f3ed7c7e7493bef736c89e2daf1950a10f7dd50a8eecd2b86fc064f610478c61"
+}

@@ -1,0 +1,98 @@
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=1.7cm,top=1.2cm,bottom=0.9cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,graphicx,booktabs,xcolor,enumitem,caption}
+\usepackage[hidelinks]{hyperref}
+\definecolor{accent}{HTML}{A31515}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\setlist{nosep,leftmargin=1.2em}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\section}[1]{\par\medskip{\large\bfseries\color{accent}#1}\par\smallskip}
+\newcommand{\todo}[1]{\colorbox{yellow}{\textbf{#1}}}
+\pagestyle{plain}
+\setlength{\textfloatsep}{8pt}
+\begin{document}
+{\LARGE\bfseries Nanotube diameters and lengths with little microscope time}\par\smallskip
+{\small Challenge 3.6 (C.~Brown, University of Central Florida) \quad Team: UCMerced-Team \quad Code: \href{https://github.com/teolima99/UCMerced-Team-microscopy-hackathon-3/tree/main/challenges/c3_06_nanotube_diameters}{GitHub folder}}\par
+\medskip
+\textbf{In one sentence:} how soon can an automatic microscope know the diameters and lengths of the tubes in a sample? \textbf{Diameter:} off by 0.28\,nm after 30 seconds (a plain histogram of the same tubes needs 120\,s for that) and by 0.22\,nm after 300\,s, like the histogram. The head start at 30\,s comes from the catalyst-to-diameter rule (diameter 0.85 times the catalyst particle), a recipe of the simulator that a real reactor would need calibrated; our method without this starting guess was not measured (the histogram, which uses none, is at 0.48\,nm). \textbf{Length:} off by 19\,\% after 30\,s and 15\,\% after 300\,s, against 27\,\% from the reactor log without a microscope.
+
+\textbf{Where it fails:} for tubes longer than about 1.2\,\textmu m (13 samples of 25) the images add nothing to the log (19\,\% with or without them). For short tubes our method gains time only: after 300\,s the plain histogram is as good (both 10\,\%). In one sample wrong readings ruin the diameters (1.17\,nm). \textbf{Status:} works in simulation. The challenge provides a simulator, not an instrument: every image here is simulated.
+
+\section{The problem}
+Diameter sets the band gap of semiconducting nanotubes, and so the light they absorb. After each synthesis a grower needs the distribution of diameters and lengths, which today means measuring tubes one by one in a transmission electron microscope (TEM). The challenge: choose where to look and at what magnification, and give good distributions as early as possible. The score is the \emph{Wasserstein distance}: how far the estimated distribution is from the true one. Low is good. Data: 33 training samples and 25 evaluation samples from other syntheses, all simulated.
+
+\section{What we did}
+\begin{enumerate}
+\item \textbf{Before any image:} the reactor log (the record of the synthesis) gives the size of the catalyst particles, the seeds the tubes grow from. In the training samples the main diameter is 0.85 times that size.
+\item \textbf{Look wide, then close:} a wide view about 4\,\textmu m across finds the tubes; each is measured in a close view of about 2\,s. Tubes thicker than 6.3\,nm are read in the wide view.
+\item \textbf{Read the images:} a neural network marks tubes and \emph{bundles} (several tubes stuck side by side) and gives a diameter with its uncertainty. It was trained only on random specimens of ours.
+\item \textbf{Combine:} log and measurements are joined by Bayesian inference (the log is the starting guess, each measurement updates it), which knows that thin tubes are often missed and bundles read badly.
+\item \textbf{Lengths,} from the same wide views, no extra time: we follow the centre line of each marked tube from end to end. Tubes cut by the edge of the view, or read as thinner than 2\,nm (seen in pieces), are not used. Long tubes seldom fit in the view; the inference corrects for this and starts from growth time and feed in the log.
+\end{enumerate}
+
+\section{Results}
+Mean error on the 25 evaluation samples, with the agent and the length method fixed beforehand. Lengths in \% of the median length of the sample; the limit of 1.2\,\textmu m was already used on the training samples.
+
+\begin{center}\footnotesize\setlength{\tabcolsep}{5pt}\vspace{-4pt}
+\begin{tabular}{lcccc}
+\toprule
+Microscope time & 30\,s & 60\,s & 120\,s & 300\,s\\
+\midrule
+\multicolumn{5}{l}{\emph{Diameter (nm)}}\\
+\textbf{Our method} & \textbf{0.283} & \textbf{0.265} & \textbf{0.219} & 0.219\\
+Histogram of the same tubes & 0.483 & 0.405 & 0.288 & 0.227\\
+Reactor log only, no microscope & 0.433 & 0.433 & 0.433 & 0.433\\
+\midrule
+\multicolumn{5}{l}{\emph{Length (\%), all 25 samples}}\\
+\textbf{Our method} & \textbf{19.4} & \textbf{16.5} & \textbf{16.4} & \textbf{14.9}\\
+Histogram of the lengths read & 35.5 & 31.8 & 37.1 & 26.3\\
+Our method without the log & 35.4 & 28.8 & 29.0 & 15.2\\
+Reactor log only & 26.8 & 26.8 & 26.8 & 26.8\\
+Simple choice: log if it predicts over 1.2\,\textmu m, else histogram & 27.1 & 22.9 & 20.4 & 14.7\\
+\midrule
+\textbf{Short, under 1.2\,\textmu m (12), our method} & \textbf{18.7} & \textbf{13.0} & \textbf{12.1} & \textbf{10.1}\\
+\quad Histogram / log & 31.4 / 35.5 & 22.5 / 35.5 & 18.6 / 35.5 & 9.7 / 35.5\\
+\textbf{Long, over 1.2\,\textmu m (13), our method} & \textbf{20.0} & \textbf{19.7} & \textbf{20.4} & \textbf{19.4}\\
+\quad Histogram / log & 39.2 / 18.9 & 40.3 / 18.9 & 54.2 / 18.9 & 41.6 / 18.9\\
+\bottomrule
+\end{tabular}\vspace{-4pt}
+\end{center}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.84\linewidth]{result.png}
+\caption{All simulated (organisers' simulator and samples, C.~Brown's group, UCF, GPL-3.0). Top: what is read, with the true value. S25 has the median length error, but it is an easier example than usual: its tubes are thick and the four readings shown are within 1\,\%. S2 has the largest length error, S18 the largest diameter error. Bottom: errors; the length curves are the mean of short and long samples, which behave differently (table).}
+\end{figure}
+
+\begin{itemize}
+\item \textbf{Diameter: the gain is time.} At 300\,s there is no gain over the histogram on average, and in 8 samples of 25 the log alone was better than our answer.
+\item \textbf{Length: who makes the gain.} For short tubes, the images: log and images together are better than either alone up to 120\,s, and at 300\,s the histogram is enough. For long tubes, the log: without it our method has 42\,\% at 120\,s and comes near the log only at 300\,s (21\,\%). The simple choice, made after we saw these results, is as good as our method at 300\,s; our lead over it is clear at 30 and 60\,s (8 and 6 points) and not certain at 120\,s.
+\item \textbf{The histogram had a fair chance.} It uses tubes read as thicker than 2\,nm, and the log where none is read yet (4 samples at 30\,s, 3 at 60\,s). Six other limits from 0 to 4\,nm give at best 33, 32, 28 and 27\,\%; corrected for cut tubes it has 23\,\% at 300\,s.
+\item \textbf{Single tubes.} On the training samples, 87\,\% of 656 whole tubes read as thicker than 2\,nm were within 20\,\% of the true length. Thinner ones: 20\,\%. Ten wide views alone (30\,s, no close views) give lengths at 16\,\%.
+\end{itemize}
+
+\textbf{Where it fails.} Sample S18: the log was right (0.03\,nm), the images made it worse (1.17\,nm at 300\,s). The cause: six bundles of 8 to 34 thin tubes were read in the wide view as single tubes of 6 to 13\,nm, and no close view checked them.
+
+\textbf{An optional guard, off by default,} accepts thick readings from the wide view only after three close views agree. \textbf{No number in the table or the figure uses it.} We made it after S18 had failed, so S18 is not a fair test of it. On evaluation samples S1 to S20 (the last five were not run) it takes S18 at 300\,s from 1.32 (second run) to 0.08\,nm. Without S18 the mean goes from 0.164 to 0.149\,nm at 300\,s, but from 0.232 to 0.281 at 30\,s: it costs time at the start, and the challenge asks for a good answer early. So it stays off.
+
+\section{Why we believe it}
+\begin{itemize}
+\item The evaluation samples come from other syntheses; the settings of the length method were fixed on the training samples before the evaluation ones were run. The network never saw the organisers' specimens.
+\item A second run of the 25 samples on another computer gave diameter errors of 0.289, 0.264, 0.213 and 0.224\,nm: the means agree, single samples moved by up to 0.14\,nm. S18 failed again (1.32).
+\item Thin tubes lost and thick ones noticed more easily are known from real TEM work (Castan et al.\ 2020).
+\end{itemize}
+
+\section{Limits and open questions}
+\begin{itemize}
+\item \textbf{The knowledge comes from the simulator's recipes:} the 0.85 law, the statistics of bundles, the growth law of the length, and one length distribution for thin and thick tubes of a sample. That a tube is about as wide as its catalyst particle is an assumption we did not check on real growth. \textbf{Please check first:} the factor 0.85 for a given reactor; it has to be measured there.
+\item \textbf{Long and thin tubes.} 59\,\% of the marked tubes over 2\,nm were cut by the edge. The correction removes most of the lean to short lengths (training samples over 1.2\,\textmu m: from $-12$\,\% to $-4$\,\%) but does not lower the mean error (13\,\% with or without it, all training samples). A lower magnification was not tried.
+\item \textbf{Crossing tubes} can be joined or cut short. In the view of a crowded sample (S9) we looked at, almost all tubes merge into one object that cannot be used.
+\item \textbf{The histograms are our own baselines:} they use our network and our choice of tubes. The organisers give no reference agent and no score for lengths.
+\item \textbf{Beam damage is not considered.} In reality thin tubes are destroyed first. The organisers' encrypted test set was not used.
+\end{itemize}
+
+\section{Sources and credits}
+{\footnotesize \href{https://github.com/cab-ucf/tem_sim}{Simulator} and \href{https://github.com/cab-ucf/tem_cnt_data}{samples}: C.~Brown's group, University of Central Florida (GPL-3.0). Biases of counting tubes in TEM: \href{https://arxiv.org/abs/2010.00835}{Castan et al.\ 2020}.}
+ {\scriptsize\textit{Use of AI:} the code, the analyses and this text were written with an AI coding assistant (Claude Opus 5.5, Anthropic), directed by the team; the team set the goals, reviewed the results and approved this write-up.}
+\end{document}

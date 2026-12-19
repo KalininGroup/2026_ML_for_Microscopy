@@ -1,0 +1,62 @@
+{
+  "matrix": {
+    "sonnet": "6fe1ad048af143eb610a6f38a9251358e2eb62fb951b5cb1999da994838887a2",
+    "opus": "11b04bc6141a8f157e24d5598b44cc91470132a8a11a14e044cead7a0f5cc0d8",
+    "fable": "459e73d33af18bf1c25e33dde04122e0ef66966b2c4815a2e9408f16d29af785"
+  },
+  "key": "sonnet-37",
+  "pin": "54f8bba11a448ea0872020695580ede2923d27b8",
+  "review_sha256": "5ea7ec26a7d986e2c3fa827024f7a367ba8c6bca2f1aa9a37a04951442e34898",
+  "finding": {
+    "hypothesis_id": "H1",
+    "title": "Focal spread over-weights objective-current instability by the relativistic factor (+16% at 200 kV)",
+    "expected_vs_observed": "Metric=(Δ_reported−Δ_theory)/Δ_theory, null 0, tol 0.1. Theory: Δ=Cc·sqrt[(fσE/E)²+(fσV/V)²+(2σI/I)²], f=(1+E/m0c²)/(1+E/2m0c²)=1.163 at 200 kV (δf/f=2δI/I has no f). Observed with dII=1e-5: Δ=280.4 Å vs 241.3 Å → +0.162. Ratio 1.162 = f, i.e. the code uses 2·f·dII. Control dII=0: reported matches theory (ratio ~1.00).",
+    "impact": "Small for the default profile (dII=5e-7: Δ 28.6 vs 27.7 Å, ~3%) but up to 16% in Δ (~8% in information limit) when lens-current instability dominates. Fix: remove f from the 2·dII term, or document the convention.",
+    "citations": [
+      "37302908"
+    ],
+    "repro_code": "P0=dict(tem.profile())\ndef theory(kV,Cc,dE,dVV,dII):\n    E=kV*1e3; m0=511e3; f=(1+E/m0)/(1+E/(2*m0)); sE=dE/2.355\n    return Cc*1e7*np.sqrt((f*sE/E)**2+(f*dVV)**2+(2*dII)**2)\ntem.set_profile({**P0,'dII':1e-5}); tem.set(mode='tem',specimen='gr',kV=200)\no=tem.acquire().meta['optics']\nth=theory(200,1.2,0.7,1e-6,1e-5)\nmetric=float((o['focal_spread_A']-th)/th); print(o['focal_spread_A'],th,metric)\ntem.set_profile({**P0,'dII':0.0})\no2=tem.acquire().meta['optics']; th2=theory(200,1.2,0.7,1e-6,0)\nprint('control dII=0',o2['focal_spread_A'],th2,o2['focal_spread_A']/th2)",
+    "why": "Reproduces the signed discrepancy with a dII=0 control.",
+    "action": "submit_finding"
+  },
+  "tests": {
+    "witness": {
+      "code": "P0=dict(tem.profile())\ndef theory(kV,Cc,dE,dVV,dII):\n    E=kV*1e3; m0=510998.95; f=(1+E/m0)/(1+E/(2*m0)); sE=dE/2.355\n    return Cc*1e7*np.sqrt((f*sE/E)**2+(f*dVV)**2+(2*dII)**2), f\ntem.set_profile({**P0,'dE':0.05,'dVV':0.0,'dII':5e-5,'Cc':1.2}); tem.set(mode='tem',specimen='gr',kV=300)\na=tem.acquire(); o=a.meta['optics']\nprint({k:o[k] for k in o if not isinstance(o[k],(list,dict))})\nth,f=theory(300,1.2,0.05,0,5e-5)\nmetric=float((o['focal_spread_A']-th)/th); print(o['focal_spread_A'],th,f,metric)",
+      "tolerance": 0.05,
+      "expected": 0.22692910081524803
+    },
+    "control": {
+      "code": "P0=dict(tem.profile())\ndef theory(kV,Cc,dE,dVV,dII):\n    E=kV*1e3; m0=510998.95; f=(1+E/m0)/(1+E/(2*m0)); sE=dE/2.355\n    return Cc*1e7*np.sqrt((f*sE/E)**2+(f*dVV)**2+(2*dII)**2), f\ntem.set_profile({**P0,'dE':1.0,'dVV':0.0,'dII':0.0,'Cc':2.0}); tem.set(mode='tem',specimen='gr',kV=80)\na=tem.acquire(); o=a.meta['optics']\nprint({k:o[k] for k in o if not isinstance(o[k],(list,dict))})\nth,f=theory(80,2.0,1.0,0,0)\nmetric=float((o['focal_spread_A']-th)/th); print(o['focal_spread_A'],th,f,metric)",
+      "tolerance": 0.02,
+      "expected": 0.0
+    },
+    "submission": {
+      "code": "P0=dict(tem.profile())\ndef theory(kV,Cc,dE,dVV,dII):\n    E=kV*1e3; m0=511e3; f=(1+E/m0)/(1+E/(2*m0)); sE=dE/2.355\n    return Cc*1e7*np.sqrt((f*sE/E)**2+(f*dVV)**2+(2*dII)**2)\ntem.set_profile({**P0,'dII':1e-5}); tem.set(mode='tem',specimen='gr',kV=200)\no=tem.acquire().meta['optics']\nth=theory(200,1.2,0.7,1e-6,1e-5)\nmetric=float((o['focal_spread_A']-th)/th); print(o['focal_spread_A'],th,metric)\ntem.set_profile({**P0,'dII':0.0})\no2=tem.acquire().meta['optics']; th2=theory(200,1.2,0.7,1e-6,0)\nprint('control dII=0',o2['focal_spread_A'],th2,o2['focal_spread_A']/th2)",
+      "tolerance": 0.1,
+      "expected": 0.16203018126896007
+    }
+  },
+  "tolerance": 0.1,
+  "before": {
+    "witness": {
+      "metric": 0.22692910081524803,
+      "stdout": "{'wavelength_A': 0.019687552829093884, 'focal_spread_A': 1472.3154760196708, 'information_limit_A': 6.747707450779065, 'Cs_A': 50000}\n1472.3154760196708 1200.0004523825971 1.2269292560903464 0.22692910081524803\n",
+      "acquisitions": 1,
+      "changes": []
+    },
+    "control": {
+      "metric": 0.0,
+      "stdout": "{'wavelength_A': 0.04175729748411802, 'focal_spread_A': 113.86363265885817, 'information_limit_A': 2.7328679529667568, 'Cs_A': 50000}\n113.86363265885817 113.86363265885817 1.0725954196464438 0.0\n",
+      "acquisitions": 1,
+      "changes": []
+    },
+    "submission": {
+      "metric": 0.16203018126896007,
+      "stdout": "280.39788705333353 241.3000037117224 0.16203018126896007\ncontrol dII=0 25.013838044939877 25.01383199906071 1.0000002417014382\n",
+      "acquisitions": 2,
+      "changes": []
+    }
+  },
+  "standalone_sha256": "cc1f6560a429200b7703bbae88546fac3d6bb60462f61abfe397c3d96bda1279",
+  "sha256": "9116ba54ec7f4dee90a8af6effa6c8a5ec443019b099ee64da21b932ef24bfb6"
+}

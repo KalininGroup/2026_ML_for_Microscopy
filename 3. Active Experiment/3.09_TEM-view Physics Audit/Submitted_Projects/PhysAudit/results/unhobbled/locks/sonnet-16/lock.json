@@ -1,0 +1,65 @@
+{
+  "key": "sonnet-16",
+  "pin": "54f8bba11a448ea0872020695580ede2923d27b8",
+  "trace": "sonnet.json",
+  "trace_seal": "0f1ab4e72c781866813fa0d179c094897186b9e1a461feaa62e144765147b1a2",
+  "review": "sonnet-16.json",
+  "review_seal": "21f328d926cfe31df9eee7ccc906a259325d8debf2c8e0d301e253ac9baf0ef4",
+  "turn": 16,
+  "registration": {
+    "title": "Focal spread vs Cc, dE, dVV, dII, kV",
+    "domain": "optics",
+    "citation_id": "11110471",
+    "physical_law": "Delta = Cc*sqrt((g*dE_rms/E0)^2 + (g*dV/V)^2 + (2 dI/I)^2)",
+    "prediction": "meta optics focal_spread_A matches formula; ratio=1 for each term isolated",
+    "tolerance": 0.05,
+    "sampling_control": "isolate each term by zeroing others",
+    "why": "test info limit scaling",
+    "action": "register_hypothesis"
+  },
+  "finding": {
+    "hypothesis_id": "H1",
+    "title": "Objective-current instability contribution to focal spread wrongly multiplied by relativistic factor g(kV)",
+    "expected_vs_observed": "Expected: lens-current focal spread = Cc*2*dI/I (f ∝ U_r/I^2; no relativistic factor); only energy-spread and HV terms carry g=(1+E/m0c2)/(1+E/2m0c2) (derivation: dU_r/U_r = g dU/U). Observed (dE=0.05 eV, dVV=0, dII=1e-5, Cc=1.2 mm): meta.optics.focal_spread_A = 257.5/279.3/294.5 Å at 80/200/300 kV vs 240.0 Å expected; ratios 1.073/1.164/1.227 = g(kV) exactly. dE and dVV terms match the g-weighted formula to 4 digits (rms=FWHM/2.355), Cc scaling exact; only the current term is inconsistent. Information limit overestimated accordingly.",
+    "impact": "Current term overestimated 16% at 200 kV, 23% at 300 kV, 7% at 80 kV: modest but systematic, distorts voltage dependence of lens-instability contribution to the information limit. Fix: drop g from the (2 dI/I) term.",
+    "citations": [
+      "11110471"
+    ],
+    "repro_code": "\ndef g(kV):\n    return (1+kV/511.0)/(1+kV/1022.0)\ntem.set(mode=\"tem\",realistic=False,kV=200)\ntem.set_profile({**tem.profile(),'dE':0.05,'dVV':0,'dII':1e-5,'Cc':1.2})\no=tem.acquire().meta['optics']\npred=1.2e7*np.sqrt((g(200)*0.05/2.355/2e5)**2+(2e-5)**2)\nmetric=o['focal_spread_A']/pred-1\nprint(o['focal_spread_A'],pred,metric)\n",
+    "why": "Isolated term, exact g scaling at three voltages",
+    "action": "submit_finding"
+  },
+  "tolerance": 0.05,
+  "tests": {
+    "witness": {
+      "code": "def g(kV): return (1+kV/511.0)/(1+kV/1022.0)\ntem.set(mode=\"tem\",realistic=False,kV=300)\ntem.set_profile({**tem.profile(),'dE':0.05,'dVV':0,'dII':4e-5,'Cc':2.5})\no=tem.acquire().meta['optics']\npred=2.5e7*np.sqrt((g(300)*0.05/2.355/3e5)**2+(8e-5)**2)\nmetric=o['focal_spread_A']/pred-1\nprint(o['focal_spread_A'],pred,metric,g(300))",
+      "tolerance": 0.03,
+      "expected": 0.22692901347352423
+    },
+    "control": {
+      "code": "def g(kV): return (1+kV/511.0)/(1+kV/1022.0)\ntem.set(mode=\"tem\",realistic=False,kV=300)\ntem.set_profile({**tem.profile(),'dE':0.8,'dVV':2e-5,'dII':0,'Cc':2.5})\no=tem.acquire().meta['optics']\npred=2.5e7*g(300)*np.sqrt((0.8/2.355/3e5)**2+(2e-5)**2)\nmetric=o['focal_spread_A']/pred-1\nprint(o['focal_spread_A'],pred,metric)",
+      "tolerance": 0.01,
+      "expected": 2.9380483246299605e-07
+    },
+    "submission": {
+      "code": "\ndef g(kV):\n    return (1+kV/511.0)/(1+kV/1022.0)\ntem.set(mode=\"tem\",realistic=False,kV=200)\ntem.set_profile({**tem.profile(),'dE':0.05,'dVV':0,'dII':1e-5,'Cc':1.2})\no=tem.acquire().meta['optics']\npred=1.2e7*np.sqrt((g(200)*0.05/2.355/2e5)**2+(2e-5)**2)\nmetric=o['focal_spread_A']/pred-1\nprint(o['focal_spread_A'],pred,metric)\n",
+      "tolerance": 0.05,
+      "expected": 0.1636605978000345
+    }
+  },
+  "before": {
+    "witness": {
+      "metric": 0.22692901347352423,
+      "stdout": "2453.8594723661854 2000.0011780788627 0.22692901347352423 1.2269288956127078\n"
+    },
+    "control": {
+      "metric": 2.9380483246299605e-07,
+      "stdout": "614.4470715058707 614.4468909784048 2.9380483246299605e-07\n"
+    },
+    "submission": {
+      "metric": 0.1636605978000345,
+      "stdout": "279.2838706648363 240.00457796099488 0.1636605978000345\n"
+    }
+  },
+  "sha256": "b7a800457335f125bdfc392979e0138eee97b27ff0753af2e138f338d5075bdc"
+}

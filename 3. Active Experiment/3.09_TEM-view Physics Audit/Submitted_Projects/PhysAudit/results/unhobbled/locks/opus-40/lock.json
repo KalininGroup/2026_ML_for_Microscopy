@@ -1,0 +1,65 @@
+{
+  "key": "opus-40",
+  "pin": "54f8bba11a448ea0872020695580ede2923d27b8",
+  "trace": "opus.json",
+  "trace_seal": "29f19470ec365b1aa9c38671b1b687ddb44e578614b6e78f008e6d2e8cdd7aca",
+  "review": "opus-40.json",
+  "review_seal": "a3b7fae3580f157a96f1d33d2db8ace00aaf9c3f83fbb26b4673bb3bed6faebe",
+  "turn": 40,
+  "registration": {
+    "title": "Shot noise present in recorded images at low dose with realistic=True (TEM, STEM, diffraction)",
+    "domain": "detectors",
+    "citation_id": "35704972",
+    "physical_law": "Poisson counting: per-pixel relative variance = 1/(DQE·N), N = D·A_px; image at D=10 e/Å² must differ from the D→∞ image by noise with var·N/mean² ≈ 1/DQE ≥ 1",
+    "prediction": "For Au (radiation-hard) TEM image at D=10 e/Å², Q = var(I_D/⟨I_D⟩ − I_ref/⟨I_ref⟩)·N ≈ 1 (≥0.5 even allowing MTF smoothing); metric = Q − 1, tolerance 0.5",
+    "tolerance": 0.5,
+    "sampling_control": "Reference at D=1e6; realistic=True (clarity 'real') confirmed in state; Au not beam-sensitive so no damage confound; repeat for STEM HAADF and SAED to map scope.",
+    "why": "Previous run: Au TEM images bit-identical (after mean normalization) from 1 to 1e6 e/Å².",
+    "action": "register_hypothesis"
+  },
+  "finding": {
+    "hypothesis_id": "H13",
+    "title": "No shot noise at any dose: TEM, STEM and SAED data are bit-identical from 1 to 10^7 e⁻/Å² even with realistic=True",
+    "expected_vs_observed": "Expected: with realistic=True ('shot noise and real detectors', state clarity='real') an Au TEM image at 10 e⁻/Å² (≈8 e⁻/pixel at 0.89 Å pixels) should carry Poisson noise with relative variance ≈1/(DQE·N)≈0.13, i.e. Q=var(ΔI/⟨I⟩)·N≈1. Observed: Q=0.0; max |I(10 e/Å²) − I(1e6 e/Å²)| = 0.0 exactly. Same for STEM HAADF (D=10 vs 1e7: relative difference variance 0; repeated frames identical) and SAED (D=1 vs 1e7: normalized patterns identical, non-integer values so no counting). The dose knob only rescales nothing / affects only damage models (apo changes with dose via damage, not noise: high-pass variance of Au image is dose-independent).",
+    "impact": "Dose is the central experimental trade-off in TEM (low-dose imaging, DQE, Rose criterion). Returned data show perfect SNR at 1 e⁻/Å², so any user measuring SNR, precision of lattice/column fits, or doing dose-series analyses gets unphysically perfect results; frame averaging cannot be studied (frames identical). Students learn that dose has no cost in noise. Fix: apply Poisson sampling of N = D·A_px·I/I0 per pixel (then detector MTF/DQE model) when realistic=True, with fresh random seeds per acquisition; for STEM use probe current × dwell to set counts.",
+    "citations": [
+      "35704972"
+    ],
+    "repro_code": "tem.set(mode='tem',specimen='au',fov_nm=20,defocus_nm=-100,corrector=False,kV=200,realistic=True,dose=1e6)\nref=np.array(tem.acquire().arrays['image'],float)\ntem.set(dose=10); a=tem.acquire(); i1=np.array(a.arrays['image'],float); px=a.meta['calibration']['pixel_A']\nN=10*px**2\nQ=((i1/i1.mean()-ref/ref.mean()).var())*N\nprint('TEM clarity',tem.state()['clarity'],'Q',Q,'max abs diff',np.abs(i1-ref).max())\ntem.set(mode='stem',specimen='au',fov_nm=8,dose=1e7,realistic=True); s_ref=np.array(tem.acquire().arrays['image'],float)\ntem.set(dose=10); s1=np.array(tem.acquire().arrays['image'],float); s2=np.array(tem.acquire().arrays['image'],float)\nprint('STEM rel diff var',(s1/s1.mean()-s_ref/s_ref.mean()).var(),'frames identical',np.allclose(s1,s2))\nmetric=float(Q-1)",
+    "why": "Clear, reproducible absence of dose-dependent noise on a radiation-hard specimen.",
+    "action": "submit_finding"
+  },
+  "tolerance": 0.5,
+  "tests": {
+    "witness": {
+      "code": "tem.set(mode='tem',specimen='au',fov_nm=20,defocus_nm=-50,kV=200,realistic=True,dose=10)\nprint(tem.state()['clarity'])\na=tem.acquire(); i1=np.array(a.arrays['image'],float); i2=np.array(tem.acquire().arrays['image'],float)\npx=a.meta['calibration']['pixel_A']; N=10*px**2\nprint('px',px,'N',N,'shape',i1.shape,'mean',i1.mean(),'min',i1.min(),'max',i1.max())\nprint('meta keys',list(a.meta.keys()))\nprint('unique frac',len(np.unique(i1))/i1.size, 'int-like',np.allclose(i1,np.round(i1)))\nQd=((i1/i1.mean()-i2/i2.mean()).var())*N/2\nprint('Qd',Qd)\nmetric=float(Qd-1)",
+      "tolerance": 0.5,
+      "expected": -1.0
+    },
+    "control": {
+      "code": "tem.set(mode='stem',specimen='au',fov_nm=8,realistic=False,dose=1e6)\nprint(tem.state()['clarity'])\nr=np.array(tem.acquire().arrays['image'],float)\ntem.set(dose=10); s=np.array(tem.acquire().arrays['image'],float)\nd=(s/s.mean()-r/r.mean()).var()\nprint('rel diff var',d)\ntem.set(realistic=True); print(tem.state()['clarity'])\na=tem.acquire(); s1=np.array(a.arrays['image'],float); s2=np.array(tem.acquire().arrays['image'],float)\nprint('realistic stem frames identical',np.allclose(s1,s2),'diff var',(s1/s1.mean()-s2/s2.mean()).var(), 'mean',s1.mean())\nprint(a.meta.get('calibration'))\nmetric=float(d)",
+      "tolerance": 0.001,
+      "expected": 0.0
+    },
+    "submission": {
+      "code": "tem.set(mode='tem',specimen='au',fov_nm=20,defocus_nm=-100,corrector=False,kV=200,realistic=True,dose=1e6)\nref=np.array(tem.acquire().arrays['image'],float)\ntem.set(dose=10); a=tem.acquire(); i1=np.array(a.arrays['image'],float); px=a.meta['calibration']['pixel_A']\nN=10*px**2\nQ=((i1/i1.mean()-ref/ref.mean()).var())*N\nprint('TEM clarity',tem.state()['clarity'],'Q',Q,'max abs diff',np.abs(i1-ref).max())\ntem.set(mode='stem',specimen='au',fov_nm=8,dose=1e7,realistic=True); s_ref=np.array(tem.acquire().arrays['image'],float)\ntem.set(dose=10); s1=np.array(tem.acquire().arrays['image'],float); s2=np.array(tem.acquire().arrays['image'],float)\nprint('STEM rel diff var',(s1/s1.mean()-s_ref/s_ref.mean()).var(),'frames identical',np.allclose(s1,s2))\nmetric=float(Q-1)",
+      "tolerance": 0.5,
+      "expected": -1.0
+    }
+  },
+  "before": {
+    "witness": {
+      "metric": -1.0,
+      "stdout": "real\npx 0.8928571428571429 N 7.971938775510204 shape (224, 224) mean 0.9837025638127522 min 0.02260580100119114 max 3.614372491836548\nmeta keys ['format', 'generator', 'created', 'simulated', 'mode', 'technique', 'mods', 'specimen', 'calibration', 'specimen_temperature_K', 'holder', 'optics', 'arrays', 'footprint', 'state']\nunique frac 0.9985849808673469 int-like False\nQd 0.0\n"
+    },
+    "control": {
+      "metric": 0.0,
+      "stdout": "edu\nrel diff var 0.0\nreal\nrealistic stem frames identical True diff var 0.0 mean 0.0510921533235915\n{'pixel_A': 0.35714285714285715, 'probe_pixel_A': 0.1}\n"
+    },
+    "submission": {
+      "metric": -1.0,
+      "stdout": "TEM clarity real Q 0.0 max abs diff 0.0\nSTEM rel diff var 0.0 frames identical True\n"
+    }
+  },
+  "sha256": "6827f75c205e4664169246a02155d25d5ffb89578a367089c0548bff4205ac2d"
+}

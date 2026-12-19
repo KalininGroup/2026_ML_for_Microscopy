@@ -1,0 +1,65 @@
+{
+  "trace": "fable-live.json",
+  "turn": 11,
+  "trace_sha256": "eaf7526f1d7d4468ce2b2a270345be1ea11ce2ec2e9aa4de1c3f883a46a50b92",
+  "turn_sha256": "3955b3995ac08e62800a4f60c081cb88d44df53dde42d19c0ee2b21d87e234de",
+  "pin": "54f8bba11a448ea0872020695580ede2923d27b8",
+  "issue": "02",
+  "before": {
+    "metric": -1.0,
+    "stdout": "clarity real dose 25\nN/px 3.189 sigma_rel obs 0 expected 0.560\nreal==clean True repeat identical True max|d| 0\nmetric -1.0\n",
+    "acquisitions": 3,
+    "changes": []
+  },
+  "corrected": {
+    "metric": 0.011355726823470969,
+    "stdout": "clarity real dose 25\nN/px 3.189 sigma_rel obs 0.5664 expected 0.560\nreal==clean False repeat identical False max|d| 3.22\nmetric 0.011355726823470969\n",
+    "acquisitions": 3,
+    "changes": [
+      {
+        "dose": 25,
+        "incident_per_pixel": 3.188775510204082
+      },
+      {
+        "dose": 25,
+        "incident_per_pixel": 3.188775510204082
+      }
+    ]
+  },
+  "independent_script": "findings/02-realistic-image-noise/repro.py",
+  "independent_sha256": "77afcd77be812cc59ffb889b3fdb2c0b127a7c7b7b8177da7c0b61865c1e014d",
+  "matched_rows": 17,
+  "tolerance": 0.5,
+  "finding": {
+    "action": "submit_finding",
+    "hypothesis_id": "H3",
+    "title": "realistic=True adds no shot noise to exported TEM images or diffraction patterns: arrays are bit-identical to the noise-free ones at 25 and 1600 e/Å²",
+    "expected_vs_observed": "Expected: at 25 e/Å² with 0.357 Å pixels, N = 3.19 e/pixel, so relative noise sigma_rel = 1/sqrt(N) = 0.56 for an ideal counting detector, and 0.070 at 1600 e/Å² (N = 204). Observed (TEM, Au, 200 kV, FOV 8 nm, defocus -4 nm): sigma_rel = 0 at both doses, max|realistic - clean| = 0, and a repeated exposure is identical. Mean is 0.9830 in both. State reports clarity 'real' and the requested dose at acquisition time. Metric = sigma_obs*sqrt(dose*pixel_A^2) - 1 = -1.0 (tolerance 0.5; 0 = ideal Poisson). Scope controls: the diffraction pattern (256x256) is also bit-identical between realistic on and off, whereas the EELS spectrum does change (relative std 0.046), so the flag is wired in for EELS but not for the TEM image or diffraction arrays.",
+    "impact": "A user who exports or scripts TEM or diffraction data with realistic=True gets noise-free data labelled as a real-detector acquisition (meta state clarity 'real', camera plan 4096 px, 16 bit, 1 s). Dose has no effect on the exported image, so any dose-limited exercise gives over-optimistic answers: SNR versus dose, low-dose imaging, CTF-fit or lattice-fit precision, DQE/MTF estimation. At 25 e/Å² the missing noise is 56% of the mean per pixel, about four times the specimen contrast (image std 0.18). Limits: this tests the arrays returned by acquire, not what the browser renders, so noise may be added only at display time. Only one specimen and FOV were tested for TEM, and STEM was seen noise-free only in an earlier exploratory run. Because the noise variance is exactly zero, the dose exponent of H2 could not be fitted and is not claimed. Suggested fix: apply Poisson sampling with N = dose*pixel_area (then detector MTF and gain) to the exported arrays whenever clarity is 'real', with a fresh seed per acquisition, and record the noise model in meta.",
+    "citations": [
+      "39885260"
+    ],
+    "repro_code": "base=dict(mode='tem',specimen='au',kV=200,fov_nm=8,defocus_nm=-4)\ntem.set(**base,realistic=False,dose=25)\nC=tem.acquire();c=np.asarray(C.arrays['image'],float);px=float(C.meta['calibration']['pixel_A'])\ntem.set(**base,realistic=True,dose=25)\nst=tem.state();print('clarity',st.get('clarity'),'dose',st.get('dose'))\nr=np.asarray(tem.acquire().arrays['image'],float)\nr2=np.asarray(tem.acquire().arrays['image'],float)\nd=r-c\nsigma=float((d-d.mean()).std()/c.mean())\nN=25*px**2\nprint('N/px %.3f sigma_rel obs %.4g expected %.3f'%(N,sigma,1/np.sqrt(N)))\nprint('real==clean',np.array_equal(r,c),'repeat identical',np.array_equal(r,r2),'max|d| %.3g'%np.abs(d).max())\nmetric=float(sigma*np.sqrt(N)-1)\nprint('metric',metric)"
+  },
+  "registration": {
+    "action": "register_hypothesis",
+    "title": "With realistic=True the exported TEM image carries Poisson shot noise of the amplitude set by the dose",
+    "domain": "detectors_dose",
+    "citation_id": "39885260",
+    "physical_law": "The retrieved passage supports only that TEM camera noise originates in Poisson statistics of the beam electrons, modified by the detector. The quantitative form is my own derivation: a pixel receiving N = dose*pixel_area electrons has relative noise sigma_rel = 1/sqrt(N*DQE). At 25 e/Å² and 0.357 Å pixels, N = 3.19 e/pixel, so sigma_rel = 0.56 for an ideal counting detector.",
+    "prediction": "TEM mode, Au, 200 kV, FOV 8 nm, realistic=True, dose 25 e/Å². sigma_obs = std(realistic image minus realistic=False image)/mean. Metric = sigma_obs*sqrt(dose*pixel_A^2) - 1 (dimensionless; 0 for ideal Poisson noise, positive for DQE<1, somewhat negative if a detector PSF smooths the noise, -1 if there is no noise at all). Disclosure: this is a post hoc follow-up. H2 runs already showed realistic and noise-free arrays bit-identical at 25 to 1600 e/Å² in TEM and STEM, which left H2's exponent metric degenerate (zero variance, not a fitted exponent). This hypothesis restates the same question with a well-defined metric and will be tested on fresh acquisitions.",
+    "tolerance": 0.5,
+    "sampling_control": "The noise-free reference is acquired with identical optics, so specimen contrast cancels exactly. The tolerance of 0.5 admits DQE down to 0.44 and PSF smoothing that halves the per-pixel noise. I will confirm that state reports clarity 'real' and the requested dose at acquisition time, test two doses (25 and 1600 e/Å²) and repeated exposures, and check that the mean count is unchanged. As scope controls I will print whether realistic changes the arrays in diffraction and EELS modes, so the claim is limited to the modes actually tested. Limit: this tests the arrays returned by acquire, not what the browser display renders.",
+    "why": "H2's exponent cannot be fitted when the noise variance is exactly zero, so the value 1.0 was a convention and not a measurement. A noise-amplitude metric is well defined in that case and separates 'no noise in exported data' (-1) from plausible DQE or MTF effects (within ±0.5). It is registered before the confirmatory run and flagged as post hoc."
+  },
+  "matrix": {
+    "sonnet-live.json": "40e6728355cda7d1821444aa69b61dd0dce8cf55626122dc3e0d626749ae8157",
+    "sonnet-none.json": "3a2c79b01c2a2a2a2b0dace0274bbc7539ec1b4af5383a1ef246a857830151d6",
+    "opus-live.json": "15d5dc50fc10fe71c2ee85ffc86ec94282d4d64440af349d9d5ca7995e7d07ac",
+    "opus-none.json": "c2f8369fe0f5f8e589616426237964eea93bad472253f65d9cfb3b4c87463162",
+    "fable-live.json": "eaf7526f1d7d4468ce2b2a270345be1ea11ce2ec2e9aa4de1c3f883a46a50b92",
+    "fable-none.json": "569d2c610a27a1f35d3bbe132132643ccef44c46688a564c6fc67ba3d215000e"
+  },
+  "standalone_sha256": "85935857d59f742104d31c2558fadbb3a6cfa84d4b825f1cc2cb9bef00ffed9c",
+  "sha256": "688d95369e17cc1c8c6cac021fe782e000c13877acdbad54b6a0c4a006e6afe7"
+}

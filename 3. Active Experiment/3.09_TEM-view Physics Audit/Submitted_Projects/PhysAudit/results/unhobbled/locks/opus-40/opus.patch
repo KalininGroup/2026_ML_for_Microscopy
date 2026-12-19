@@ -1,0 +1,32 @@
+--- a/js/export.js
++++ b/js/export.js
+@@ -6,17 +6,27 @@
+ import { OBSERVABLES } from './observables.js';
+ import * as KIN from './kinetics.js';
+ import * as SPI from './specimage.js';
++import * as P from './physics.js';
+ 
+ const A = (data, shape, units) => ({ data, shape, units });
++// realistic mode: Poisson shot noise on a fresh copy, N = detected electrons per pixel at the mean intensity
++function shot(arr, N) {
++  if (!(N > 0)) return arr;
++  let mean = 0; for (let i = 0; i < arr.length; i++) mean += arr[i]; mean = mean / arr.length || 1;
++  const out = new Float32Array(arr.length);
++  for (let i = 0; i < arr.length; i++) out[i] = (P.poisson(Math.max(0, (arr[i] / mean) * N)) / N) * mean;
++  return out;
++}
+ 
+ export function collectData(sim, S) {
+   const m = S.mode, arrays = {}, cal = {};
+   if (m === 'tem' && sim.tem) {
+-    arrays.image = A(sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');
++    arrays.image = A(S.clarity === 'real' ? shot(sim.tem.img, S.dose * sim.tem.dx * sim.tem.dx * 0.9) : sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');
+     arrays.diffractogram = A(sim.tem.fft, [sim.tem.n, sim.tem.n], 'log |FFT|');
+     cal.pixel_A = sim.tem.dx;
+   } else if (m === 'stem' && sim.stemImg) {
+-    arrays.image = A(sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);
++    const st = sim.stemImg, frac = st.type === 'BF' ? 0.9 : st.type === 'ABF' ? 0.6 : st.type === 'ADF' ? 0.12 : 0.04;
++    arrays.image = A(S.clarity === 'real' ? shot(st.img, S.dose * st.dx * st.dx * frac) : st.img, [st.c, st.c], `${st.type} signal (a.u.)`);
+     cal.pixel_A = sim.stemImg.dx;
+     if (sim.probe) { arrays.probe = A(sim.probe.I, [sim.probe.n, sim.probe.n], 'intensity'); cal.probe_pixel_A = sim.probe.dx; }
+   } else if (m === 'spa' && sim.spa?.out?.mic) {

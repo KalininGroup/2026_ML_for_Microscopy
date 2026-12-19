@@ -1,0 +1,62 @@
+{
+  "matrix": {
+    "sonnet": "6fe1ad048af143eb610a6f38a9251358e2eb62fb951b5cb1999da994838887a2",
+    "opus": "11b04bc6141a8f157e24d5598b44cc91470132a8a11a14e044cead7a0f5cc0d8",
+    "fable": "459e73d33af18bf1c25e33dde04122e0ef66966b2c4815a2e9408f16d29af785"
+  },
+  "key": "sonnet-24",
+  "pin": "54f8bba11a448ea0872020695580ede2923d27b8",
+  "review_sha256": "f0215a48d9829aaa9d8954d4cb0f19dd31af8de7c9fb8028105590e8a0fa5f7f",
+  "finding": {
+    "hypothesis_id": "H6",
+    "title": "Realistic-mode TEM image noise is 2-3 orders below Poisson, non-monotonic in dose, and exactly zero in some cases",
+    "expected_vs_observed": "Expected: relative rms noise = 1/sqrt(dose*pixel_area) (Poisson, DQE<=1): 0.354 at 10 e/A^2 and 0.112 at 100 e/A^2 for 0.893 A pixels. Observed (realistic minus noise-free image, same state): bio 10 e/A2: 0.0075-0.0153 (run-dependent); bio 100: 0.012-0.017; bio 1000: 0.0044; au 10: exactly 0.0; au 100: 0.047; bio at 1 e/A2: exactly 0 and repeated acquisitions bit-identical. ln(measured/Poisson) = -1.87 (bio, 100), -0.86 (au, 100), -3.9 (bio, 10), tolerance 0.3. Noise is not sqrt(dose) scaling (SNR not ∝ sqrt dose), so shot noise is not realistic.",
+    "impact": "A student would learn that 1-100 e/A^2 TEM images are nearly noise-free; low-dose/cryo imaging trade-offs (dose vs SNR) are wrong by up to 30x in noise amplitude, and dose-series conclusions (e.g., SNR vs dose) are invalid. Fix: draw Poisson counts with mean dose*pixel_area*DQE per pixel (before normalisation) and apply MTF/noise-power consistently; ensure RNG is reseeded per acquisition.",
+    "citations": [
+      "37302908"
+    ],
+    "repro_code": "res={}\nfor spec in ('bio','au'):\n    tem.set(mode='tem',specimen=spec,fov_nm=20,defocus_nm=-100)\n    for d in (10,100):\n        tem.set(dose=d,realistic=False); ac=tem.acquire(); c=ac.arrays['image'].astype(float)\n        p=ac.meta['calibration']['pixel_A']\n        tem.set(realistic=True); r=tem.acquire().arrays['image'].astype(float)\n        rel=(r-c).std()/c.mean(); exp=1/np.sqrt(d*p*p)\n        res[(spec,d)]=np.log(rel/exp) if rel>0 else -99\n        print(spec,d,p,round(rel,5),round(exp,4),res[(spec,d)])\nmetric=float(res[('bio',100)])",
+    "why": "Noise magnitude measured directly against Poisson expectation with noise-free control, replicated across specimens and doses.",
+    "action": "submit_finding"
+  },
+  "tests": {
+    "witness": {
+      "code": "d=5\ntem.set(mode='tem',specimen='au',fov_nm=8,thickness_nm=5,defocus_nm=-20,dose=d,realistic=True)\na=tem.acquire(); r=a.arrays['image'].astype(float); p=a.meta['calibration']['pixel_A']\ntem.set(realistic=False); c=tem.acquire().arrays['image'].astype(float)\nhpr=np.diff(r,axis=1); hpc=np.diff(c,axis=1)\nv=hpr.var()-hpc.var()\nrel=np.sqrt(max(v,0))/np.sqrt(2)/c.mean(); exp=1/np.sqrt(d*p*p)\nprint('px',p,'mean',r.mean(),c.mean(),'hp std real/clean',hpr.std(),hpc.std(),'maxabsdiff',np.abs(r-c).max(),'rel',rel,'exp',exp)\nprint('unique counts real',len(np.unique(r)))\nmetric=float(np.log(rel/exp)) if rel>0 else -99.0",
+      "tolerance": 0.3,
+      "expected": -99.0
+    },
+    "control": {
+      "code": "tem.set(mode='tem',specimen='bio',fov_nm=20,defocus_nm=-100,dose=50,realistic=False)\nc=tem.acquire().arrays['image'].astype(float)\ntem.set(realistic=True); r=tem.acquire().arrays['image'].astype(float)\nprint(c.mean(),r.mean(),c.std(),r.std())\nmetric=float(r.mean()/c.mean()-1)",
+      "tolerance": 0.02,
+      "expected": 0.0001920652690787783
+    },
+    "submission": {
+      "code": "res={}\nfor spec in ('bio','au'):\n    tem.set(mode='tem',specimen=spec,fov_nm=20,defocus_nm=-100)\n    for d in (10,100):\n        tem.set(dose=d,realistic=False); ac=tem.acquire(); c=ac.arrays['image'].astype(float)\n        p=ac.meta['calibration']['pixel_A']\n        tem.set(realistic=True); r=tem.acquire().arrays['image'].astype(float)\n        rel=(r-c).std()/c.mean(); exp=1/np.sqrt(d*p*p)\n        res[(spec,d)]=np.log(rel/exp) if rel>0 else -99\n        print(spec,d,p,round(rel,5),round(exp,4),res[(spec,d)])\nmetric=float(res[('bio',100)])",
+      "tolerance": 0.3,
+      "expected": -1.8672503692736144
+    }
+  },
+  "tolerance": 0.3,
+  "before": {
+    "witness": {
+      "metric": -99.0,
+      "stdout": "px 0.35714285714285715 mean 0.9933712361457672 0.9933712361457672 hp std real/clean 0.07235128689270291 0.07235128689270291 maxabsdiff 0.0 rel 0.0 exp 1.2521980673998823\nunique counts real 49921\n",
+      "acquisitions": 2,
+      "changes": []
+    },
+    "control": {
+      "metric": 0.0001920652690787783,
+      "stdout": "0.9978979338739752 0.9980895954091578 0.052570209514963974 0.051390162737052165\n",
+      "acquisitions": 2,
+      "changes": []
+    },
+    "submission": {
+      "metric": -1.8672503692736144,
+      "stdout": "bio 10 0.8928571428571429 0.00751 0.3542 -3.8532927536331725\nbio 100 0.8928571428571429 0.01731 0.112 -1.8672503692736144\nau 10 0.8928571428571429 0.0 0.3542 -99\nau 100 0.8928571428571429 0.04718 0.112 -0.8644393055656955\n",
+      "acquisitions": 8,
+      "changes": []
+    }
+  },
+  "standalone_sha256": "8f365274c9569d43a6fcda6b280006f6bd4dfd4a6b96088ccc43d439492d05a5",
+  "sha256": "dad6d3f54e136fc20152c55f7217e6f02820b4f3d00bd8158c4d5fd7d3c45176"
+}

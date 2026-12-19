@@ -1,0 +1,73 @@
+--- a/js/export.js
++++ b/js/export.js
+@@ -6,17 +6,21 @@
+ import { OBSERVABLES } from './observables.js';
+ import * as KIN from './kinetics.js';
+ import * as SPI from './specimage.js';
++import { poisson } from './physics.js';
+ 
+ const A = (data, shape, units) => ({ data, shape, units });
++// realistic exports: a fresh Poisson draw on a copy (never the cached live buffers); N = electrons per unit intensity
++const shot = (a, N) => { const o = new Float32Array(a.length); if (!(N > 0)) { o.set(a); return o; } for (let i = 0; i < a.length; i++) o[i] = poisson(Math.max(0, a[i] * N)) / N; return o; };
++const pat = (a, Nt) => { let s = 0; for (const v of a) s += v; return s > 0 ? shot(a, Nt / s) : Float32Array.from(a); };
+ 
+ export function collectData(sim, S) {
+-  const m = S.mode, arrays = {}, cal = {};
++  const m = S.mode, arrays = {}, cal = {}, real = S.clarity === 'real';
+   if (m === 'tem' && sim.tem) {
+-    arrays.image = A(sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');
++    arrays.image = A(real ? shot(sim.tem.img, S.dose * sim.tem.dx * sim.tem.dx) : sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');
+     arrays.diffractogram = A(sim.tem.fft, [sim.tem.n, sim.tem.n], 'log |FFT|');
+     cal.pixel_A = sim.tem.dx;
+   } else if (m === 'stem' && sim.stemImg) {
+-    arrays.image = A(sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);
++    arrays.image = A(real ? shot(sim.stemImg.img, S.dose * sim.stemImg.dx * sim.stemImg.dx) : sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);
+     cal.pixel_A = sim.stemImg.dx;
+     if (sim.probe) { arrays.probe = A(sim.probe.I, [sim.probe.n, sim.probe.n], 'intensity'); cal.probe_pixel_A = sim.probe.dx; }
+   } else if (m === 'spa' && sim.spa?.out?.mic) {
+@@ -48,9 +52,28 @@
+       completeness: e.stats.completeness, merge: S.edMerge, d_limit_A: e.stats.dLimit, crystal: e.name });
+   } else if (m === '4d' && sim.fd) {
+     const f = sim.fd;
+-    arrays.datacube = A(f.data, [f.N, f.N, f.n4, f.n4], 'counts (a.u.); axes: scan y, scan x, ky, kx');
+-    arrays.virtual_image = A(f.vimg, [f.N, f.N], `virtual ${S.vdet}`);
+-    arrays.com_x = A(f.comX, [f.N, f.N], 'mrad'); arrays.com_y = A(f.comY, [f.N, f.N], 'mrad');
++    let data = f.data, vimg = f.vimg, cX = f.comX, cY = f.comY;
++    if (real) {
++      const n4 = f.n4, P2 = n4 * n4, Np = S.dose * f.step * f.step, mask = sim._mask ?? sim.vdetMask();
++      data = Float32Array.from(f.data); vimg = Float32Array.from(f.vimg); cX = Float32Array.from(f.comX); cY = Float32Array.from(f.comY);
++      for (let idx = 0; idx < Math.min(f.done, f.N * f.N); idx++) {
++        const o = idx * P2; let t = 0;
++        for (let p = 0; p < P2; p++) t += f.data[o + p];
++        if (!(t > 0) || !(Np > 0)) continue;
++        let s = 0, t2 = 0, sx = 0, sy = 0, sx0 = 0, sy0 = 0;
++        for (let p = 0; p < P2; p++) {
++          const v0 = f.data[o + p], v = (poisson(Math.max(0, (v0 / t) * Np)) * t) / Np, x = (p % n4) - n4 / 2, y = ((p / n4) | 0) - n4 / 2;
++          data[o + p] = v; s += v * mask[p]; t2 += v; sx += v * x; sy += v * y; sx0 += v0 * x; sy0 += v0 * y;
++        }
++        vimg[idx] = s;
++        // keep any bias deflection: replace only the clean CoM term with the noisy one
++        cX[idx] = f.comX[idx] - (sx0 / t) * f.mradPx + (t2 ? (sx / t2) * f.mradPx : 0);
++        cY[idx] = f.comY[idx] - (sy0 / t) * f.mradPx + (t2 ? (sy / t2) * f.mradPx : 0);
++      }
++    }
++    arrays.datacube = A(data, [f.N, f.N, f.n4, f.n4], 'counts (a.u.); axes: scan y, scan x, ky, kx');
++    arrays.virtual_image = A(vimg, [f.N, f.N], `virtual ${S.vdet}`);
++    arrays.com_x = A(cX, [f.N, f.N], 'mrad'); arrays.com_y = A(cY, [f.N, f.N], 'mrad');
+     Object.assign(cal, { scan_step_A: f.step, detector_mrad_per_px: f.mradPx, detector_mrad_per_px_nominal: f.mradPx * S.profile.camLCal, positions_recorded: f.done });
+     if (f.ped) Object.assign(cal, { precession_mrad: f.ped.phi, precession_azimuths: f.ped.steps, descan_error_pct: f.ped.descan });
+     if (f.ori && f.oriDone) { // orientation and phase maps (template matching)
+@@ -59,11 +82,11 @@
+       Object.assign(cal, { orientation_period_deg: f.oriPeriod, orientation_template: sim.orientationTemplate()?.name ?? null });
+     }
+   } else if (m === 'diff' && sim.diffDisp) {
+-    arrays.pattern = A(sim.diffDisp.arr, [sim.diffDisp.W, sim.diffDisp.W], 'intensity');
++    arrays.pattern = A(real ? pat(sim.diffDisp.arr, S.dose * sim.fovA() * sim.fovA()) : sim.diffDisp.arr, [sim.diffDisp.W, sim.diffDisp.W], 'intensity');
+     Object.assign(cal, { k_per_px_invA: sim.diffDisp.kPerPx, camera_length_mm_nominal: S.camL, camera_length_mm_true: sim.camLTrue(), ellipticity: S.profile.ellip, ellipticity_axis_deg: S.profile.ellipAng });
+   } else if ((m === 'cbed' || m === 'ronch') && sim[m === 'cbed' ? 'cbed' : 'ronch'].disp) {
+     const d = sim[m === 'cbed' ? 'cbed' : 'ronch'].disp;
+-    arrays.pattern = A(d.arr, [d.W, d.W], 'intensity');
++    arrays.pattern = A(real ? pat(d.arr, S.dose * sim.fovA() * sim.fovA()) : d.arr, [d.W, d.W], 'intensity');
+   } else if (m === 'eds' && sim.eds && !(S.siView === 'si' && sim.siAcq?.rows)) {
+     arrays.spectrum = A(sim.acc?.total ? sim.acc.spec : sim.eds.spec, [sim.eds.nb], 'counts');
+     cal.energy_keV_per_bin = sim.eds.dE;

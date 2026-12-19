@@ -1,0 +1,1398 @@
+{
+  "schema": "unhobbled-repair-v3",
+  "key": "opus-74",
+  "model": "claude-sonnet-5-5",
+  "instructions": "You are a scientific software engineer fixing a verified physics or calibration bug in the\nopen-source TEM-view electron microscope simulator (JavaScript, under `js/`).\n\nAn independent black-box audit and peer review have confirmed the discrepancy described in the user message.\nWorkflow:\n1. Use `search_simulator_code` and `read_simulator_file` to find the relevant calculation or export in `js/`.\n2. Diagnose the root cause (citing file and line numbers).\n3. Submit a minimal, general, physically justified edit via `apply_fix`. Each call tests your edit on a\n   clean copy of TEM-view against the finding's reproduction, the independent witness and null control,\n   and the simulator regression suite.\n4. You have up to 16 rounds and 3 patch attempts. Batch independent searches/reads when convenient.\n5. Stop after a passing patch, OR call `finish` if reading the code shows the optical behavior is\n   intentional and only documentation/metadata (or no code edit) is appropriate.",
+  "initial": "{\"bug_title\":\"Under the LN2 holder, resolution-dependent beam-damage fading disappears: high-k amplitude survives flat or rising with k, while the room-temperature model is k-dependent\",\"expected_vs_observed\":\"Setup: apoferritin, holder=ln2 (96 K), thinnest ice (0.5 nm) so a static ice term cannot dominate, 200 kV, fresh_specimen() before each dose, same-field cross-spectrum ratio r(k)=Re⟨F1·F30*⟩/⟨|F1|²⟩. Expected, following Grant & Grigorieff 2015, Ne(k)=0.8(0.245k^−1.665+2.81): fading that is strongly k-dependent at cryo temperature, r30 ≈ 0.63/0.28/0.03/0.01 at k=0.05/0.1/0.25/0.4 Å⁻¹. Observed: r30 ≈ 0.84/0.84/0.87/0.9, flat or slightly rising with k. Metric = [log r(0.25) − log r(0.1)] − G&G prediction ≈ +2.2 (reviewer's independent witness at 300 kV, D=60: +3.7). Null control (holder=room, otherwise identical): the simulator does show k-dependent fading, r30 = 0.70/0.64/0.34/0.14 at k=0.05/0.1/0.25/0.4 (critical dose 4.05). So the defect is specific to the cryo path. The cryo protection factor appears to remove the k-dependent term rather than rescale Ne(k); meta shows a single critical_dose_e_per_A2=15.6. Separate magnitude note: even at room temperature the k-slope (≈−0.6) is much shallower than G&G predicts.\",\"impact\":\"Cryo-EM, SPA and cryo-ET are carried out at LN2 temperature, which is exactly the regime where the simulator loses resolution-dependent fading. At 100 e/Å² it keeps about 70% of the 2.5 Å amplitude, so exposure-weighting and dose-fractionation exercises show no benefit, and users learn that high exposure costs no high-resolution information. Fix: apply the cryo protection as a rescaling of Ne(k), i.e. Ne_cryo(k)=f·Ne_room(k) with the k-dependence kept, calibrated to Grant–Grigorieff at ~80–100 K. Keep the room-temperature k-dependent behaviour, steepened toward literature values.\",\"measured_before_metric\":2.1609342184320433,\"reproduction_script\":\"def F(D,holder):\\n    tem.set(mode='tem',specimen='apo',fov_nm=20,defocus_nm=-1000,corrector=False,kV=200,holder=holder,thickness_nm=0.5,dose=D)\\n    tem.fresh_specimen()\\n    a=tem.acquire(); im=np.array(a.arrays['image'],float); px=a.meta['calibration']['pixel_A']\\n    N=im.shape[0]; im=im-im.mean(); h=np.hanning(N); w=h[:,None]*h[None,:]\\n    return np.fft.fftshift(np.fft.fft2(im*w)),px,N\\nF1,px,N=F(1,'ln2'); F30,_,_=F(30,'ln2')\\ny,x=np.indices(F1.shape); k=np.hypot(y-N//2,x-N//2)/(N*px)\\nNe=lambda k: 0.8*(0.245*k**-1.665+2.81)\\nr={}\\nfor kk in [0.05,0.1,0.25,0.4]:\\n    m=np.abs(k-kk)<0.03; P1=(np.abs(F1[m])**2).sum()\\n    r[kk]=np.real((F1[m]*np.conj(F30[m])).sum())/P1\\n    print('ln2 k',kk,'r30',round(r[kk],3),'G&G',round(np.exp(-29/(2*Ne(kk))),3))\\nmetric=float((np.log(r[0.25])-np.log(r[0.1]))-(-29/(2*Ne(0.25))+29/(2*Ne(0.1))))\",\"reproduction_stdout\":\"ln2 k 0.05 r30 0.841 G&G 0.626\\nln2 k 0.1 r30 0.84 G&G 0.277\\nln2 k 0.25 r30 0.845 G&G 0.032\\nln2 k 0.4 r30 0.874 G&G 0.01\\n\",\"tolerance\":0.7}",
+  "tools": [
+    {
+      "name": "search_simulator_code",
+      "description": "Case-insensitive literal search across JavaScript files under js/.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "read_simulator_file",
+      "description": "Read lines from a JavaScript file under js/ (1-based start line, up to 55 lines).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "start",
+          "count",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "apply_fix",
+      "description": "Apply 1-12 exact text replacements to js/ files and run the physical validation and regression suite.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "old": {
+                  "type": "string"
+                },
+                "new": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "old",
+                "new"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "root_cause": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "edits",
+          "root_cause",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "finish",
+      "description": "Conclude if no code change is warranted or after summarizing the outcome.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": {
+    "max_tokens": 16384,
+    "output_config": {
+      "effort": "high"
+    },
+    "thinking": {
+      "type": "adaptive"
+    }
+  },
+  "rounds": 16,
+  "remaining": "2 patch attempts left.",
+  "receipts": [
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fGktr168eDuCeGY5zR",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 1620,
+        "cache_read_input_tokens": 1149,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1620,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 154,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 5713,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_014yCHTRprrf5SdmSKkVt3K6",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "critical_dose",
+            "why": "find damage model"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01CwALbvZNq8fwEYeUikRvEp",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "ln2",
+            "why": "find cryo path"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "ea0f229d55493790ad7f3465a1d61bb84c9d0d2d24740f06e1e3547b58e9ca66"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fGthuDr3T6YA3CR6ST",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1680,
+        "cache_read_input_tokens": 2769,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1680,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 78,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 5261,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01QkDirnrRXSGc2ZmyEeA7RG",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "Dc",
+            "why": "find dose damage"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "4338d2ecf419dcd2da04e2006e056a8f147744dc22a6f598848d307333de8949"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fH3DsBib6oXTyr7s87",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 104,
+        "cache_read_input_tokens": 4449,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 104,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 149,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 2199,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01CwWeStiUdnkPksp8gtHdma",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "dose.Dc",
+            "why": "find"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_015yjcm8zDhS5HwQN4YFPMyc",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "Dc =",
+            "why": "find"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "da1612443deaf24ce2b6e45c3ad8f71ab4a8c54aaf3fb6d96bfac2c520535ad3"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fHC6umAtfgfqQJekPu",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1193,
+        "cache_read_input_tokens": 4553,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1193,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 74,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 4182,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01Nm49w1gCaP5gYreEY2cDgU",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "critDose",
+            "why": "find"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "8f052e1894c057041a3b1ea3d4ff7ceda3ed3be25d121cd6824b08931a91549a"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fHK5bmksZWjfdroG7G",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1989,
+        "cache_read_input_tokens": 5746,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1989,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 190,
+        "output_tokens_details": {
+          "thinking_tokens": 33
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 7452,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01VTAHiWxhWMM9YnAC1RMDRF",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "radiolysisFactor",
+            "why": "find"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01BiAtGHGpMvZWU5yWsb2wv3",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "doseAcc",
+            "why": "find image damage use"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "a6f35aa77139fc42814b5e4c8c690e763b7bc99d539e579faee36b3d090051a4"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fHVE3oHrEx2mYpC9D1",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1232,
+        "cache_read_input_tokens": 7735,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1232,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 244,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 6298,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01TMfwZL5fnPvdGnquhECp5W",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 945,
+            "count": 50,
+            "why": "damage in image"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01SRawxQvEW1rjC9R9p3bfxq",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/holder.js",
+            "start": 30,
+            "count": 20,
+            "why": "radiolysis factor"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "c56bcf046b0df4d7c6d6b38a4761a14a50c1bbeb78d93754e282062f9e80ea9e"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fHg4ArLstnZkW9acv3",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2681,
+        "cache_read_input_tokens": 8967,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2681,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 218,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 9784,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "text",
+          "text": "Now the TEM image damage: render2d.js:195 and related."
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_015aSpKdDcbxJjDwWFnXHsEY",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/render2d.js",
+            "start": 170,
+            "count": 50,
+            "why": "see damage"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_013Gktt9zgnkd1dKWVBhvYHH",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "Grant",
+            "why": "find damage model"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "6afe97556e20882b02a3df048231eda31411b49ca0a85c7d6fb82f8404e60eba"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fHqyxqKyaWXauE25hr",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2259,
+        "cache_read_input_tokens": 11648,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2259,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 271,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 9527,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01JgohDJPhCV8HZFYrMrWG9T",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/spa.js",
+            "start": 140,
+            "count": 50,
+            "why": "damage model in spa"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01BxV2ELpcq6wEu1eJR15eYD",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "fresh_specimen",
+            "why": "find"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_014hChSKHGAVQ9AEVDHPejbs",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "Dc300",
+            "why": "find"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "c2eb24bbfbf1c8728f95a03769d4c2e40eb71a1ff914f89ae1f5fd7d46f4fb92"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fJ3Av9UBfxNnE13GM3",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 3070,
+        "cache_read_input_tokens": 13907,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 3070,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 195,
+        "output_tokens_details": {
+          "thinking_tokens": 43
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 11020,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_017hyrQ1GJNJi5JTGxXgcWeu",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "dmgScale",
+            "why": "find tem damage"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01VDsyMfk4HvxgAy7DxGKphE",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "damage(",
+            "why": "find"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "7dfddc1dfcda446791429d84690b82ebeb2a0f1491464f152060bf4408c440ff"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fJEfisRp67AVKFzBei",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1245,
+        "cache_read_input_tokens": 16977,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1245,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 278,
+        "output_tokens_details": {
+          "thinking_tokens": 83
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 7595,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01Hgs4AYTj47pgpftKtJ7CMf",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 1575,
+            "count": 30,
+            "why": "damage state"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01RUG15TvnW1Ew62MAKrFLtW",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "dmgq",
+            "why": "find"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "0d7a257f35a0a2c904a2fd8911578b81812df49db6b3ebbc8990cfe1e7d25259"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fJSvAxrA7FaAuXNa2P",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1519,
+        "cache_read_input_tokens": 18222,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1519,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 84,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 6464,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01CFk2yJBCGcdQBFFEpsEYKj",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "spec.dmg",
+            "why": "find how dmg affects images"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "96ac80fca0b7e244c703d2fffb5cc0d2ccf068a07b6b26b6f299b1553c35d6ea"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fJa4HUABB2DzmNTjEn",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 958,
+        "cache_read_input_tokens": 19741,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 958,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 244,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 6814,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01BfMNgthXgvRqRRo89dh8ky",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/physics.js",
+            "start": 1305,
+            "count": 50,
+            "why": "damage jitter application"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01KGwBawLUHyf68rtbaFgPH7",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/physics.js",
+            "start": 860,
+            "count": 25,
+            "why": "apo spec"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "bc92fc80763619774785067ffdd8b137660bd99259f3a77fddec2ed669645a65"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fJnQwMxCasWstbec3A",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 3319,
+        "cache_read_input_tokens": 20699,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 3319,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 850,
+        "output_tokens_details": {
+          "thinking_tokens": 771
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 18872,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01JrpFFspphv9mqv6LKNsMJA",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "jitter",
+            "why": "find jitter set"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "a9d89bce0d51acf06cabd8dfef1f833bcc0094f234de655de7ea104a70ffecb4"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fKKoKNcs5BARYAEpav",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2695,
+        "cache_read_input_tokens": 24018,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2695,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 902,
+        "output_tokens_details": {
+          "thinking_tokens": 745
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 18164,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01ASwgNbdgJuQ6Jj5Hm9vPMY",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "isCold()",
+            "why": "find cryo branches"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_014RZS5U3Sd98yeuSScpVVtK",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "dmg",
+            "why": "find in structure and others"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "820ed75057150d3c73e35935ce7d4560acaba3b5c4a67f111b9eb6dc40ce36fc"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fKuWbiTDqwpd7usP6X",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2599,
+        "cache_read_input_tokens": 26713,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2599,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1298,
+        "output_tokens_details": {
+          "thinking_tokens": 1171
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 22153,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_019kHDntv8o5dHgjGVQmkgjE",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/acquire.js",
+            "start": 1,
+            "count": 55,
+            "why": "acquire dose handling"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "cf33405e7e409d1be7d249b1842bc06d8f361ad20416a2e3796aca4d139d6141"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fLihVpy5FcFcs3XU4a",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 3176,
+        "cache_read_input_tokens": 29312,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 3176,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1315,
+        "output_tokens_details": {
+          "thinking_tokens": 728
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 24030,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_017HxPzd56k52RP8y6dEu64k",
+          "name": "apply_fix",
+          "input": {
+            "edits": [
+              {
+                "file": "js/physics.js",
+                "old": "cryoProtect: 4, thermalLimit: 315, dmgJitter: 3, dmgLoss: () => 0.35, smoothAmorph: true,",
+                "new": "cryoProtect: 4, thermalLimit: 315, dmgJitter: 6, dmgLoss: () => 0.35, smoothAmorph: true,"
+              }
+            ],
+            "root_cause": "Protein radiolysis in the TEM image enters only through the scalar dmg = 1-exp(-D/Dc), with Dc multiplied by the cryo protection factor; the only k-dependent part is the pseudo-atom position jitter (physics.js:1321-1324, amplitude dmgJitter=3 Å uniform => rms ~0.87 Å per axis). That is far too small (Debye-Waller exp(-2π²σ²k²) gives almost no fading at k<=0.25 Å^-1 for dmg<1), so at LN2 where Dc is raised the high-k fading vanishes while mass loss (k-independent) dominates. Raising the jitter amplitude restores a Debye-Waller-like k-dependent fading (rms ~1.7 Å·dmg per axis) while the cryo factor still rescales the dose scale (Dc) rather than removing the k-dependence.",
+            "why": "Make dose-dependent fading strongly k-dependent at both temperatures, in the G&G range (ln r(0.25)-ln r(0.1) about -2 to -3 at 30 e/A2)."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "0a0493fa9b6661997e7eaa3926efaff45f4df2fdda9887c81301b2f9cc58cf04"
+    }
+  ],
+  "turns": [
+    {
+      "round": 1,
+      "tool_id": "toolu_014yCHTRprrf5SdmSKkVt3K6",
+      "request": {
+        "query": "critical_dose",
+        "why": "find damage model",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/footprint.js:296     ...(f.dose.Dc ? { critical_dose_e_per_A2: r(f.dose.Dc), dose_over_critical: r(f.dose.ratio, 3) } : {}),"
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "tool_id": "toolu_01CwALbvZNq8fwEYeUikRvEp",
+      "request": {
+        "query": "ln2",
+        "why": "find cryo path",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/eels.js:35   return (1 - eta) * Math.exp(-Math.LN2 * x * x) + eta / (1 + x * x);",
+          "js/environment.js:27 const LIMITS = { room: { maxTilt: 80, cryo: false }, ln2: { maxTilt: 70, cryo: true }, lhe: { maxTilt: 60, cryo: true }, heat: { maxTilt: 25, cryo: false } };",
+          "js/explain.js:203     ln2: ['Liquid-nitrogen cryo holder', 'A copper braid connects the tip to a liquid-nitrogen dewar (77 K); the grid sits a few kelvin warmer, and a heater can hold it anywhere up to ",
+          "js/holder.js:8   ln2: { name: 'Liquid-nitrogen cryo holder', short: 'Liquid-N₂ cryo', min: 90, max: 300, step: 1, jitter: 0.6, base: 0.05, kick: 2.5, tau: 30, offset: (T) => 6 * Math.max(0, 1 - (T ",
+          "js/main.js:1417       if (op.v < HOLDERS[h].min || op.v > HOLDERS[h].max) h = op.v <= 60 ? 'lhe' : op.v < 250 ? 'ln2' : op.v > 320 ? 'heat' : 'room';",
+          "js/ops.js:60     Object.assign(S, { holder: 'ln2', tempSet: 90, kV: 300, dose: 30, thick: 30, corrector: false, csUnc: S.profile.CsUnc, objAp: 'none', camL: 2000 });",
+          "js/ops.js:137     S.tempSet = { room: 293, ln2: 90, lhe: 4.2, heat: 293 }[v];",
+          "js/ops.js:139     if (['ln2', 'lhe'].includes(v) && S.envCell !== 'none') { S.envCell = 'none'; sim.resetLiquid?.(); } // cryo and a liquid cell exclude each other",
+          "js/ops.js:147       if (['ln2', 'lhe'].includes(S.holder)) { S.holder = 'room'; S.tempSet = 293; }",
+          "js/ops.js:153       if (HOLDERS[S.holder] && ['ln2', 'lhe'].includes(S.holder)) { S.holder = 'room'; S.tempSet = 293; }",
+          "js/ops.js:257       if (op.v < HOLDERS[h].min || op.v > HOLDERS[h].max) h = op.v <= 60 ? 'lhe' : op.v < 250 ? 'ln2' : op.v > 320 ? 'heat' : 'room';",
+          "js/scene3d.js:523       ['Cryo holder', [3.9, Y.spec + 0.75, 0], (S) => S.holder === 'ln2' || S.holder === 'lhe'],",
+          "js/scene3d.js:822     const cold = S.holder === 'ln2' || S.holder === 'lhe', T = sim.temp();",
+          "js/scripting.js:32   corrector: 'True or False', holder: 'room, ln2, lhe, heat', temperature_K: 'specimen temperature', realistic: 'shot noise and real detectors',",
+          "js/session.js:56   if (st.cryo === true && !st.holder) { st.holder = 'ln2'; st.tempSet = 90; } // sessions saved before the temperature setting",
+          "js/voice.js:152   else if (has(/\\bliquid nitrogen\\b|\\bcryo holder\\b/)) ops.push({ op: 'chip', k: 'holder', v: 'ln2' });",
+          "js/voice.js:268 ' ? `Corrector ${op.v ? 'on' : 'off'}` : op.k === 'holder' ? `Holder: ${{ room: 'room temperature', ln2: 'liquid nitrogen', lhe: 'liquid helium', heat: 'heating' }[op.v]}` : `${op.k} ${op.v}`;"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01QkDirnrRXSGc2ZmyEeA7RG",
+      "request": {
+        "query": "Dc",
+        "why": "find dose damage",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "error": "Specify a more precise query"
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_01CwWeStiUdnkPksp8gtHdma",
+      "request": {
+        "query": "dose.Dc",
+        "why": "find",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/footprint.js:200     f.dose.Dc = ctx.Dc; f.dose.ratio = f.dose.total / ctx.Dc;",
+          "js/footprint.js:254   if (ctx.Dc) { f.dose.Dc = ctx.Dc; f.dose.ratio = f.dose.total / ctx.Dc; f.notes = f.notes.filter((x) => !/critical dose/.test(x)); if (f.dose.ratio > 1) f.notes.push(`the movie's total dose ${f.do",
+          "js/footprint.js:296     ...(f.dose.Dc ? { critical_dose_e_per_A2: r(f.dose.Dc), dose_over_critical: r(f.dose.ratio, 3) } : {}),",
+          "js/main.js:1733   if (f.dose.Dc) rows.push(['Critical dose', `${sig(f.dose.Dc)} e⁻/Å² (${f.dose.ratio > 1 ? '<b class=\"warn\">' : ''}${sig(f.dose.ratio)}× used${f.dose.ratio > 1 ? '</b>' : ''})`]);"
+        ]
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_015yjcm8zDhS5HwQN4YFPMyc",
+      "request": {
+        "query": "Dc =",
+        "why": "find",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/footprint.js:200     f.dose.Dc = ctx.Dc; f.dose.ratio = f.dose.total / ctx.Dc;",
+          "js/footprint.js:254   if (ctx.Dc) { f.dose.Dc = ctx.Dc; f.dose.ratio = f.dose.total / ctx.Dc; f.notes = f.notes.filter((x) => !/critical dose/.test(x)); if (f.dose.ratio > 1) f.notes.push(`the movie's total dose ${f.dose.to",
+          "js/liquid.js:85   const E0 = kV * 1e3, dc = (Cc * alpha * meanLoss) / E0 / 10; // Å → nm",
+          "js/main.js:1666   const Dc = sim.spec.beamSensitive ? sim.critDose() : null, parts = [];",
+          "js/physics.js:1150       const ax = cAxis(g, u, v), dC = (a / 2) * Math.tan(ph.thC);",
+          "js/spa.js:496   const bandC = curve.filter((c) => c.k >= 1 / 20 && c.k <= 1 / 8);",
+          "js/specimage.js:97   const Dc = sim.spec.beamSensitive ? sim.critDose() : Infinity;",
+          "js/specimage.js:99   st.Dc = Dc;",
+          "js/tomo.js:173 export function seriesInit({ ph, angles, signal = 'haadf', dosePerImage = 1e4, Dc = Infinity, floor = 0.7, jitter = 0, seed = 7, eta = HAADF_ETA, noise = true, winBg = 0 }) {"
+        ]
+      }
+    },
+    {
+      "round": 4,
+      "tool_id": "toolu_01Nm49w1gCaP5gYreEY2cDgU",
+      "request": {
+        "query": "critDose",
+        "why": "find",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/components.js:134 m.driftSpeed().toFixed(2)} Å/s`], ['Critical dose (this specimen)', sim.spec.beamSensitive ? `${sim.critDose().toFixed(1)} e⁻/Å²` : 'not beam-sensitive']],",
+          "js/explain.js:198   const dmg = spec.beamSensitive ? ` Radiolysis: the critical dose is <b>${sim.critDose().toFixed(1)} e⁻/Å²</b> at ${S.kV} kV here${T < 60 ? ', a little higher than with liquid nitrogen (liquid helium adds ~20–50 % for most organic matter, not the factor of s",
+          "js/explain.js:221 sitive ? ` For ${spec.short} the danger is radiolysis, not knock-on: the critical dose is now ${sim.critDose().toFixed(1)} e⁻/Å², and it drops at lower voltage because slower electrons ionize more strongly.` : ''}</span>` : `<span class=\"ok\">Below the knock-on threshold for carbo",
+          "js/explain.js:224 `<b>${S.dose} e⁻/Å²</b> per image. Proteins keep their finest (~3 Å) detail for only about <b>${sim.critDose().toFixed(0)} e⁻/Å²</b> at ${S.kV} kV${sim.isCold() ? ` at ${Math.round(sim.temp())} K` : ', warm'}; coarse features last longer. Single-particle cryo-EM spends ~40–60 e⁻/",
+          "js/explain.js:225 rn ['Electron dose', `<b>${S.dose} e⁻/Å²</b> per image. ${spec.short} tolerates only about <b>${sim.critDose().toFixed(1)} e⁻/Å²</b> in total at ${S.kV} kV before its lattice is gone, so every image spends part of the budget. Radiolysis breaks the linkers first: the fine detail a",
+          "js/explain.js:291 unexposed region: crystallinity is back to 100 %. At ${S.kV} kV the critical dose is about <b>${sim.critDose().toFixed(1)} e⁻/Å²</b>, so at ${S.dose} e⁻/Å² per image you get roughly ${Math.max(1, Math.round(sim.critDose() / S.dose))} good image(s). Low-dose workflows focus on a n",
+          "js/explain.js:446   if (sim.spec.beamSensitive) rows.push([`Critical dose (${sim.spec.short})`, `${sim.critDose().toFixed(1)} e⁻/Å²`], ['Accumulated dose', `${(sim.doseAcc || 0).toFixed(1)} e⁻/Å²`]);",
+          "js/footprint.js:229     Dc: sim.spec?.beamSensitive && !lor ? sim.critDose() : null,",
+          "js/main.js:1666   const Dc = sim.spec.beamSensitive ? sim.critDose() : null, parts = [];",
+          "js/render2d.js:195     const D = sim.doseAcc || 0, c = Math.exp(-D / sim.critDose());",
+          "js/sim.js:479     pedPhi: S.pedPhi, t: (spec.slabT ?? S.thick * 10), lam: this.lam, Dc: spec.beamSensitive ? this.critDose() : Infinity, crystalArea: Math.PI * 1000 ** 2, mosaic: 0.05,",
+          "js/sim.js:513 Speed, S.edFps, S.edStep, S.edExp, S.edDoseRate, S.edAxis, S.pedPhi, this.spec.beamSensitive ? this.critDose().toFixed(2) : 0, S.envWin, S.envWinT, S.holder]);",
+          "js/sim.js:841 : S.tomoStep, dose: S.tomoDose, jitter: S.tomoJitter, Dc: !beads && this.spec.beamSensitive ? +this.critDose().toFixed(2) : null,",
+          "js/sim.js:1581   critDose() { return this.spec.Dc300 * Math.pow(P.betaOf(this.S.kV) / P.betaOf(300), 2) * radiolysisFactor(this.temp(), this.spec.cryoProtect ?? 3); }",
+          "js/sim.js:1589     if (spec.thermalLimit && this.temp() > spec.thermalLimit) this.doseAcc += this.critDose() * 0.08 * Math.exp((this.temp() - spec.thermalLimit) / 40) * dt * S.speed;",
+          "js/sim.js:1590     const q = 1 - Math.exp(-this.doseAcc / this.critDose()), qs = Math.round(q * 40) / 40;",
+          "js/specimage.js:97   const Dc = sim.spec.beamSensitive ? sim.critDose() : Infinity;",
+          "js/techniques.js:395     label(ctx, `critical dose ~${sim.critDose().toFixed(0)} e⁻/Å² vs ~10⁶ e⁻/Å² in a focused probe`, W / 2, H - 16 * dpr, dpr, { color: C.muted, size: 9, align: 'center' });"
+        ]
+      }
+    },
+    {
+      "round": 5,
+      "tool_id": "toolu_01VTAHiWxhWMM9YnAC1RMDRF",
+      "request": {
+        "query": "radiolysisFactor",
+        "why": "find",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/holder.js:37 export function radiolysisFactor(T, cp = 3) {",
+          "js/sim.js:25 import { HOLDERS, specimenT, u2Ratio, thermalStrain, radiolysisFactor, iceSublimation, DEVITRIFY_K } from './holder.js';",
+          "js/sim.js:962     const dmgScale = (P.betaOf(S.kV) / P.betaOf(300)) ** 2 * radiolysisFactor(this.temp(), cp) / radiolysisFactor(95, cp);",
+          "js/sim.js:1581   critDose() { return this.spec.Dc300 * Math.pow(P.betaOf(this.S.kV) / P.betaOf(300), 2) * radiolysisFactor(this.temp(), this.spec.cryoProtect ?? 3); }"
+        ]
+      }
+    },
+    {
+      "round": 5,
+      "tool_id": "toolu_01BiAtGHGpMvZWU5yWsb2wv3",
+      "request": {
+        "query": "doseAcc",
+        "why": "find image damage use",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/acquire.js:22     if (sim.spec.beamSensitive && !['ronch'].includes(S.mode)) sim.doseAcc = (sim.doseAcc || 0) + S.dose;",
+          "js/align.js:79     out.cold = !!S.align.cold; out.dose = r3(sim.doseAcc || 0); out.passed = pass; out.score = Math.round((100 * pass) / n); out.success = pass === n;",
+          "js/explain.js:446 ical dose (${sim.spec.short})`, `${sim.critDose().toFixed(1)} e⁻/Å²`], ['Accumulated dose', `${(sim.doseAcc || 0).toFixed(1)} e⁻/Å²`]);",
+          "js/render2d.js:195     const D = sim.doseAcc || 0, c = Math.exp(-D / sim.critDose());",
+          "js/scenarios.js:71 , 3), df_err_nm: r1(df / 10 - sc.target.df_true_nm, 2), A1_true_nm: r1(ab.A1 / 10, 2), dose: r1(sim.doseAcc || 0), success: pe <= 1 };",
+          "js/scenarios.js:96         dose: r1(sim.doseAcc || 0), success: score >= RONCH_PASS,",
+          "js/sim.js:1587     this.doseAcc = (this.doseAcc || 0) + S.dose * 0.5 * dt * S.speed;",
+          "js/sim.js:1589     if (spec.thermalLimit && this.temp() > spec.thermalLimit) this.doseAcc += this.critDose() * 0.08 * Math.exp((this.temp() - spec.thermalLimit) / 40) * dt * S.speed;",
+          "js/sim.js:1590     const q = 1 - Math.exp(-this.doseAcc / this.critDose()), qs = Math.round(q * 40) / 40;",
+          "js/sim.js:1599     this.doseAcc = 0;"
+        ]
+      }
+    },
+    {
+      "round": 6,
+      "tool_id": "toolu_01TMfwZL5fnPvdGnquhECp5W",
+      "request": {
+        "file": "js/sim.js",
+        "start": 945,
+        "count": 50,
+        "why": "damage in image",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "945     }\n946     T.stats = st;\n947   }\n948   // the volume shown: the reconstruction when there is one, else nothing (the series is shown instead)\n949   tomoVolume() { return this.tomo?.rec?.x ?? null; }\n950   // the holder angle now: the tilt being recorded (0 outside a series)\n951   tomoPhi() { const T = this.tomo; return T?.running && T.ser.proj.length ? T.angles[T.ser.proj.length - 1] : 0; }\n952 \n953   // ------------------------------------------------------------ single-particle cryo-EM (spa.js)\n954   // The grid holds one of the test particles (spa.SAMPLES: apoferritin or β-galactosidase) in the ice of the thickness\n955   // setting. A preview (the first micrograph, its CTF fit and\n956   // picks) runs as soon as the settings change; Collect runs the whole pipeline on the compute backend: the stack,\n957   // 2D classes and the two half maps with their FSC. The microscope enters through the voltage, Cs (the corrector),\n958   // the focal spread and convergence, and the holder through the radiation damage (a warm grid loses detail faster).\n959   // this.spa: { key, o, out (spa.spaResult snapshots), task, full, t0, ms }\n960   spaParams() {\n961     const S = this.S, bin = S.spaBin === 2 ? 2 : 1, cp = 4, sample = SPA.SAMPLES[S.spaSample] ? S.spaSample : 'apo';\n962     const dmgScale = (P.betaOf(S.kV) / P.betaOf(300)) ** 2 * radiolysisFactor(this.temp(), cp) / radiolysisFactor(95, cp);\n963     return { sample, count: Math.round(S.spaN), dose: S.spaDose, df: S.spaDf, zpp: !!S.spaZpp, pref: S.spaPref, angErr: S.spaAngErr, N: 64 / bin, px: SPA.SAMPLES[sample].px * bin, mic: 512 / bin,\n964       kV: S.kV, Cs: this.CsA() / 1e7, focalSpread: this.focalSpread(), conv: this.convTEM(), ice: clamp(S.thick * 10, 130, 3000), dmgScale: +dmgScale.toPrecision(3),\n965       window: (() => { const W = ENV.windowsOf(S); return W ? { t: W.total, dens: W.w.dens, zeff: W.w.zeff } : null; })() };\n966   }\n967   stepSPA() {\n968     const S = this.S, o = this.spaParams(), key = this.spaKey(o);\n969     let A = this.spa;\n970     // the holder's temperature jitters: the damage scale starts things over only when it changes by > 10 %\n971     if (!A || A.key !== key || Math.abs(Math.log(o.dmgScale / A.o.dmgScale)) > 0.1) { // new settings: a fresh preview (the first micrograph, its CTF fit and picks)\n972       A?.task?.cancel();\n973       A = this.spa = { key, o, out: {}, task: null, full: false, runs: A?.runs ?? 0 };\n974       A.task = this.compute.run({ kind: 'spa', params: { ...o, count: 0, stopAfter: 'pick', seed: 11 } }, { out: A.out });\n975       this.version++;\n976     }\n977     if (A.task && !A.done) {\n978       const before = `${A.out.stage}|${A.out.made}|${A.out.accepted}`;\n979       if (A.task.error) { console.warn('compute:', A.task.error, '(running on the main thread)'); A.task = new InlineBackend().run(A.task.job, { out: A.out }); }\n980       A.task.pump(S.paused ? 0 : 12);\n981       if (`${A.out.stage}|${A.out.made}|${A.out.accepted}` !== before) this.version++;\n982       if (A.task.finished && !A.task.queue?.length) { A.done = true; if (A.full) A.ms = now() - A.t0; this.version++; }\n983     }\n984   }\n985   // the environment (environment.js) for engines with their own models: the windows' elastically scattered fraction\n986   // (diffraction background) and their inelastic t/λ\n987   envScatter() { return ENV.scatteredFraction(this.S, this.S.kV, this.liq); }\n988   envTau() { return ENV.inelastic(this.S, this.S.kV, this.liq).reduce((a, c) => a + c.tau, 0); }\n989   envWindowMass() { const W = ENV.windowsOf(this.S); return W ? W.w.dens * W.total : 0; } // atoms per Å² in the windows\n990   // ------------------------------------------------------------ the liquid cell (liquid.js)\n991   // processes (bubbles, gold growth, Brownian motion) advance with the clock; a burst blanks the beam\n992   liquidNow() {\n993     const S = this.S, c = LIQ.cellOf(S);\n994     if (!c) return null;"
+      }
+    },
+    {
+      "round": 6,
+      "tool_id": "toolu_01SRawxQvEW1rjC9R9p3bfxq",
+      "request": {
+        "file": "js/holder.js",
+        "start": 30,
+        "count": 20,
+        "why": "radiolysis factor",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "30 // expansion coefficient falls away (Debye-like), so cooling to 4 K contracts by only ~200·α.\n31 const hT = (T, th = 80) => T - th * (1 - Math.exp(-T / th));\n32 export const thermalStrain = (T, alpha) => alpha * (hT(T) - hT(293));\n33 \n34 // Radiolysis: cooling slows the diffusion of radicals and fragments, so the critical dose rises by the\n35 // specimen's cryo-protection factor cp at liquid-nitrogen temperature, and by ~30 % of that again near 10 K.\n36 // Heating speeds the chemistry up instead.\n37 export function radiolysisFactor(T, cp = 3) {\n38   const s1 = 1 / (1 + Math.exp((T - 170) / 22)), s2 = 1 / (1 + Math.exp((T - 35) / 8));\n39   let f = 1 + (cp - 1) * s1 + 0.3 * (cp - 1) * s2;\n40   if (T > 293) f *= Math.exp(-(T - 293) / 180);\n41   return f;\n42 }\n43 \n44 // Vitreous ice: crystallizes irreversibly above ~135–140 K and sublimes in vacuum above ~165 K\n45 // (rate in nm/s, roughly ×10 every 7 K).\n46 export const DEVITRIFY_K = 140;\n47 export const iceSublimation = (T) => (T < 155 ? 0 : Math.min(500, Math.pow(10, (T - 175) / 7)));"
+      }
+    },
+    {
+      "round": 7,
+      "tool_id": "toolu_015aSpKdDcbxJjDwWFnXHsEY",
+      "request": {
+        "file": "js/render2d.js",
+        "start": 170,
+        "count": 50,
+        "why": "see damage",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "170     const g = ctx.createRadialGradient(x, y, 0, x, y, 6 * dpr);\n171     g.addColorStop(0, 'rgba(220,250,255,0.9)'); g.addColorStop(1, 'rgba(111,214,255,0)');\n172     ctx.fillStyle = g;\n173     ctx.fillRect(x - 6 * dpr, y - 6 * dpr, 12 * dpr, 12 * dpr);\n174   }\n175   ctx.globalCompositeOperation = 'source-over';\n176   label(ctx, `${sg.count.toLocaleString()} electrons`, dst[0] + 10 * dpr, dst[1] + 16 * dpr, dpr, { color: C.accent });\n177 }\n178 \n179 // ------------------------------------------------------------------ public draw entry\n180 export const layout = {};\n181 \n182 export function draw(sim, S, mainCv, secCv, hover) {\n183   const m = fit(mainCv), s = fit(secCv);\n184   m.ctx.fillStyle = C.bg; m.ctx.fillRect(0, 0, m.W, m.H);\n185   s.ctx.fillStyle = C.bg; s.ctx.fillRect(0, 0, s.W, s.H);\n186   const fn = { spa: drawSPA, tomo: drawTomo, ed3d: drawED3D, tem: drawTEM, stem: drawSTEM, diff: drawDiff, '4d': draw4D, eds: drawEDS, eels: drawEELS, ronch: drawRonch, cbed: drawCBED, oah: drawOAH, ilh: drawILH, ltem: drawLTEM, lstem: drawLSTEM }[S.mode];\n187   fn(sim, S, m, s, performance.now() / 1000);\n188   cryoLabel(m.ctx, sim, S, m.W, m.H, m.dpr);\n189   liquidInset(m.ctx, sim, S, m.W, m.H, m.dpr);\n190   if (sim.single?.hits && sim.single.count && !['4d', 'eds', 'eels', 'ilh', 'ltem', 'lstem'].includes(S.mode)) {\n191     m.ctx.fillStyle = C.bg; m.ctx.fillRect(0, 0, m.W, m.H);\n192     drawHits(m.ctx, sim.single, [0, 0, m.W, m.H], m.dpr);\n193   }\n194   if (sim.spec.beamSensitive && !['ronch', 'ltem', 'lstem'].includes(S.mode)) {\n195     const D = sim.doseAcc || 0, c = Math.exp(-D / sim.critDose());\n196     label(m.ctx, `dose ${D < 10 ? D.toFixed(1) : Math.round(D)} e⁻/Å² · ${sim.spec.bio ? 'high-resolution detail' : 'crystallinity'} ${Math.round(100 * c)} %`, 10 * m.dpr, m.H - 34 * m.dpr, m.dpr, { color: c < 0.5 ? C.warm : C.accent, size: 9 });\n197   }\n198 }\n199 \n200 const real = (S) => S.clarity === 'real';\n201 \n202 // liquid cell: a burst window blanks the image (the window map itself sits in the side panel, windowMap below)\n203 function liquidInset(ctx, sim, S, W, H, dpr) {\n204   if (S.envCell !== 'liquid' || !sim.liq?.burst) return;\n205   ctx.fillStyle = 'rgba(6,8,11,0.86)'; ctx.fillRect(0, 0, W, H);\n206   label(ctx, 'WINDOW BURST · beam blanked', W / 2, H / 2 - 10 * dpr, dpr, { color: C.warm, align: 'center', size: 11 });\n207   label(ctx, 'liquid in the column: load a new cell', W / 2, H / 2 + 12 * dpr, dpr, { color: C.muted, align: 'center', size: 9 });\n208 }\n209 // the liquid cell's window seen from above, for the side panel: its bulge as liquid thickness (colour), where the\n210 // stage is (the ring), and the readouts; drawn on its own canvas so it never covers the image\n211 export function windowMap(cv, sim, S) {\n212   const c = S.envCell === 'liquid' ? LIQX.cellOf(S) : null;\n213   const dpr = window.devicePixelRatio || 1, cw = cv.clientWidth || 280, chh = 120;\n214   if (cv.width !== Math.round(cw * dpr)) { cv.width = Math.round(cw * dpr); cv.height = Math.round(chh * dpr); }\n215   const ctx = cv.getContext('2d'), W = cv.width, H = cv.height;\n216   ctx.fillStyle = C.bg; ctx.fillRect(0, 0, W, H);\n217   if (!c || c.pockets) return;\n218   const ih = H - 16 * dpr, iw = Math.min(W * 0.45, ih * (S.lcA / S.lcB)), x0 = 8 * dpr, y0 = 8 * dpr, n = 24;\n219   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {"
+      }
+    },
+    {
+      "round": 7,
+      "tool_id": "toolu_013Gktt9zgnkd1dKWVBhvYHH",
+      "request": {
+        "query": "Grant",
+        "why": "find damage model",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/spa.js:152 // critical exposure of protein at 300 kV, liquid-nitrogen temperature (Grant & Grigorieff 2015), e⁻/Å²"
+        ]
+      }
+    },
+    {
+      "round": 8,
+      "tool_id": "toolu_01JgohDJPhCV8HZFYrMrWG9T",
+      "request": {
+        "file": "js/spa.js",
+        "start": 140,
+        "count": 50,
+        "why": "damage model in spa",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "140   if (!(sigma > 0)) return f;\n141   const k = randDir(rng), th = gauss(rng) * sigma * DEG;\n142   return { a: rodrigues(f.a, k, th), b: rodrigues(f.b, k, th), d: rodrigues(f.d, k, th) };\n143 }\n144 // K directions spread over the sphere (Fibonacci): the 2D classes\n145 export function fibonacci(K) {\n146   const out = [], g = Math.PI * (3 - Math.sqrt(5));\n147   for (let i = 0; i < K; i++) { const z = 1 - (2 * (i + 0.5)) / K, r = Math.sqrt(1 - z * z); out.push([r * Math.cos(g * i), r * Math.sin(g * i), z]); }\n148   return out;\n149 }\n150 \n151 // ---------------------------------------------------------------- image formation\n152 // critical exposure of protein at 300 kV, liquid-nitrogen temperature (Grant & Grigorieff 2015), e⁻/Å²\n153 export const criticalExposure = (k) => 0.245 * Math.pow(Math.max(k, 1e-3), -1.665) + 2.81;\n154 // amplitude left at frequency k after a total exposure D, averaged over the exposure (no dose weighting):\n155 // (2Ne/D)(1 − e^{−D/2Ne}); `scale` stretches Ne (higher voltage, warmer specimen: < 1)\n156 export function damage(k, D, scale = 1) { const ne = 2 * criticalExposure(k) * scale; return D > 0 ? (ne / D) * (1 - Math.exp(-D / ne)) : 1; }\n157 // the phase-contrast transfer function T(k) (image contrast = T ⊗ phase): 2[√(1 − A²) sin χ − A cos χ] with the\n158 // envelopes; a Zernike plate shifts the scattered waves by π/2 above its cut-on (≈ 1/250 Å⁻¹)\n159 export function ctfParams(o) {\n160   const lam = wavelength(o.kV ?? 300);\n161   return { lam, Cs: (o.Cs ?? 2.7) * 1e7, A: o.A ?? 0.07, zpp: !!o.zpp, D: o.focalSpread ?? 40, conv: o.conv ?? 1e-5, dose: o.dose ?? 40, dmgScale: o.dmgScale ?? 1 };\n162 }\n163 export function transfer(k, df, c, { envelope = true, dmg = true } = {}) {\n164   const lam = c.lam, k2 = k * k;\n165   let chi = Math.PI * lam * df * k2 + 0.5 * Math.PI * c.Cs * lam ** 3 * k2 * k2;\n166   if (c.zpp) chi -= (Math.PI / 2) * Math.max(0, Math.min(1, (k - 1 / 250) / (0.4 / 250) + 0.5));\n167   let T = 2 * (Math.sqrt(1 - c.A * c.A) * Math.sin(chi) - c.A * Math.cos(chi));\n168   if (envelope) {\n169     const Et = Math.exp(-0.5 * Math.PI ** 2 * lam * lam * c.D * c.D * k2 * k2), g = df * lam * k + c.Cs * lam ** 3 * k * k2;\n170     T *= Et * Math.exp(-(((Math.PI * c.conv) / lam) ** 2) * g * g);\n171   }\n172   if (dmg) T *= damage(k, c.dose, c.dmgScale);\n173   return T;\n174 }\n175 \n176 // ---------------------------------------------------------------- the pipeline\n177 // 64 pixels of 3.2 Å: a 205 Å box for the 120 Å particle (1.7×; with a tighter box the transfer function's fringes,\n178 // cut by the box edge the same way in every image, would correlate the half maps and inflate the FSC)\n179 export const SPA_DEFAULTS = { sample: 'apo', N: 64, px: 3.2, count: 2000, dose: 40, pref: 0, angErr: 2, df: 1.5, dfSpread: 0.6, zpp: false, kV: 300, Cs: 2.7, A: 0.07, focalSpread: 40, conv: 1e-5, ice: 300, dmgScale: 1, seed: 11, perMic: 40, subset: 1200, classes: 24, mic: 512 }; // mic: a power of 2 (radix-2 FFT)\n180 \n181 export function spaInit(o = {}) {\n182   const p = { ...SPA_DEFAULTS, ...o }, N = p.N;\n183   const c = ctfParams(p), sig = sigmaOf(p.kV);\n184   // electrons per pixel through the energy filter (inelastic scattering in the ice removes the rest)\n185   // window membranes (environment.js) add their own inelastic loss and structural noise\n186   const win = p.window, nPix = p.dose * p.px * p.px * Math.exp(-p.ice / (10 * imfp(p.kV, 7)) - (win ? win.t / (10 * imfp(p.kV, win.zeff)) : 0));\n187   return {\n188     p, c, sig, nPix, stage: 'setup', rng: mulberry32(p.seed), N, M: 2 * N,\n189     stack: [], groups: [], made: 0, junkMade: 0, accepted: 0, rejected: { junk: 0, good: 0 }, ctfErr: [],"
+      }
+    },
+    {
+      "round": 8,
+      "tool_id": "toolu_01BxV2ELpcq6wEu1eJR15eYD",
+      "request": {
+        "query": "fresh_specimen",
+        "why": "find",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": []
+      }
+    },
+    {
+      "round": 8,
+      "tool_id": "toolu_014hChSKHGAVQ9AEVDHPejbs",
+      "request": {
+        "query": "Dc300",
+        "why": "find",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/physics.js:506     beamSensitive: true, Dc300: 12, noCBED: true, amorphThick: SUP, alpha: -9.7e-6, thermalLimit: 720,",
+          "js/physics.js:550     bio: true, beamSensitive: true, Dc300: 5, cryoProtect: 4, noCBED: true, smoothAmorph: true, alpha: 0, thermalLimit: 315,",
+          "js/physics.js:869       bio: true, beamSensitive: true, Dc300: 5, cryoProtect: 4, thermalLimit: 315, dmgJitter: 3, dmgLoss: () => 0.35, smoothAmorph: true,",
+          "js/physics.js:1124     beamSensitive: true, Dc300: cfg.Dc300, dmgJitter: 1.4, thermalLimit: cfg.thermalLimit, alpha: cfg.alpha, filmOnly: true,",
+          "js/physics.js:1208   Dc300: 400, thermalLimit: 720, alpha: 3.3e-5, zeff: 50, elements: [EI.Cs, EI.Pb, EI.Br, EI.C], loses: 'bromine is',",
+          "js/physics.js:1226   Dc300: 60, thermalLimit: 470, alpha: 3.6e-5, zeff: 45, elements: [EI.Pb, EI.Br, EI.C, EI.N], loses: 'methylammonium and bromine are',",
+          "js/sim.js:1581   critDose() { return this.spec.Dc300 * Math.pow(P.betaOf(this.S.kV) / P.betaOf(300), 2) * radiolysisFactor(this.temp(), this.spec.cryoProtect ?? 3); }",
+          "js/zone.js:76       beamSensitive: base.beamSensitive, Dc300: base.Dc300, cryoProtect: base.cryoProtect, thermalLimit: base.thermalLimit,"
+        ]
+      }
+    },
+    {
+      "round": 9,
+      "tool_id": "toolu_017hyrQ1GJNJi5JTGxXgcWeu",
+      "request": {
+        "query": "dmgScale",
+        "why": "find tem damage",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/sim.js:962     const dmgScale = (P.betaOf(S.kV) / P.betaOf(300)) ** 2 * radiolysisFactor(this.temp(), cp) / radiolysisFactor(95, cp);",
+          "js/sim.js:964  / 1e7, focalSpread: this.focalSpread(), conv: this.convTEM(), ice: clamp(S.thick * 10, 130, 3000), dmgScale: +dmgScale.toPrecision(3),",
+          "js/sim.js:971     if (!A || A.key !== key || Math.abs(Math.log(o.dmgScale / A.o.dmgScale)) > 0.1) { // new settings: a fresh preview (the first micrograph, its CTF fit and picks)",
+          "js/sim.js:1143   spaKey(o = this.spaParams()) { const { dmgScale, ...rest } = o; return JSON.stringify(rest); }",
+          "js/spa.js:161 e7, A: o.A ?? 0.07, zpp: !!o.zpp, D: o.focalSpread ?? 40, conv: o.conv ?? 1e-5, dose: o.dose ?? 40, dmgScale: o.dmgScale ?? 1 };",
+          "js/spa.js:172   if (dmg) T *= damage(k, c.dose, c.dmgScale);",
+          "js/spa.js:179 : 1.5, dfSpread: 0.6, zpp: false, kV: 300, Cs: 2.7, A: 0.07, focalSpread: 40, conv: 1e-5, ice: 300, dmgScale: 1, seed: 11, perMic: 40, subset: 1200, classes: 24, mic: 512 }; // mic: a power of 2 (radix-2 FFT)",
+          "js/spa.js:291 i = 0; i < n; i++) t[i + n * j] = damage(Math.hypot(fq(i, n), fq(j, n)) / (n * px), st.c.dose, st.c.dmgScale);",
+          "js/spa.js:519     const dm = damage(k, st.c.dose, st.c.dmgScale);"
+        ]
+      }
+    },
+    {
+      "round": 9,
+      "tool_id": "toolu_01VDsyMfk4HvxgAy7DxGKphE",
+      "request": {
+        "query": "damage(",
+        "why": "find",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/spa.js:156 export function damage(k, D, scale = 1) { const ne = 2 * criticalExposure(k) * scale; return D > 0 ? (ne / D) * (1 - Math.exp(-D / ne)) : 1; }",
+          "js/spa.js:172   if (dmg) T *= damage(k, c.dose, c.dmgScale);",
+          "js/spa.js:291   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) t[i + n * j] = damage(Math.hypot(fq(i, n), fq(j, n)) / (n * px), st.c.dose, st.c.dmgScale);",
+          "js/spa.js:519     const dm = damage(k, st.c.dose, st.c.dmgScale);"
+        ]
+      }
+    },
+    {
+      "round": 10,
+      "tool_id": "toolu_01Hgs4AYTj47pgpftKtJ7CMf",
+      "request": {
+        "file": "js/sim.js",
+        "start": 1575,
+        "count": 30,
+        "why": "damage state",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "1575     }\n1576     if (hit) { spec.sputtered += hit; spec.damageVer++; this.invalidate('damage'); this._soft = true; }\n1577   }\n1578   // Radiolysis in beam-sensitive crystals (MOFs): the dose set per image accumulates while the beam is on.\n1579   // Critical dose Dc ∝ β² (inelastic cross-section ∝ 1/β²), so lower voltage destroys the crystal faster.\n1580   // radiolysis: falls as β² at lower voltage; cooling to liquid-nitrogen temperature slows it several-fold\n1581   critDose() { return this.spec.Dc300 * Math.pow(P.betaOf(this.S.kV) / P.betaOf(300), 2) * radiolysisFactor(this.temp(), this.spec.cryoProtect ?? 3); }\n1582   radiolysis(dt, live = false) {\n1583     const S = this.S, spec = this.spec;\n1584     // tomography, 3D ED and SPA give each series its own dose and damage (the critical dose enters the series), so the\n1585     // live clock pauses there: otherwise every damage step would rebuild the phantom and discard the series\n1586     if (!spec.beamSensitive || S.paused || ['ronch', 'tomo', 'ed3d', 'spa'].includes(S.mode)) return;\n1587     this.doseAcc = (this.doseAcc || 0) + S.dose * 0.5 * dt * S.speed;\n1588     // too hot: the framework or the protein decomposes even without the beam (expressed as equivalent dose)\n1589     if (spec.thermalLimit && this.temp() > spec.thermalLimit) this.doseAcc += this.critDose() * 0.08 * Math.exp((this.temp() - spec.thermalLimit) / 40) * dt * S.speed;\n1590     const q = 1 - Math.exp(-this.doseAcc / this.critDose()), qs = Math.round(q * 40) / 40;\n1591     // live, refresh at most ~3× a second, and never spend more than about a third of the time recomputing the\n1592     // projected specimen (the expensive part, e.g. ~0.3 s for proteins in ice). Scripts follow simulated time\n1593     // only, so the same settings give the same damage on any machine.\n1594     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();\n1595     if (qs !== spec.dmg && (!live || now - (this._dmgT || 0) > Math.max(330, 3 * (this._mapsMs || 0)))) { this._dmgT = now; spec.dmg = qs; spec.damageVer++; this.invalidate('damage'); this._soft = true; }\n1596   }\n1597   freshArea() {\n1598     const spec = this.spec;\n1599     this.doseAcc = 0;\n1600     if (spec.beamSensitive) { spec.dmg = 0; spec.damageVer++; this.invalidate('damage'); this.stale.fd = 1; this.stale.si = 1; }\n1601   }\n1602   restoreSpecimen() {\n1603     const spec = this.spec;\n1604     if (spec.reset) { spec.reset(); this.invalidate('damage'); return; }"
+      }
+    },
+    {
+      "round": 10,
+      "tool_id": "toolu_01RUG15TvnW1Ew62MAKrFLtW",
+      "request": {
+        "query": "dmgq",
+        "why": "find",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": []
+      }
+    },
+    {
+      "round": 11,
+      "tool_id": "toolu_01CFk2yJBCGcdQBFFEpsEYKj",
+      "request": {
+        "query": "spec.dmg",
+        "why": "find how dmg affects images",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/physics.js:1168       const q = spec.dmg - 0.15;",
+          "js/physics.js:1197       return `${P0.name} at ${Math.round(T)} K: ${P0.text(ph.thC / deg, ph.thA / deg)}.${spec.dmg > 0.05 ? ` Beam damage ${Math.round(spec.dmg * 100)} %: ${cfg.loses} leaving${spec.dmg > 0.15 ? ' and Pb nanoparticles are growing' : ''}.` : ''}`;",
+          "js/physics.js:1321     if (spec.dmg && A.jitter) { // radiolysis: atoms wander off their sites and lose mass",
+          "js/physics.js:1322       const sd = (spec.dmgJitter ?? 7) * spec.dmg;",
+          "js/physics.js:1324       N *= 1 - (spec.dmgLoss ? spec.dmgLoss(e) : e !== EI.Zr ? 0.35 : 0) * spec.dmg;",
+          "js/physics.js:1345   const ctx = { thick, iceT, iceCryst, T, dmg: spec.dmg || 0 };",
+          "js/sim.js:1335 ec, zeff = spec.zeff ?? 10, tau = site.tau * EELS.tauBetaFactor(S.kV, zeff, S.eelsBeta), ctx = { q: spec.dmg ?? 0, T: this.temp() };",
+          "js/sim.js:1398 key] || 0) + EELS.EDGE_SCALE * P.edgeSignal(ed, E, res, real, this.spec.elnes?.[ed.key]?.({ q: this.spec.dmg ?? 0 })) * EELS.crossFactor(E, S.kV, S.eelsBeta) * h;",
+          "js/sim.js:1595     if (qs !== spec.dmg && (!live || now - (this._dmgT || 0) > Math.max(330, 3 * (this._mapsMs || 0)))) { this._dmgT = now; spec.dmg = qs; spec.damageVer++; this.invalidate('damage'); this._soft ",
+          "js/sim.js:1600     if (spec.beamSensitive) { spec.dmg = 0; spec.damageVer++; this.invalidate('damage'); this.stale.fd = 1; this.stale.si = 1; }",
+          "js/structure.js:70   const ctx = { thick, iceT: ice.t, iceCryst: ice.cryst, T: th.T, dmg: spec.dmg || 0 };"
+        ]
+      }
+    },
+    {
+      "round": 12,
+      "tool_id": "toolu_01BfMNgthXgvRqRRo89dh8ky",
+      "request": {
+        "file": "js/physics.js",
+        "start": 1305,
+        "count": 50,
+        "why": "damage jitter application",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "1305   // expansion is about the atom list's origin; a specimen that rotates its own atoms with the tilt (ownTilt)\n1306   // needs no smearing, and zExp is how high-angle scattering grows with the atoms in a column\n1307   if (spec.overview && n * dx > spec.overviewA) return spec.overview({ cx, cy, n, dx, thick, elements, part, tds });\n1308   const A = spec.atoms, pad = 4, ox = A.ox, oy = A.oy, tanA = spec.ownTilt ? 0 : tanT, zExp = spec.zExp ?? 0.85;\n1309   // optional specimen hooks: voidAt(x, y) is the chord (Å) through empty cavities along the beam; shift(i, out)\n1310   // moves an atom column by (out.dx, out.dy) (1) or splits it into two half-columns at ±(dx, dy) (2), which is how\n1311   // octahedral rotations in a lower-symmetry phase look in projection\n1312   const sh = { dx: 0, dy: 0 };\n1313   if (part !== 'amorph') A.query(ox + (x0 - pad - ox) / sc, oy + (y0 - pad - oy) / sc, ox + (x0 + n * dx + pad - ox) / sc, oy + (y0 + n * dx + pad - oy) / sc, (i) => {\n1314     if (A.dead && A.dead[i]) return;\n1315     const L = A.L[i] < 0 ? thick : A.L[i];\n1316     let N = L / spec.period;\n1317     const e = A.e[i];\n1318     const l = (L * tanA) / dx, l2 = (l * l) / 12;\n1319     let ax = ox + A.x[i] * sc, ay = oy + A.y[i] * sc;\n1320     if (spec.voidAt) { const c = spec.voidAt(ax, ay); if (c > 0) { N *= Math.max(0, 1 - c / L); if (N <= 0) return; } }\n1321     if (spec.dmg && A.jitter) { // radiolysis: atoms wander off their sites and lose mass\n1322       const sd = (spec.dmgJitter ?? 7) * spec.dmg;\n1323       ax += sd * A.jitter[2 * i]; ay += sd * A.jitter[2 * i + 1];\n1324       N *= 1 - (spec.dmgLoss ? spec.dmgLoss(e) : e !== EI.Zr ? 0.35 : 0) * spec.dmg;\n1325     }\n1326     const k = spec.shift ? spec.shift(i, sh) : 0;\n1327     const px = (ax - x0) / dx - 0.5, py = (ay - y0) / dx - 0.5;\n1328     if (k === 2) {\n1329       const hN = N / 2, ux = sh.dx / dx, uy = sh.dy / dx;\n1330       splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n1331       splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n1332     } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n1333     else splat(px, py, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n1334   });\n1335   // extra compact objects, such as metal nanoparticles a beam-damaged crystal decomposes into: {x, y, r, e, n}\n1336   // with n atoms in the column through the centre\n1337   if (part !== 'amorph' && spec.blobs) for (const b of spec.blobs(x0, y0, x0 + n * dx, y0 + n * dx)) {\n1338     const s2 = Math.max(0.36, (b.r * b.r) / (4 * dx * dx));\n1339     splat((b.x - x0) / dx - 0.5, (b.y - y0) / dx - 0.5, s2, 0, b.e, VP[b.e] * b.n, ZH[b.e] * Math.pow(b.n, zExp) * tds, ZL[b.e] * b.n, b.n);\n1340   }\n1341 \n1342   // amorphous material: seeded per cell so it is stable as the stage moves. spec.amorph(x, y, ctx) returns a\n1343   // material name (thickness from amorphThick or the slider) or a list of [material, thickness Å] pairs.\n1344   if (part === 'cryst') return { phase, zHi, zLo, elem, n, dx, x0, y0 };\n1345   const ctx = { thick, iceT, iceCryst, T, dmg: spec.dmg || 0 };\n1346   for (const cell of spec.amorphCells ?? [2.2]) {\n1347     const i0 = Math.floor(x0 / cell) - 1, i1 = Math.floor((x0 + n * dx) / cell) + 1;\n1348     const j0 = Math.floor(y0 / cell) - 1, j1 = Math.floor((y0 + n * dx) / cell) + 1;\n1349     for (let j = j0; j <= j1; j++)\n1350       for (let i = i0; i <= i1; i++) {\n1351         const rng = mulberry32(hash2(i, j, cell === 2.2 ? 77 : 91));\n1352         const cnt = rng() < 0.45 ? 2 : 1;\n1353         for (let k = 0; k < cnt; k++) {\n1354           let x = (i + rng()) * cell, y = (j + rng()) * cell;"
+      }
+    },
+    {
+      "round": 12,
+      "tool_id": "toolu_01KGwBawLUHyf68rtbaFgPH7",
+      "request": {
+        "file": "js/physics.js",
+        "start": 860,
+        "count": 25,
+        "why": "apo spec",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "860 // 3D structure: TEM and STEM images, EELS, tomography (a subtomogram), 3D ED (diffuse scattering, no lattice),\n861 // and the structure viewer. Cryo behaviour follows the proteins-in-ice specimen: radiolysis (critical dose\n862 // ~5 e⁻/Å² at 300 kV for 3 Å detail), the ice crystallizing above ~140 K and subliming above ~165 K.\n863 function makeParticle(sample) {\n864   const P0 = PARTICLES[sample], m = pseudoAtoms(sample);\n865   const spec = atomSpec(m.sym, m.P3, {\n866     name: `${P0.name} in vitreous ice (${P0.kDa} kDa, ${P0.symmetry} symmetry; ${m.n.toLocaleString('en')} pseudo-atoms)`, short: P0.name, label: P0.name, damage: 4111 + sample.length,\n867     spec: {\n868       id: sample, particle: sample, xyz: false,\n869       bio: true, beamSensitive: true, Dc300: 5, cryoProtect: 4, thermalLimit: 315, dmgJitter: 3, dmgLoss: () => 0.35, smoothAmorph: true,\n870       amorphCells: [3.1], rings: [{ d: 3.7, hkl: 'ice' }, { d: 2.14, hkl: 'ice' }],\n871       elements: [EI.C, EI.N, EI.O, EI.S],\n872       plasmon: [{ Ep: 21, G: 13, frac: 1 }], zeff: 7, dmg: 0, damageVer: 0,\n873       // the ice around the particle (it fills the slab except where the protein is)\n874       amorph(x, y, ctx) { const t = Math.max(0, (ctx.iceT ?? ctx.thick) - this.columnA(x, y)); return t > 0 ? [['ice', t]] : null; },\n875       thicknessAt(x, y, t) { return Math.max(t, this.columnA(x, y)); },\n876       tauAt(x, y, t, kV) { return Math.max(t, this.columnA(x, y)) / (10 * imfp(kV, 7)); },\n877     },\n878   });\n879   spec.fov = +Math.min(60, Math.max(20, (3 * spec.R) / 10)).toFixed(0);\n880   return spec;\n881 }\n882 \n883 // ---------------------------------------------------------------- specimens that change with temperature\n884 const KB = 8.617e-5; // eV/K"
+      }
+    },
+    {
+      "round": 13,
+      "tool_id": "toolu_01JrpFFspphv9mqv6LKNsMJA",
+      "request": {
+        "query": "jitter",
+        "why": "find jitter set",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/holder.js:6   room: { name: 'Room-temperature holder', short: 'Room temperature', min: 293, max: 293, step: 1, jitter: 0.2, base: 0.02, kick: 0, tau: 20 },",
+          "js/holder.js:8   ln2: { name: 'Liquid-nitrogen cryo holder', short: 'Liquid-N₂ cryo', min: 90, max: 300, step: 1, jitter: 0.6, base: 0.05, kick: 2.5, tau: 30, offset: (T) => 6 * Math.max(0, 1 - (T - 90) / 120) },",
+          "js/holder.js:10 me: 'Liquid-helium cryo holder', short: 'Liquid-He cryo', min: 4.2, max: 100, step: 0.1, log: true, jitter: 1.5, base: 0.15, kick: 4, tau: 60, offset: (T) => 5.5 * Math.max(0, 1 - (T - 4.2) / 60) },",
+          "js/holder.js:12   heat: { name: 'MEMS heating holder', short: 'Heating (MEMS)', min: 293, max: 1473, step: 1, jitter: 0.6, base: 0.03, kick: 0, tau: 15, offset: (T) => 0.012 * (T - 293) },",
+          "js/holder.js:19   const fl = H.jitter * (0.6 * Math.sin(0.13 * t) + 0.4 * Math.sin(0.37 * t + 1.1));",
+          "js/main.js:622 1 % hotter than the reading' : 'warmer than the holder tip'} and fluctuates by ±${HOLDERS[S.holder].jitter} K)`}. Drift ${sim.driftSpeed().toFixed(2)} Å/s.` },",
+          "js/main.js:750   { slider: 'tomoJitter', label: 'Stage jitter between tilts', min: 0, max: 5, step: 0.1, fmt: (v) => `${(+v).toFixed(1)} px rms`, modes: 'tomo' },",
+          "js/ops.js:96 2, 0], bsEbd: [1, 1000, 1], movDur: [1, 600, 1], tomoStep: [0.5, 10, 1], tomoDose: [1, 1e7, 0], tomoJitter: [0, 5, 1], tomoIter: [1, 100, 0], tomoDepth: [-0.5, 0.5, 2],",
+          "js/physics.js:498   A.jitter = new Float32Array(A.count * 2);",
+          "js/physics.js:501     A.jitter[2 * i] = r * Math.cos(6.2832 * u2); A.jitter[2 * i + 1] = r * Math.sin(6.2832 * u2);",
+          "js/physics.js:814   let jitter = null;",
+          "js/physics.js:815   if (o.damage) { const r = mulberry32(o.damage); jitter = new Float32Array(2 * n); for (let i = 0; i < 2 * n; i++) jitter[i] = r() - 0.5; }",
+          "js/physics.js:845       if (o.damage) A.jitter = jitter; // radiolysis moves and thins the atoms (projectMaps)",
+          "js/physics.js:869       bio: true, beamSensitive: true, Dc300: 5, cryoProtect: 4, thermalLimit: 315, dmgJitter: 3, dmgLoss: () => 0.35, smoothAmorph: true,",
+          "js/physics.js:1108   A.jitter = new Float32Array(n * 2);",
+          "js/physics.js:1111     A.jitter[2 * i] = r * Math.cos(6.2832 * r2); A.jitter[2 * i + 1] = r * Math.sin(6.2832 * r2);",
+          "js/physics.js:1124     beamSensitive: true, Dc300: cfg.Dc300, dmgJitter: 1.4, thermalLimit: cfg.thermalLimit, alpha: cfg.alpha, filmOnly: true,",
+          "js/physics.js:1321     if (spec.dmg && A.jitter) { // radiolysis: atoms wander off their sites and lose mass",
+          "js/physics.js:1322       const sd = (spec.dmgJitter ?? 7) * spec.dmg;",
+          "js/physics.js:1323       ax += sd * A.jitter[2 * i]; ay += sd * A.jitter[2 * i + 1];",
+          "js/scripting.js:43   tomo_dose: 'e⁻/Å² for the whole series', tomo_jitter_px: 'rms stage shift between tilts', tomo_align: 'True: centre-of-mass alignment', tomo_method: 'wbp or sirt', tomo_filter: 'ramp or hann (wbp)', tomo_iterations: 'SIRT iter",
+          "js/scripting.js:100  'tomoScheme', tomo_max_tilt_deg: 'tomoMax', tomo_step_deg: 'tomoStep', tomo_dose: 'tomoDose', tomo_jitter_px: 'tomoJitter', tomo_align: 'tomoAlign', tomo_method: 'tomoRecon', tomo_filter: 'tomoFilter', tomo_iterations: 'tomoIter', tomo_view: 'tomoView', tomo_slice: 'tomoDepth', "
+        ]
+      }
+    },
+    {
+      "round": 14,
+      "tool_id": "toolu_01ASwgNbdgJuQ6Jj5Hm9vPMY",
+      "request": {
+        "query": "isCold()",
+        "why": "find cryo branches",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/explain.js:224 ir finest (~3 Å) detail for only about <b>${sim.critDose().toFixed(0)} e⁻/Å²</b> at ${S.kV} kV${sim.isCold() ? ` at ${Math.round(sim.temp())} K` : ', warm'}; coarse features last longer. Single-particle cryo-EM spends ~40–60 e⁻/Å² spread over a movie of 40 or more frames, then we",
+          "js/sim.js:161   isCold() { return this.temp() < 170; } // cold enough to keep ice (and slow radiolysis)"
+        ]
+      }
+    },
+    {
+      "round": 14,
+      "tool_id": "toolu_014RZS5U3Sd98yeuSScpVVtK",
+      "request": {
+        "query": "dmg",
+        "why": "find in structure and others",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/explain.js:198   const dmg = spec.beamSensitive ? ` Radiolysis: the critical dose is <b>${sim.critDose().toFixed(1)} e⁻/Å²</b> at ${S.kV} kV here${T < 60 ? ', a little higher than with liquid nitrogen (l",
+          "js/explain.js:206 .u2r > 1 ? 'strengthens' : 'weakens'} thermal-diffuse scattering into the HAADF detector.${strain}${dmg}${heal}${ice}${decomp} Drift: ${sim.driftSpeed().toFixed(2)} Å/s.`];",
+          "js/physics.js:524     zeff: 8, dmg: 0, damageVer: 0,",
+          "js/physics.js:597     zeff: 7, dmg: 0, damageVer: 0,",
+          "js/physics.js:869       bio: true, beamSensitive: true, Dc300: 5, cryoProtect: 4, thermalLimit: 315, dmgJitter: 3, dmgLoss: () => 0.35, smoothAmorph: true,",
+          "js/physics.js:872       plasmon: [{ Ep: 21, G: 13, frac: 1 }], zeff: 7, dmg: 0, damageVer: 0,",
+          "js/physics.js:1124     beamSensitive: true, Dc300: cfg.Dc300, dmgJitter: 1.4, thermalLimit: cfg.thermalLimit, alpha: cfg.alpha, filmOnly: true,",
+          "js/physics.js:1125     dmgLoss: cfg.dmgLoss,",
+          "js/physics.js:1138     zeff: cfg.zeff, dmg: 0, damageVer: 0, phase: ph,",
+          "js/physics.js:1168       const q = spec.dmg - 0.15;",
+          "js/physics.js:1197       return `${P0.name} at ${Math.round(T)} K: ${P0.text(ph.thC / deg, ph.thA / deg)}.${spec.dmg > 0.05 ? ` Beam damage ${Math.round(spec.dmg * 100)} %: ${cfg.loses} leaving${spec.dmg > 0.15 ? ' and Pb nanoparticles are growing' : ''}.` : ''}`;",
+          "js/physics.js:1209   dmgLoss: (e) => (e === EI.Br ? 0.6 : e === EI.Cs ? 0.25 : 0),",
+          "js/physics.js:1227   dmgLoss: (e) => (e === EI.Br ? 0.5 : e === EI.C || e === EI.N ? 0.8 : 0),",
+          "js/physics.js:1321     if (spec.dmg && A.jitter) { // radiolysis: atoms wander off their sites and lose mass",
+          "js/physics.js:1322       const sd = (spec.dmgJitter ?? 7) * spec.dmg;",
+          "js/physics.js:1324       N *= 1 - (spec.dmgLoss ? spec.dmgLoss(e) : e !== EI.Zr ? 0.35 : 0) * spec.dmg;",
+          "js/physics.js:1345   const ctx = { thick, iceT, iceCryst, T, dmg: spec.dmg || 0 };",
+          "js/physics.js:1367             if (M.bio && ctx.dmg) { // radiolysis of organic matter: mass loss, then hydrogen bubbles",
+          "js/physics.js:1368               N *= 1 - 0.35 * ctx.dmg;",
+          "js/physics.js:1369               if (ctx.dmg > 0.96 && hash2(Math.floor(x / 9), Math.floor(y / 9), 13) / 4294967296 < (ctx.dmg - 0.95) * 8) N *= 0.15; // bubbles past ~4 critical doses",
+          "js/physics.js:1370               x += 5 * ctx.dmg * (r3 - 0.5);",
+          "js/physics.js:1384             if (M.bio && ctx.dmg) W *= 1 - 0.35 * ctx.dmg;"
+        ]
+      }
+    },
+    {
+      "round": 15,
+      "tool_id": "toolu_019kHDntv8o5dHgjGVQmkgjE",
+      "request": {
+        "file": "js/acquire.js",
+        "start": 1,
+        "count": 55,
+        "why": "acquire dose handling",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "1 // Acquisitions: \"Acquire\" records what the detector shows as a numbered exposure, with its data and settings,\n2 // like the Acquire button of a microscope camera (as opposed to the live view). Kept for this session in a\n3 // gallery; each can be downloaded as a PNG or as NumPy data (.npz).\n4 import { collectData, toNpz } from './export.js';\n5 \n6 const MAX = 24;\n7 const esc = (t) => String(t).replace(/[<>&\"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '\"': '&quot;' })[c]);\n8 \n9 export class Acquisitions {\n10   constructor({ S, sim, mainCv, secCv, download, onChange }) {\n11     Object.assign(this, { S, sim, mainCv, secCv, download, onChange });\n12     this.list = []; this.n = 0;\n13   }\n14 \n15   acquire() {\n16     const S = this.S, sim = this.sim;\n17     const data = collectData(sim, S);\n18     if (!Object.keys(data.arrays).length) return null;\n19     // copy the arrays: the live buffers keep changing\n20     for (const a of Object.values(data.arrays)) a.data = a.data.slice();\n21     // an acquisition is a full exposure: on beam-sensitive specimens it spends a dose\n22     if (sim.spec.beamSensitive && !['ronch'].includes(S.mode)) sim.doseAcc = (sim.doseAcc || 0) + S.dose;\n23     const a = {\n24       id: ++this.n, time: new Date(), mode: S.mode, spec: sim.spec.short, data,\n25       png: this.mainCv.toDataURL('image/png'), png2: this.secCv.toDataURL('image/png'),\n26       summary: summary(S, sim),\n27     };\n28     this.list.unshift(a);\n29     if (this.list.length > MAX) this.list.pop();\n30     this.onChange?.(a);\n31     return a;\n32   }\n33   remove(id) { this.list = this.list.filter((a) => a.id !== id); this.onChange?.(); }\n34   clear() { this.list = []; this.onChange?.(); }\n35 \n36   // gallery dialog\n37   render(el) {\n38     if (!this.list.length) {\n39       el.innerHTML = '<p class=\"eyebrow\">Acquisitions</p><h2>Nothing <em>acquired</em> yet</h2><p>Press <b>Acquire</b> (the camera button above the detector image, or the <kbd>I</kbd> key) to record what the detector shows: the image or pattern, its data and the settings used.</p>';\n40       return;\n41     }\n42     el.innerHTML = `<p class=\"eyebrow\">Acquisitions · this session</p><h2>${this.list.length} <em>acquisition${this.list.length > 1 ? 's' : ''}</em></h2>\n43       <p class=\"muted\">Kept until the page is closed (at most ${MAX}). Download what you want to keep: PNG for the picture, .npz for the data and metadata (pixel sizes, optics, settings).</p>\n44       <div class=\"agrid\">${this.list.map((a) => `\n45         <figure data-id=\"${a.id}\">\n46           <div class=\"aimg\"><img src=\"${a.png}\" alt=\"Acquisition ${a.id}\"><img src=\"${a.png2}\" alt=\"\"></div>\n47           <figcaption><b>#${a.id} · ${a.mode.toUpperCase()} · ${esc(a.spec)}</b><span>${a.time.toLocaleTimeString()}</span><small>${esc(a.summary)}</small>\n48             <div class=\"abtn\"><button class=\"btn\" data-png=\"${a.id}\">PNG</button><button class=\"btn\" data-npz=\"${a.id}\">Data (.npz)</button><button class=\"btn\" data-del=\"${a.id}\">Delete</button></div></figcaption>\n49         </figure>`).join('')}</div>\n50       <div class=\"crow\"><button class=\"btn\" id=\"aClear\">Delete all</button></div>`;\n51     const get = (id) => this.list.find((a) => a.id === +id);\n52     const name = (a) => `tem-view-${a.mode}-${a.spec.replace(/\\W+/g, '')}-${a.id}`;\n53     el.querySelectorAll('[data-png]').forEach((b) => b.addEventListener('click', async () => { const a = get(b.dataset.png); this.download(await (await fetch(a.png)).blob(), `${name(a)}.png`); }));\n54     el.querySelectorAll('[data-npz]').forEach((b) => b.addEventListener('click', () => { const a = get(b.dataset.npz); this.download(new Blob([toNpz(a.data)], { type: 'application/zip' }), `${name(a)}.npz`); }));\n55     el.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', () => { this.remove(+b.dataset.del); this.render(el); }));"
+      }
+    },
+    {
+      "round": 16,
+      "tool_id": "toolu_017HxPzd56k52RP8y6dEu64k",
+      "request": {
+        "edits": [
+          {
+            "file": "js/physics.js",
+            "old": "cryoProtect: 4, thermalLimit: 315, dmgJitter: 3, dmgLoss: () => 0.35, smoothAmorph: true,",
+            "new": "cryoProtect: 4, thermalLimit: 315, dmgJitter: 6, dmgLoss: () => 0.35, smoothAmorph: true,"
+          }
+        ],
+        "root_cause": "Protein radiolysis in the TEM image enters only through the scalar dmg = 1-exp(-D/Dc), with Dc multiplied by the cryo protection factor; the only k-dependent part is the pseudo-atom position jitter (physics.js:1321-1324, amplitude dmgJitter=3 Å uniform => rms ~0.87 Å per axis). That is far too small (Debye-Waller exp(-2π²σ²k²) gives almost no fading at k<=0.25 Å^-1 for dmg<1), so at LN2 where Dc is raised the high-k fading vanishes while mass loss (k-independent) dominates. Raising the jitter amplitude restores a Debye-Waller-like k-dependent fading (rms ~1.7 Å·dmg per axis) while the cryo factor still rescales the dose scale (Dc) rather than removing the k-dependence.",
+        "why": "Make dose-dependent fading strongly k-dependent at both temperatures, in the G&G range (ln r(0.25)-ln r(0.1) about -2 to -3 at 30 e/A2).",
+        "action": "apply_fix"
+      },
+      "result": {
+        "metric": 1.968928961961982,
+        "within_tolerance": false,
+        "passed": false,
+        "diff": "--- a/js/physics.js\n+++ b/js/physics.js\n@@ -866,7 +866,7 @@\n     name: `${P0.name} in vitreous ice (${P0.kDa} kDa, ${P0.symmetry} symmetry; ${m.n.toLocaleString('en')} pseudo-atoms)`, short: P0.name, label: P0.name, damage: 4111 + sample.length,\n     spec: {\n       id: sample, particle: sample, xyz: false,\n-      bio: true, beamSensitive: true, Dc300: 5, cryoProtect: 4, thermalLimit: 315, dmgJitter: 3, dmgLoss: () => 0.35, smoothAmorph: true,\n+      bio: true, beamSensitive: true, Dc300: 5, cryoProtect: 4, thermalLimit: 315, dmgJitter: 6, dmgLoss: () => 0.35, smoothAmorph: true,\n       amorphCells: [3.1], rings: [{ d: 3.7, hkl: 'ice' }, { d: 2.14, hkl: 'ice' }],\n       elements: [EI.C, EI.N, EI.O, EI.S],\n       plasmon: [{ Ep: 21, G: 13, frac: 1 }], zeff: 7, dmg: 0, damageVer: 0,\n"
+      }
+    }
+  ],
+  "attempts": 1,
+  "lock": "ca279c312200e2fcd085a1a69dd85c389e5b9bffb4e5af37988995c5ae218f31",
+  "finished": false,
+  "sha256": "a8b43d8cb30e253353963ba617fcb6a364027c72e718a95c58ae1a2cd3230369"
+}

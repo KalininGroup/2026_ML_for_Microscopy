@@ -1,0 +1,96 @@
+--- a/js/export.js
++++ b/js/export.js
+@@ -6,10 +6,23 @@
+ import { OBSERVABLES } from './observables.js';
+ import * as KIN from './kinetics.js';
+ import * as SPI from './specimage.js';
++import { poisson } from './physics.js';
++
++// A recorded exposure in the physically realistic view is made of counted electrons: each pixel is a fresh Poisson
++// draw of its expected detected electrons (gain = detected electrons per unit of the array). The result stays on
++// the array's own scale (counts / gain, i.e. gain-normalised), so calibrations hold and counts = data × gain.
++function countElectrons(a, gain) {
++  if (!(gain > 0) || !Number.isFinite(gain)) return a;
++  const src = a.data, out = new Float32Array(src.length);
++  for (let i = 0; i < src.length; i++) out[i] = poisson(src[i] * gain) / gain;
++  return { ...a, data: out };
++}
+ 
+ const A = (data, shape, units) => ({ data, shape, units });
+ 
+-export function collectData(sim, S) {
++// record: this is an exposure being recorded (Acquire, Export data, a script's acquire), not a read of the live
++// buffers: in the physically realistic view it then carries the shot noise of the chosen dose.
++export function collectData(sim, S, { record = false } = {}) {
+   const m = S.mode, arrays = {}, cal = {};
+   if (m === 'tem' && sim.tem) {
+     arrays.image = A(sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');
+@@ -112,6 +125,35 @@
+   } else if (sim.main) {
+     arrays.image = A(sim.main.arr, [sim.main.h, sim.main.w], 'a.u.');
+   }
++  if (record && S.clarity === 'real') {
++    // the camera that records is the counting direct detector (the fluorescent screen is only for viewing)
++    const DQE = 0.9;
++    if (m === 'tem' && arrays.image) {
++      // |psi|^2 is relative to the incident beam (vacuum = 1): N = dose x pixel area x DQE x I/I0
++      const perPx = S.dose * sim.tem.dx * sim.tem.dx, g = perPx * DQE;
++      arrays.image = countElectrons(arrays.image, g);
++      cal.shot_noise = { model: 'poisson', incident_electrons_per_pixel: perPx, dqe: DQE, detected_electrons_per_unit_intensity: g };
++    } else if (m === 'stem' && arrays.image) {
++      // dose x pixel area electrons per probe position; the detector collects a fraction of them (as in the live
++      // view). The signal is in arbitrary units, so the counts are set relative to its mean.
++      const st = sim.stemImg, frac = st.type === 'BF' ? 0.9 : st.type === 'ABF' ? 0.6 : st.type === 'ADF' ? 0.12 : 0.04;
++      let mean = 0;
++      for (let i = 0; i < st.img.length; i++) mean += st.img[i];
++      mean /= st.img.length || 1;
++      const perPos = S.dose * st.dx * st.dx, g = mean > 0 ? (perPos * frac) / mean : 0;
++      arrays.image = countElectrons(arrays.image, g);
++      cal.shot_noise = { model: 'poisson', incident_electrons_per_position: perPos, mean_detector_fraction: frac, detected_electrons_per_unit_signal: g };
++    } else if (m === 'diff' && arrays.pattern && sim.diff) {
++      // electrons through the selected-area aperture (dose x area), shared among the detector pixels in proportion
++      // to the pattern: a detector pixel covers (kPerPx / dk)^2 samples of the computed pattern
++      const d = sim.diff, R = (S.sa * 10) / 2, area = Math.min(Math.PI * R * R, 1 / (d.dk * d.dk));
++      let tot = 0;
++      for (let i = 0; i < d.I.length; i++) tot += d.I[i];
++      const Ne = S.dose * area * DQE, g = tot > 0 ? (Ne * (sim.diffDisp.kPerPx / d.dk) ** 2) / tot : 0;
++      arrays.pattern = countElectrons(arrays.pattern, g);
++      cal.shot_noise = { model: 'poisson', detected_electrons_total: Ne, dqe: DQE, detected_electrons_per_unit_intensity: g };
++    }
++  }
+   // an in situ movie (insitu.js): the frames, their times, and each frame's environment and true drift
+   const M = sim.movie;
+   if (M?.frames.length) {
+--- a/js/acquire.js
++++ b/js/acquire.js
+@@ -14,7 +14,7 @@
+ 
+   acquire() {
+     const S = this.S, sim = this.sim;
+-    const data = collectData(sim, S);
++    const data = collectData(sim, S, { record: true });
+     if (!Object.keys(data.arrays).length) return null;
+     // copy the arrays: the live buffers keep changing
+     for (const a of Object.values(data.arrays)) a.data = a.data.slice();
+--- a/js/scripting.js
++++ b/js/scripting.js
+@@ -196,7 +196,7 @@
+   acquire({ steps } = {}) {
+     this.guard();
+     this.settle(steps);
+-    const data = collectData(this.sim, this.S);
++    const data = collectData(this.sim, this.S, { record: true });
+     if (!Object.keys(data.arrays).length) throw new Error(`nothing to record in ${this.S.mode} mode yet`);
+     return { npz: toNpz(data), arrays: Object.fromEntries(Object.entries(data.arrays).map(([k, v]) => [k, v.shape])), meta: data.meta };
+   }
+--- a/js/main.js
++++ b/js/main.js
+@@ -1692,7 +1692,7 @@
+   explainChange('exported');
+ }
+ function exportData() {
+-  const data = collectData(sim, S);
++  const data = collectData(sim, S, { record: true });
+   if (!Object.keys(data.arrays).length) return;
+   download(new Blob([toNpz(data)], { type: 'application/zip' }), `tem-view-${S.mode}-${S.spec}-${stamp()}.npz`);
+   explainChange('exported');

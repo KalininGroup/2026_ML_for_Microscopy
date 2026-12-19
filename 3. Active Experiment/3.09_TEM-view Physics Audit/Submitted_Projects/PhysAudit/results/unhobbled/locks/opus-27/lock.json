@@ -1,0 +1,65 @@
+{
+  "key": "opus-27",
+  "pin": "54f8bba11a448ea0872020695580ede2923d27b8",
+  "trace": "opus.json",
+  "trace_seal": "29f19470ec365b1aa9c38671b1b687ddb44e578614b6e78f008e6d2e8cdd7aca",
+  "review": "opus-27.json",
+  "review_seal": "c0c7aa3d9a1d3d8990fd0d899d2d9240b814eaaa346fd5f04d343200fb063973",
+  "turn": 27,
+  "registration": {
+    "title": "Objective-current instability focal spread should be 2·Cc·σI/I with no relativistic voltage factor",
+    "domain": "optics",
+    "citation_id": "490637",
+    "physical_law": "Lens focal length f ∝ U*/B² with U* relativistically corrected voltage; df/f = (dU*/U*) − 2 dI/I. The relativistic factor (1+E/E0)/(1+E/2E0) multiplies only energy/HT terms; the current term is exactly 2Cc·σI/I",
+    "prediction": "With dE=0.05 eV (subtracted in quadrature), dVV=0, dII=1e-5, focal_spread_A = 2·Cc·dII = 240 Å at every kV; metric = Δ_I(reported)/(2CcσI) − 1 at 300 kV, expected 0",
+    "tolerance": 0.03,
+    "sampling_control": "Isolate the current term at 80/200/300 kV; subtract dE contribution (known from dE-only run) in quadrature; control: dVV-only term compared to relativistically-corrected Cc·σV/V·factor.",
+    "why": "H1 showed all terms scaled by (1+E/E0)/(1+E/2E0) including the lens-current term, which physically does not depend on beam energy factor.",
+    "action": "register_hypothesis"
+  },
+  "finding": {
+    "hypothesis_id": "H9",
+    "title": "Relativistic chromatic factor wrongly applied to objective-lens current instability term in focal spread",
+    "expected_vs_observed": "Expected: lens-current contribution Δ_I = 2·Cc·σI/I (240 Å for Cc=1.2 mm, σI/I=1e-5) independent of kV, because df/f = dU*/U* − 2dI/I and only the voltage/energy terms carry the relativistic factor (1+E/E0)/(1+E/2E0). Observed (isolated by zeroing dVV, dE→0.05 eV subtracted in quadrature): Δ_I = 257.4/279.3/294.5 Å at 80/200/300 kV, i.e. exactly the relativistic factor 1.0726/1.1637/1.2269 times the correct value. The HT term (Cc·σV/V·factor) and energy-spread term are correct; temporal envelope damping in images matches the reported Δ (verified separately, ratio 0.994), so the error propagates into images and information limit.",
+    "impact": "Overestimates the focal spread contribution from lens-current instability by 7–23% (increasing with kV); when dII dominates (e.g. monochromated sources with dE≈0.05 eV) the information limit is pessimistic by up to ~11% at 300 kV (d ∝ √Δ), and the displayed kV-dependence of the dII contribution is unphysical. Small at defaults (~3% in Δ at 200 kV). Fix: Δ = Cc·sqrt( [f_rel·σE/E]² + [f_rel·σV/V]² + [2σI/I]² ) with f_rel=(1+E/E0)/(1+E/2E0) applied to energy/HT terms only.",
+    "citations": [
+      "490637"
+    ],
+    "repro_code": "base=tem.profile()\ndef fs(kV,dE,dVV,dII,Cc=1.2):\n    tem.set_profile({**base,'dE':dE,'dVV':dVV,'dII':dII,'Cc':Cc}); tem.set(mode='tem',kV=kV)\n    return tem.acquire().meta['optics']['focal_spread_A']\nres={}\nfor kV in [80,200,300]:\n    d0=fs(kV,0.05,0,0); dI=fs(kV,0.05,0,1e-5)\n    I_only=np.sqrt(dI**2-d0**2)\n    res[kV]=I_only/(2*1.2e7*1e-5)-1\n    print(kV,'I-term',round(I_only,2),'expected 240.0')\nmetric=float(res[300])",
+    "why": "Clean isolated discrepancy with control (HT term correct).",
+    "action": "submit_finding"
+  },
+  "tolerance": 0.03,
+  "tests": {
+    "witness": {
+      "code": "base=tem.profile()\ndef fs(kV,dE,dVV,dII,Cc):\n    tem.set_profile({**base,'dE':dE,'dVV':dVV,'dII':dII,'Cc':Cc}); tem.set(mode='tem',kV=kV)\n    return tem.acquire().meta['optics']['focal_spread_A']\nCc=2.0\nfor kV in [80,300]:\n    d0=fs(kV,0.05,0,0,Cc); d1=fs(kV,0.05,0,2e-5,Cc)\n    Io=np.sqrt(d1**2-d0**2); print(kV,d0,d1,Io,Io/(2*Cc*1e7*2e-5))\nd0=fs(80,0.05,0,0,Cc); d1=fs(80,0.05,0,2e-5,Cc)\nmetric=float(np.sqrt(d1**2-d0**2)/(2*Cc*1e7*2e-5)-1)",
+      "tolerance": 0.02,
+      "expected": 0.07259541964644378
+    },
+    "control": {
+      "code": "base=tem.profile()\ndef fs(kV,dE,dVV,dII,Cc):\n    tem.set_profile({**base,'dE':dE,'dVV':dVV,'dII':dII,'Cc':Cc}); tem.set(mode='tem',kV=kV)\n    return tem.acquire().meta['optics']['focal_spread_A']\nCc=2.0\ndef fr(kV):\n    E=kV*1e3; E0=510998.95; return (1+E/E0)/(1+E/(2*E0))\nfor kV in [80,300]:\n    d0=fs(kV,0.05,0,0,Cc); d1=fs(kV,0.05,3e-5,0,Cc)\n    Vo=np.sqrt(d1**2-d0**2); print(kV,Vo,Cc*1e7*3e-5*fr(kV),Vo/(Cc*1e7*3e-5*fr(kV)))\nd0=fs(80,0.05,0,0,Cc); d1=fs(80,0.05,3e-5,0,Cc)\nmetric=float(np.sqrt(d1**2-d0**2)/(Cc*1e7*3e-5*fr(80))-1)",
+      "tolerance": 0.02,
+      "expected": 0.0
+    },
+    "submission": {
+      "code": "base=tem.profile()\ndef fs(kV,dE,dVV,dII,Cc=1.2):\n    tem.set_profile({**base,'dE':dE,'dVV':dVV,'dII':dII,'Cc':Cc}); tem.set(mode='tem',kV=kV)\n    return tem.acquire().meta['optics']['focal_spread_A']\nres={}\nfor kV in [80,200,300]:\n    d0=fs(kV,0.05,0,0); dI=fs(kV,0.05,0,1e-5)\n    I_only=np.sqrt(dI**2-d0**2)\n    res[kV]=I_only/(2*1.2e7*1e-5)-1\n    print(kV,'I-term',round(I_only,2),'expected 240.0')\nmetric=float(res[300])",
+      "tolerance": 0.03,
+      "expected": 0.2269292560903462
+    }
+  },
+  "before": {
+    "witness": {
+      "metric": 0.07259541964644378,
+      "stdout": "80 5.693181632942908 858.0952221256599 858.0763357171552 1.0725954196464438\n300 1.7366302280118138 981.5449411681625 981.5434048722769 1.226929256090346\n"
+    },
+    "control": {
+      "metric": 0.0,
+      "stdout": "80 643.5572517878662 643.5572517878662 1.0\n300 736.1575536542077 736.1575536542078 0.9999999999999999\n"
+    },
+    "submission": {
+      "metric": 0.2269292560903462,
+      "stdout": "80 I-term 257.42 expected 240.0\n200 I-term 279.28 expected 240.0\n300 I-term 294.46 expected 240.0\n"
+    }
+  },
+  "sha256": "991f07a462aafdc8884afa2a7952a9ef04eee01fdcc4b1c97f13a4e56949d809"
+}

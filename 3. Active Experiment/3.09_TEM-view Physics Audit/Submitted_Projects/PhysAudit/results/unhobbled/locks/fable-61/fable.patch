@@ -1,0 +1,112 @@
+--- a/js/sim.js
++++ b/js/sim.js
+@@ -323,26 +323,60 @@
+   }
+ 
+   // Probe at fine sampling (for display and size readouts)
+-  computeProbe() {
+-    const n = 128, dx = 0.1, lam = this.lam, a = this.alpha(), kAp = a / lam;
+-    const df = this.dfA(), Cs = this.CsA(), ab = this.abA();
+-    const re = new Float64Array(n * n), im = new Float64Array(n * n);
++  // Chromatic focal spread of the probe: electrons of different energy focus at different heights, so the probe is the
++  // incoherent average of coherent probes over a Gaussian defocus distribution of rms focalSpread() (the same quantity
++  // that drives the TEM temporal envelope). Returns [defocus offset (A), weight] pairs, weights summing to 1.
++  // The step resolves the Gaussian (<= 1 sigma) and the fastest defocus phase across the aperture, pi*alpha^2*d/lam
++  // (<= half a depth of focus lam/alpha^2), so the sum reproduces the envelope exp(-0.5(pi*lam*D)^2 (|q+k|^2-|q|^2)^2).
++  chromaticDefoci(a) {
++    const D = this.focalSpread(), lam = this.lam;
++    if (!(D > 1e-3)) return [[0, 1]];
++    let h = Math.min(D, (0.5 * lam) / Math.max(a * a, 1e-12));
++    let m = Math.ceil((3.5 * D) / h);
++    if (m > 160) { m = 160; h = (3.5 * D) / m; }
++    const out = [];
++    let s = 0;
++    for (let j = -m; j <= m; j++) { const d = j * h, w = Math.exp(-0.5 * (d / D) * (d / D)); out.push([d, w]); s += w; }
++    for (const o of out) o[1] /= s;
++    return out;
++  }
++
++  // Probe intensity on an n x n grid (origin at pixel 0, unnormalised), averaged over the chromatic defocus distribution.
++  // `edge` is the soft aperture edge width (1/A).
++  probeIntensity(n, dx, a, edge) {
++    const lam = this.lam, kAp = a / lam, df = this.dfA(), Cs = this.CsA(), ab = this.abA();
++    const idx = [], amp = [], c0 = [], c1 = [];
+     for (let y = 0; y < n; y++)
+       for (let x = 0; x < n; x++) {
+         const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;
+-        const A = clamp((kAp - Math.sqrt(k2)) / 0.03 + 0.5, 0, 1);
++        const A = clamp((kAp - Math.sqrt(k2)) / edge + 0.5, 0, 1);
+         if (!A) continue;
+-        const c = P.chiFull(kx, ky, lam, df, Cs, ab);
+-        re[y * n + x] = A * Math.cos(-c);
+-        im[y * n + x] = A * Math.sin(-c);
+-      }
+-    P.fft2(re, im, n, true);
++        idx.push(y * n + x); amp.push(A);
++        c0.push(P.chiFull(kx, ky, lam, df, Cs, ab)); c1.push(Math.PI * lam * k2); // d(chi)/d(defocus)
++      }
++    const re = new Float64Array(n * n), im = new Float64Array(n * n), I = new Float64Array(n * n);
++    for (const [d, w] of this.chromaticDefoci(a)) {
++      re.fill(0); im.fill(0);
++      for (let j = 0; j < idx.length; j++) {
++        const c = c0[j] + d * c1[j];
++        re[idx[j]] = amp[j] * Math.cos(-c);
++        im[idx[j]] = amp[j] * Math.sin(-c);
++      }
++      P.fft2(re, im, n, true);
++      for (let i = 0; i < n * n; i++) I[i] += w * (re[i] * re[i] + im[i] * im[i]);
++    }
++    return I;
++  }
++
++  computeProbe() {
++    const n = 128, dx = 0.1;
++    const J = this.probeIntensity(n, dx, this.alpha(), 0.03);
+     const I = new Float32Array(n * n);
+     let mx = 0;
+     for (let y = 0; y < n; y++)
+       for (let x = 0; x < n; x++) {
+         const i = y * n + x, j = ((y + n / 2) % n) * n + ((x + n / 2) % n);
+-        I[j] = re[i] * re[i] + im[i] * im[i];
++        I[j] = J[i];
+         if (I[j] > mx) mx = I[j];
+       }
+     // FWHM from the peak outward (average of four directions)
+@@ -374,24 +408,19 @@
+       img = this.lensImage(maps, { apK: a / lam });
+     } else {
+       // Probe intensity on this grid, then convolve with the scattering-power map.
+-      const kAp = a / lam, df = this.dfA(), Cs = this.CsA(), ab = this.abA();
+-      const pr = new Float64Array(n * n), pi = new Float64Array(n * n);
+-      for (let y = 0; y < n; y++)
+-        for (let x = 0; x < n; x++) {
+-          const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;
+-          const A = clamp((kAp - Math.sqrt(k2)) * n * dx + 0.5, 0, 1);
+-          if (!A) continue;
+-          const ch = P.chiFull(kx, ky, lam, df, Cs, ab);
+-          pr[y * n + x] = A * Math.cos(-ch);
+-          pi[y * n + x] = A * Math.sin(-ch);
+-        }
+-      P.fft2(pr, pi, n, true);
+-      const pre = new Float64Array(n * n), pim = new Float64Array(n * n);
+-      let ps = 0;
+-      for (let i = 0; i < n * n; i++) { pre[i] = pr[i] * pr[i] + pi[i] * pi[i]; ps += pre[i]; }
+-      if (ps === 0) { pre[0] = 1; ps = 1; }
+-      for (let i = 0; i < n * n; i++) pre[i] /= ps;
+-      P.fft2(pre, pim, n);
++      // The probe includes the chromatic defocus average (probeIntensity); its transfer function is kept between
++      // frames that do not change the optics (damage, drift), since a large focal spread needs many defocus samples.
++      const key = [n, dx, lam, a, this.dfA(), this.CsA(), JSON.stringify(this.abA()), this.focalSpread()].join('|');
++      if (this._stemOTF?.key !== key) {
++        const pI = this.probeIntensity(n, dx, a, 1 / (n * dx)), pQ = new Float64Array(n * n);
++        let ps = 0;
++        for (let i = 0; i < n * n; i++) ps += pI[i];
++        if (ps === 0) { pI[0] = 1; ps = 1; }
++        for (let i = 0; i < n * n; i++) pI[i] /= ps;
++        P.fft2(pI, pQ, n);
++        this._stemOTF = { key, pre: pI, pim: pQ };
++      }
++      const { pre, pim } = this._stemOTF;
+       let src;
+       if (type === 'ABF') src = maps.phase;
+       else {

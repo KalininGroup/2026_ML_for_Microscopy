@@ -1,0 +1,64 @@
+--- a/js/sim.js
++++ b/js/sim.js
+@@ -154,7 +154,7 @@
+   convTEM() { return this.S.profile.convTEM * 1e-3; } // rad
+   infoLimit() { return P.infoLimit(this.lam, this.focalSpread()); } // Å
+   // true field of view, Å: the nominal value times the instrument's magnification calibration
+-  fovA() { return this.S.fov * 10 * this.S.profile.magCal; }
++  fovA() { return (this.S.fov * 10) / this.S.profile.magCal; }
+   camLTrue() { return this.S.camL * this.S.profile.camLCal; } // mm
+   // ------------------------------------------------------------ specimen temperature (holder.js)
+   temp() { return specimenT(this.S.holder, this.S.tempSet, this.clock || 0) + (this.biasSt?.dT ?? 0); } // K, at the specimen (with the bias current's Joule heating)
+--- a/js/lorentz.js
++++ b/js/lorentz.js
+@@ -158,7 +158,7 @@
+ export class Lorentz {
+   constructor(sim) { this.sim = sim; this.stale = true; this.disp = null; }
+   get S() { return this.sim.S; }
+-  fovA() { return this.S.lorFov * 1e4 * this.S.profile.magCal; }
++  fovA() { return (this.S.lorFov * 1e4) / this.S.profile.magCal; }
+ 
+   // the specimen's exit wave: amplitude and phase (magnetic + electrostatic), and the true induction
+   wave(n) {
+--- a/js/calibrate.js
++++ b/js/calibrate.js
+@@ -311,14 +311,14 @@
+     rows.forEach((f, r) => { for (let i = 0; i < 3; i++) { v[i] += f[i] * rhs[r]; for (let j = 0; j < 3; j++) M[i][j] += f[i] * f[j]; } });
+     const [g11, g12, g22] = solve3(M, v), det = g11 * g22 - g12 * g12;
+     const n11 = g22 / det, n12 = -g12 / det, n22 = g11 / det;
+-    magCal = Math.sqrt(n11); sh = n12 / n11; aspect = Math.sqrt(Math.max(1e-6, n22 / n11 - sh * sh));
+-  } else magCal = (used.reduce((a, g) => a + Math.hypot(g.kx, g.ky), 0) / used.length) * d;
++    magCal = 1 / Math.sqrt(n11); sh = n12 / n11; aspect = Math.sqrt(Math.max(1e-6, n22 / n11 - sh * sh));
++  } else magCal = 1 / ((used.reduce((a, g) => a + Math.hypot(g.kx, g.ky), 0) / used.length) * d);
+   dirs.used = used.length;
+   const meanK = dirs.reduce((a, g) => a + Math.hypot(g.kx, g.ky), 0) / dirs.length;
+   return {
+     B, m, dk, r0, dirs, magCal, aspect, shear: (Math.atan(sh) * 180) / Math.PI,
+     // isotropic estimate (TEM): mean peak radius against 1/d
+-    magIso: meanK * d, spread: Math.max(...dirs.map((g) => Math.hypot(g.kx, g.ky))) / Math.min(...dirs.map((g) => Math.hypot(g.kx, g.ky))) - 1,
++    magIso: 1 / (meanK * d), spread: Math.max(...dirs.map((g) => Math.hypot(g.kx, g.ky))) / Math.min(...dirs.map((g) => Math.hypot(g.kx, g.ky))) - 1,
+     ps: logDisplay(PS, B, Math.min(c, Math.round(1.6 * r0))),
+   };
+ }
+--- a/js/calibui.js
++++ b/js/calibui.js
+@@ -175,7 +175,7 @@
+   const r = res.lattice, stem = r.kind === 'stem';
+   const ap = applyRow(stem ? 'Sets the magnification calibration and the STEM scan aspect and shear.' : 'Sets the magnification calibration.', () => ({ type: 'lattice', magCal: stem ? r.magCal : r.magIso, scanAspect: stem ? r.aspect : null, scanShear: stem ? r.shear : null, d: data.lattice.dSp, source: data.lattice.source }));
+   $('#cOut').innerHTML = `<div class="cres"><canvas id="cA"></canvas><div>${table([
+-    ['Magnification calibration', `<b>${(stem ? r.magCal : r.magIso).toFixed(4)}</b> (true pixel ${(data.lattice.pixA * (stem ? r.magCal : r.magIso)).toFixed(4)} Å)`],
++    ['Magnification calibration', `<b>${(stem ? r.magCal : r.magIso).toFixed(4)}</b> (true pixel ${(data.lattice.pixA / (stem ? r.magCal : r.magIso)).toFixed(4)} Å)`],
+     ...(stem ? [['Scan aspect (y / x)', r.aspect.toFixed(4)], ['Scan shear', `${r.shear.toFixed(2)}°`]] : [['Anisotropy of the peaks', `${(r.spread * 100).toFixed(1)} %`]]),
+     ['Peaks used', `${r.dirs.used} of ${r.dirs.length} directions`]])}</div></div>${ap.html}`;
+   const q = fitCanvas($('#cA')), ps = r.ps, [lo, hi] = range(ps.arr, 0.3, 0.999);
+--- a/js/profile.js
++++ b/js/profile.js
+@@ -8,7 +8,7 @@
+ // Presets are generic instrument classes, not specific commercial models.
+ // Parameters per modality (all used by the simulation):
+ //  optics (TEM, holography, in-line): dE, Cc, CsUnc, corrector, dVV, dII, convTEM
+-//  imaging scale (TEM, STEM, maps): magCal = true / nominal field of view
++//  imaging scale (TEM, STEM, maps): magCal = true / nominal magnification (field of view = nominal / magCal)
+ //  STEM: sourceSize (effective source at the specimen, Å FWHM), scanAspect (y/x pixel size), scanShear (°)
+ //  diffraction, STEM detectors, 4D-STEM, CBED, Ronchigram: camLCal = true / nominal camera length;
+ //    ellip / ellipAng: elliptical distortion of the projector lenses (fractional, °)

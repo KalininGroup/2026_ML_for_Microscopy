@@ -1,0 +1,341 @@
+{
+  "schema": "unhobbled-repair-v3",
+  "transport": "json",
+  "key": "sonnet-16",
+  "model": "claude-opus-5-5",
+  "instructions": "You are a scientific software engineer fixing a verified physics or calibration bug in the\nopen-source TEM-view electron microscope simulator (JavaScript, under `js/`).\n\nAn independent black-box audit and peer review have confirmed the discrepancy described in the user message.\nWorkflow:\n1. Use `search_simulator_code` and `read_simulator_file` to find the relevant calculation or export in `js/`.\n2. Diagnose the root cause (citing file and line numbers).\n3. Submit a minimal, general, physically justified edit via `apply_fix`. Each call tests your edit on a\n   clean copy of TEM-view against the finding's reproduction, the independent witness and null control,\n   and the simulator regression suite.\n4. You have up to 16 rounds and 3 patch attempts. Batch independent searches/reads when convenient.\n5. Stop after a passing patch, OR call `finish` if reading the code shows the optical behavior is\n   intentional and only documentation/metadata (or no code edit) is appropriate.",
+  "initial": "{\"bug_title\":\"Objective-current instability contribution to focal spread wrongly multiplied by relativistic factor g(kV)\",\"expected_vs_observed\":\"Expected: lens-current focal spread = Cc*2*dI/I (f ∝ U_r/I^2; no relativistic factor); only energy-spread and HV terms carry g=(1+E/m0c2)/(1+E/2m0c2) (derivation: dU_r/U_r = g dU/U). Observed (dE=0.05 eV, dVV=0, dII=1e-5, Cc=1.2 mm): meta.optics.focal_spread_A = 257.5/279.3/294.5 Å at 80/200/300 kV vs 240.0 Å expected; ratios 1.073/1.164/1.227 = g(kV) exactly. dE and dVV terms match the g-weighted formula to 4 digits (rms=FWHM/2.355), Cc scaling exact; only the current term is inconsistent. Information limit overestimated accordingly.\",\"impact\":\"Current term overestimated 16% at 200 kV, 23% at 300 kV, 7% at 80 kV: modest but systematic, distorts voltage dependence of lens-instability contribution to the information limit. Fix: drop g from the (2 dI/I) term.\",\"measured_before_metric\":0.1636605978000345,\"reproduction_script\":\"\\ndef g(kV):\\n    return (1+kV/511.0)/(1+kV/1022.0)\\ntem.set(mode=\\\"tem\\\",realistic=False,kV=200)\\ntem.set_profile({**tem.profile(),'dE':0.05,'dVV':0,'dII':1e-5,'Cc':1.2})\\no=tem.acquire().meta['optics']\\npred=1.2e7*np.sqrt((g(200)*0.05/2.355/2e5)**2+(2e-5)**2)\\nmetric=o['focal_spread_A']/pred-1\\nprint(o['focal_spread_A'],pred,metric)\\n\",\"reproduction_stdout\":\"279.2838706648363 240.00457796099488 0.1636605978000345\\n\",\"tolerance\":0.05}",
+  "tools": [],
+  "settings": {
+    "max_tokens": 8192
+  },
+  "rounds": 24,
+  "remaining": "2 patch attempts left.",
+  "receipts": [
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5gb2ZnwqyhV6fk6e9Pj",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 1255,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1255,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 33,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 6951,
+      "stop": "end_turn",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"action\":\"search_simulator_code\",\"query\":\"dII\",\"why\":\"find focal spread computation\"}"
+        }
+      ],
+      "request_sha256": "689714a519c265b6280ae75762af2f2bae314b2760cf69d66bc43cb537c90021"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5gb7DqWVzC3gvdMKAb5",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 787,
+        "cache_read_input_tokens": 1255,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 787,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 47,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 5142,
+      "stop": "end_turn",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"action\":\"read_simulator_file\",\"file\":\"js/profile.js\",\"start\":42,\"count\":14,\"why\":\"see focal spread formula\"}"
+        }
+      ],
+      "request_sha256": "0817c84a8ce60aae52aeffdc0a6bba22151ce39a0421276cfd757d34a352e350"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5gbCyMzdnAfmDWM2Jz3",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 593,
+        "cache_read_input_tokens": 2042,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 593,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 337,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 10130,
+      "stop": "end_turn",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"action\":\"apply_fix\",\"edits\":[{\"file\":\"js/profile.js\",\"old\":\"  return pr.Cc * 1e7 * rel * Math.sqrt(sE * sE + pr.dVV * pr.dVV + 4 * pr.dII * pr.dII);\",\"new\":\"  const sU = rel * Math.sqrt(sE * sE + pr.dVV * pr.dVV);\\n  return pr.Cc * 1e7 * Math.sqrt(sU * sU + 4 * pr.dII * pr.dII);\"}],\"root_cause\":\"js/profile.js:51 applies the relativistic factor g to the whole quadrature sum, including the objective-current term 2·dI/I. Since f ∝ U_r/I², the current term has no relativistic factor; only dE/E and dV/V (via dU_r/U_r = g·dU/U) carry g.\",\"why\":\"Apply g only to the energy-spread and HV terms, leaving the lens-current term as Cc·2·dI/I.\"}"
+        }
+      ],
+      "request_sha256": "63402be8802972c4e00d3af0976ca7909714deeafcdab283e66098b7af1db77d"
+    }
+  ],
+  "turns": [
+    {
+      "round": 1,
+      "tool_id": "json-1",
+      "request": {
+        "action": "search_simulator_code",
+        "query": "dII",
+        "why": "find focal spread computation"
+      },
+      "result": {
+        "source": [
+          "js/calibrate.js:414   const radii = d.map((dd, i) => [(lam * L) / (dd * pixMM), 1 / (1 + i * 0.6)]);",
+          "js/calibrate.js:419     for (const [rr, a] of radii) v += a * 30 * Math.exp(-0.5 * ((re - rr) / 1.6) ** 2);",
+          "js/lorentz.js:244   // over the probe. Each half-difference of a disc shifted by u radii is D(u) = (2/π)(u√(1−u²) + asin u).",
+          "js/particles.js:9 // shell between radii ~40 and ~62 Å. Density is the excess potential over ice, in volts.",
+          "js/profile.js:10 //  optics (TEM, holography, in-line): dE, Cc, CsUnc, corrector, dVV, dII, convTEM",
+          "js/profile.js:17   dVV: 1e-6, dII: 0.5e-6, brightness: 1e8, magCal: 1, camLCal: 1, ellip: 0, ellipAng: 0,",
+          "js/profile.js:31     gun: 'Cold FEG', dE: 0.35, Cc: 1.5, CsUnc: 1.2, corrector: true, dVV: 0.5e-6, dII: 0.3e-6, convTEM: 0.05, brightness: 5e8, sourceSize: 0.5, edsFWHM: 125,",
+          "js/profile.js:38 ation semi-angle', 'mrad', 0.005, 2], ['dVV', 'High-voltage instability (rms)', 'ΔV/V', 0, 1e-4], ['dII', 'Objective current instability (rms)', 'ΔI/I', 0, 1e-4],",
+          "js/profile.js:51   return pr.Cc * 1e7 * rel * Math.sqrt(sE * sE + pr.dVV * pr.dVV + 4 * pr.dII * pr.dII);",
+          "js/sim.js:41 // four-segment DPC: the half-difference of a disc shifted by u radii",
+          "js/structure.js:13 // Jmol / CPK colours and covalent radii (Å)"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "json-2",
+      "request": {
+        "action": "read_simulator_file",
+        "file": "js/profile.js",
+        "start": 42,
+        "count": 14,
+        "why": "see focal spread formula"
+      },
+      "result": {
+        "source": "42   ['edsFWHM', 'EDS resolution at Mn Kα', 'eV', 110, 250], ['holoMu0', 'Holography fringe contrast (overlap → 0)', '', 0.05, 1], ['holoCoh', 'Holography coherence width', 'nm', 1, 500],\n43 ];\n44 \n45 export const newProfile = (key = 'generic200') => ({ format: PROFILE_FORMAT, preset: key, calibrated: {}, ...structuredClone(PRESETS[key]) });\n46 \n47 // Focal spread Δ (Å): Δ = Cc·√[(σE/E)² + (σV/V)² + (2σI/I)²] with the relativistic factor (1 + eV/mc²)/(1 + eV/2mc²).\n48 export function focalSpread(pr, kV) {\n49   const E = kV * 1e3, sE = pr.dE / 2.355 / E;\n50   const rel = (1 + E / P.MC2) / (1 + E / (2 * P.MC2));\n51   return pr.Cc * 1e7 * rel * Math.sqrt(sE * sE + pr.dVV * pr.dVV + 4 * pr.dII * pr.dII);\n52 }\n53 \n54 // Accept a profile from a file: keep known fields, fill the rest from its preset.\n55 export function sanitizeProfile(o) {"
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "json-3",
+      "request": {
+        "action": "apply_fix",
+        "edits": [
+          {
+            "file": "js/profile.js",
+            "old": "  return pr.Cc * 1e7 * rel * Math.sqrt(sE * sE + pr.dVV * pr.dVV + 4 * pr.dII * pr.dII);",
+            "new": "  const sU = rel * Math.sqrt(sE * sE + pr.dVV * pr.dVV);\n  return pr.Cc * 1e7 * Math.sqrt(sU * sU + 4 * pr.dII * pr.dII);"
+          }
+        ],
+        "root_cause": "js/profile.js:51 applies the relativistic factor g to the whole quadrature sum, including the objective-current term 2·dI/I. Since f ∝ U_r/I², the current term has no relativistic factor; only dE/E and dV/V (via dU_r/U_r = g·dU/U) carry g.",
+        "why": "Apply g only to the energy-spread and HV terms, leaving the lens-current term as Cc·2·dI/I."
+      },
+      "result": {
+        "metric": 9.22062426411685e-12,
+        "within_tolerance": true,
+        "independent": {
+          "after": "PASS",
+          "checks": {
+            "witness": {
+              "metric": 3.461675390781238e-13,
+              "passed": true
+            },
+            "control": {
+              "metric": 2.9380483246299605e-07,
+              "passed": true
+            }
+          }
+        },
+        "controls": {
+          "b0daa69e": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "4d863e45": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "640f304d": {
+            "passed": 9,
+            "indices": [
+              3,
+              4,
+              5,
+              9,
+              10,
+              11,
+              15,
+              16,
+              17
+            ]
+          },
+          "7be8b253": {
+            "passed": 9,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "86dc2a69": {
+            "passed": 8,
+            "indices": [
+              0,
+              1,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "00b9e378": {
+            "passed": 4,
+            "indices": [
+              8,
+              9,
+              10,
+              11
+            ]
+          },
+          "2f1ff8f1": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "a7dd62b7": {
+            "passed": 22,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              21,
+              22
+            ]
+          },
+          "e44e630d": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "3c1ad1b1": {
+            "passed": 7,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          }
+        },
+        "passed": true,
+        "diff": "--- a/js/profile.js\n+++ b/js/profile.js\n@@ -48,7 +48,8 @@\n export function focalSpread(pr, kV) {\n   const E = kV * 1e3, sE = pr.dE / 2.355 / E;\n   const rel = (1 + E / P.MC2) / (1 + E / (2 * P.MC2));\n-  return pr.Cc * 1e7 * rel * Math.sqrt(sE * sE + pr.dVV * pr.dVV + 4 * pr.dII * pr.dII);\n+  const sU = rel * Math.sqrt(sE * sE + pr.dVV * pr.dVV);\n+  return pr.Cc * 1e7 * Math.sqrt(sU * sU + 4 * pr.dII * pr.dII);\n }\n \n // Accept a profile from a file: keep known fields, fill the rest from its preset.\n"
+      }
+    }
+  ],
+  "attempts": 1,
+  "lock": "b7a800457335f125bdfc392979e0138eee97b27ff0753af2e138f338d5075bdc",
+  "finished": true,
+  "sha256": "2f169b5f56b3e7f121bd778e2775cb6feeec2acfd24d27715bdba10eac297f91"
+}

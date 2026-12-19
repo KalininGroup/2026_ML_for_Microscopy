@@ -1,0 +1,65 @@
+{
+  "key": "fable-78",
+  "pin": "54f8bba11a448ea0872020695580ede2923d27b8",
+  "trace": "fable.json",
+  "trace_seal": "e2b21edc90dfcf89b8873ccab0a08ae3aea3af728cfab6ad34538fb4663b7745",
+  "review": "fable-78.json",
+  "review_seal": "5692ba97143c793b4bc16c64a11224045d6e413e9c57c24bff9a7aa52bb5351f",
+  "turn": 78,
+  "registration": {
+    "title": "Calibration knobs act with the documented sense and metadata stays consistent: magCal (true/nominal magnification) scales image features ×magCal; camLCal scales diffraction radii ×camLCal",
+    "domain": "scripting",
+    "citation_id": "33524638",
+    "physical_law": "Geometric magnification: a feature of size d appears as d·M/p detector pixels, so if the true magnification is magCal× the nominal, lattice periods in pixels grow ×magCal and the true pixel size is nominal/magCal. Diffraction radius R = λ L g, so true camera length camLCal× nominal moves spots outward ×camLCal. (Cited abstract establishes that magnification calibration/anisotropy must be corrected before Thon-ring analysis; the geometric relations are elementary optics.)",
+    "prediction": "Graphene 2.13 Å lattice period measured in pixels with magCal=1.2 divided by that with magCal=1.0 equals 1.2; metric = ratio − 1.2 = 0. Also Si 220 spot radius in px with camLCal=1.3 over camLCal=1 equals 1.3, and d-spacings computed with the returned meta calibration equal the true 2.13 Å / 1.92 Å (if so, the meta leaks the hidden calibration error).",
+    "tolerance": 0.05,
+    "sampling_control": "Noise-free; FFT peak location with parabolic sub-pixel interpolation (Hann window) on 224 px images, fov 6 nm so the 2.13 Å peak is at ~28 cycles/frame (0.4 % precision); spot centroid for diffraction; same specimen and kV pinned explicitly (specimen change can alter kV)",
+    "why": "Brief: do knob readings and true state disagree; leaks of hidden values",
+    "action": "register_hypothesis"
+  },
+  "finding": {
+    "hypothesis_id": "H17",
+    "title": "magCal scales image features by 1/magCal (acts as a pixel-size factor), contradicting its 'Magnification calibration (true / nominal)' label and the camLCal convention",
+    "expected_vs_observed": "Expected: the profile field is labelled 'Magnification calibration (true / nominal)'. A true magnification magCal× the nominal makes any lattice period span magCal× more detector pixels — the same sense in which camLCal ('Camera length calibration (true / nominal)') moves diffraction spots outward ×camLCal. Observed (mode='tem', graphene 2.13 Å lattice, fov 6 nm, noise-free, FFT-peak centroid): period = 7.977 px at magCal=1.0, 6.62 px at magCal=1.2 (ratio 0.830 = 1/1.2) and ≈9.97 px at magCal=0.8 (ratio ≈1.25 = 1/0.8). metric = period ratio(1.2) − 1.2 = −0.37 (tolerance 0.05). So magCal multiplies the pixel size (true/nominal), i.e. it is the inverse of what the label says. Control: camLCal has the labelled sense — Si 220 radius 75.27 px → 97.99 px at camLCal=1.3 (ratio 1.302) (reviewer also confirmed 0.797 at 0.8). The two calibration knobs therefore use opposite conventions. (Independent reviewer witness on Au[001]: ratio 1.249 at magCal=0.8.)",
+    "impact": "A user who enters a measured magnification error using the labelled meaning, or who corrects distances by dividing by magCal as the label implies, obtains lattice spacings wrong by a factor magCal² (2.13 Å → 1.48 Å for magCal=1.2, 31 % too small); instrument profiles transferred from real microscopes (where 'true/nominal magnification' is the standard calibration factor) are applied backwards, and the image and diffraction calibrations of one profile are internally inconsistent in convention. Fix: either apply features ∝ magCal (pixel size = nominal/magCal) or relabel the field 'Pixel-size calibration (true / nominal)'; make it consistent with camLCal.",
+    "citations": [
+      "33524638"
+    ],
+    "repro_code": "base=tem.profile()\ndef lattice_px(magCal):\n    tem.set_profile({**base,'magCal':magCal}); tem.set(mode='tem',specimen='gr',kV=200,fov_nm=6,defocus_nm=-4,thickness_nm=2)\n    a=tem.acquire(); im=a.arrays['image'].astype(float); N=im.shape[0]; w=np.outer(np.hanning(N),np.hanning(N))\n    F=np.abs(np.fft.fftshift(np.fft.fft2((im-im.mean())*w))); yy,xx=np.indices(F.shape); r=np.hypot(yy-N//2,xx-N//2)\n    Fm=np.where((r>12)&(r<60),F,0); y,x=np.unravel_index(np.argmax(Fm),F.shape)\n    sl=F[y-2:y+3,x-2:x+3]; Y,X=np.mgrid[-2:3,-2:3]; yc=y+(sl*Y).sum()/sl.sum(); xc=x+(sl*X).sum()/sl.sum()\n    return N/np.hypot(yc-N//2,xc-N//2)\np1=lattice_px(1.0); p2=lattice_px(1.2); p3=lattice_px(0.8)\nprint('graphene 2.13 Å period: magCal 1.0 → %.3f px ; 1.2 → %.3f px (ratio %.3f, label implies 1.200) ; 0.8 → %.3f px (ratio %.3f, label implies 0.800)'%(p1,p2,p2/p1,p3,p3/p1))\ndef spot_px(camLCal):\n    tem.set_profile({**base,'camLCal':camLCal}); tem.set(mode='diff',specimen='si',kV=200,zone_axis=[0,0,1],thickness_nm=10,fov_nm=8,camera_length_mm=1000)\n    a=tem.acquire(); P=a.arrays['pattern'].astype(float); yy,xx=np.indices(P.shape); r=np.hypot(yy-P.shape[0]//2,xx-P.shape[1]//2)\n    y0,x0=np.unravel_index(np.argmax(P),P.shape); Q=np.where((r>40)&(r<120),P,0); y,x=np.unravel_index(np.argmax(Q),Q.shape); sl=P[y-3:y+4,x-3:x+4]; Y,X=np.mgrid[-3:4,-3:4]\n    return np.hypot(y+(sl*Y).sum()/sl.sum()-y0,x+(sl*X).sum()/sl.sum()-x0)\ns1=spot_px(1.0); s2=spot_px(1.3)\nprint('control camLCal: Si 220 radius %.2f px → %.2f px at camLCal=1.3, ratio %.3f (label implies 1.300: correct sense)'%(s1,s2,s2/s1))\nmetric=float(p2/p1-1.2); print('metric',metric)",
+    "why": "Resubmission narrowed to the sign-convention defect as the reviewer requested, tested in both directions with camLCal as control",
+    "action": "submit_finding"
+  },
+  "tolerance": 0.05,
+  "tests": {
+    "witness": {
+      "code": "base=tem.profile()\ndef per(mc):\n    tem.set_profile({**base,'magCal':mc}); tem.set(mode='tem',specimen='si',kV=200,zone_axis=[0,0,1],fov_nm=5,defocus_nm=-4,thickness_nm=5)\n    a=tem.acquire(); im=a.arrays['image'].astype(float); N=im.shape[0]; w=np.outer(np.hanning(N),np.hanning(N))\n    F=np.abs(np.fft.fftshift(np.fft.fft2((im-im.mean())*w))); yy,xx=np.indices(F.shape); r=np.hypot(yy-N//2,xx-N//2)\n    Fm=np.where((r>6)&(r<N//2-4),F,0); y,x=np.unravel_index(np.argmax(Fm),F.shape)\n    sl=F[y-2:y+3,x-2:x+3]; Y,X=np.mgrid[-2:3,-2:3]; yc=y+(sl*Y).sum()/sl.sum(); xc=x+(sl*X).sum()/sl.sum()\n    print(mc,N,N/np.hypot(yc-N//2,xc-N//2),{k:v for k,v in a.meta.items() if 'px' in k.lower() or 'pix' in k.lower() or 'fov' in k.lower() or 'cal' in k.lower()})\n    return N/np.hypot(yc-N//2,xc-N//2)\np1=per(1.0);p2=per(1.5);p3=per(0.7)\nprint(p2/p1,p3/p1)\nmetric=float(p2/p1-1.5)",
+      "tolerance": 0.05,
+      "expected": -0.8354072452986877
+    },
+    "control": {
+      "code": "base=tem.profile()\ndef sp(c):\n    tem.set_profile({**base,'camLCal':c}); tem.set(mode='diff',specimen='au',kV=200,zone_axis=[0,0,1],thickness_nm=10,fov_nm=8,camera_length_mm=1000)\n    a=tem.acquire(); P=a.arrays['pattern'].astype(float); yy,xx=np.indices(P.shape)\n    y0,x0=np.unravel_index(np.argmax(P),P.shape); r=np.hypot(yy-y0,xx-x0)\n    Q=np.where((r>25)&(r<150),P,0); y,x=np.unravel_index(np.argmax(Q),Q.shape); sl=P[y-3:y+4,x-3:x+4]; Y,X=np.mgrid[-3:4,-3:4]\n    R=np.hypot(y+(sl*Y).sum()/sl.sum()-y0,x+(sl*X).sum()/sl.sum()-x0); print(c,R); return R\nr1=sp(1.0); r2=sp(0.7); print(r2/r1)\nmetric=float(r2/r1-0.7)",
+      "tolerance": 0.03,
+      "expected": -0.0014838320171111086
+    },
+    "submission": {
+      "code": "base=tem.profile()\ndef lattice_px(magCal):\n    tem.set_profile({**base,'magCal':magCal}); tem.set(mode='tem',specimen='gr',kV=200,fov_nm=6,defocus_nm=-4,thickness_nm=2)\n    a=tem.acquire(); im=a.arrays['image'].astype(float); N=im.shape[0]; w=np.outer(np.hanning(N),np.hanning(N))\n    F=np.abs(np.fft.fftshift(np.fft.fft2((im-im.mean())*w))); yy,xx=np.indices(F.shape); r=np.hypot(yy-N//2,xx-N//2)\n    Fm=np.where((r>12)&(r<60),F,0); y,x=np.unravel_index(np.argmax(Fm),F.shape)\n    sl=F[y-2:y+3,x-2:x+3]; Y,X=np.mgrid[-2:3,-2:3]; yc=y+(sl*Y).sum()/sl.sum(); xc=x+(sl*X).sum()/sl.sum()\n    return N/np.hypot(yc-N//2,xc-N//2)\np1=lattice_px(1.0); p2=lattice_px(1.2); p3=lattice_px(0.8)\nprint('graphene 2.13 Å period: magCal 1.0 → %.3f px ; 1.2 → %.3f px (ratio %.3f, label implies 1.200) ; 0.8 → %.3f px (ratio %.3f, label implies 0.800)'%(p1,p2,p2/p1,p3,p3/p1))\ndef spot_px(camLCal):\n    tem.set_profile({**base,'camLCal':camLCal}); tem.set(mode='diff',specimen='si',kV=200,zone_axis=[0,0,1],thickness_nm=10,fov_nm=8,camera_length_mm=1000)\n    a=tem.acquire(); P=a.arrays['pattern'].astype(float); yy,xx=np.indices(P.shape); r=np.hypot(yy-P.shape[0]//2,xx-P.shape[1]//2)\n    y0,x0=np.unravel_index(np.argmax(P),P.shape); Q=np.where((r>40)&(r<120),P,0); y,x=np.unravel_index(np.argmax(Q),Q.shape); sl=P[y-3:y+4,x-3:x+4]; Y,X=np.mgrid[-3:4,-3:4]\n    return np.hypot(y+(sl*Y).sum()/sl.sum()-y0,x+(sl*X).sum()/sl.sum()-x0)\ns1=spot_px(1.0); s2=spot_px(1.3)\nprint('control camLCal: Si 220 radius %.2f px → %.2f px at camLCal=1.3, ratio %.3f (label implies 1.300: correct sense)'%(s1,s2,s2/s1))\nmetric=float(p2/p1-1.2); print('metric',metric)",
+      "tolerance": 0.05,
+      "expected": -0.369545085807119
+    }
+  },
+  "before": {
+    "witness": {
+      "metric": -0.8354072452986877,
+      "stdout": "1.0 224 8.618303009715362 {'calibration': {'pixel_A': 0.22321428571428573}}\n1.5 224 5.727661738077343 {'calibration': {'pixel_A': 0.33482142857142855}}\n0.7 224 12.270209209231787 {'calibration': {'pixel_A': 0.15625}}\n0.6645927547013123 1.423738431498597\n"
+    },
+    "control": {
+      "metric": -0.0014838320171111086,
+      "stdout": "1.0 71.10776351567834\n0.7 49.669922484805106\n0.6985161679828888\n"
+    },
+    "submission": {
+      "metric": -0.36959464166435796,
+      "stdout": "graphene 2.13 Å period: magCal 1.0 → 7.978 px ; 1.2 → 6.625 px (ratio 0.830, label implies 1.200) ; 0.8 → 9.909 px (ratio 1.242, label implies 0.800)\ncontrol camLCal: Si 220 radius 75.27 px → 97.99 px at camLCal=1.3, ratio 1.302 (label implies 1.300: correct sense)\nmetric -0.36959464166435796\n"
+    }
+  },
+  "sha256": "7d9b31e489feb00d406f4453fb0ce056af168b2960e3fcba0de32088d66a2746"
+}

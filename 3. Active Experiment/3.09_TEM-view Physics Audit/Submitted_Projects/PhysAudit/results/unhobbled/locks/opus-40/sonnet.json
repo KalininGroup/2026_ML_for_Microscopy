@@ -1,0 +1,1522 @@
+{
+  "schema": "unhobbled-repair-v3",
+  "transport": "native_tools",
+  "key": "opus-40",
+  "model": "claude-sonnet-5-5",
+  "instructions": "You are a scientific software engineer fixing a verified physics or calibration bug in the\nopen-source TEM-view electron microscope simulator (JavaScript, under `js/`).\n\nAn independent black-box audit and peer review have confirmed the discrepancy described in the user message.\nWorkflow:\n1. Use `search_simulator_code` and `read_simulator_file` to find the relevant calculation or export in `js/`.\n2. Diagnose the root cause (citing file and line numbers).\n3. Submit a minimal, general, physically justified edit via `apply_fix`. Each call tests your edit on a\n   clean copy of TEM-view against the finding's reproduction, the independent witness and null control,\n   and the simulator regression suite.\n4. You have up to 16 rounds and 3 patch attempts. Batch independent searches/reads when convenient.\n5. Stop after a passing patch, OR call `finish` if reading the code shows the optical behavior is\n   intentional and only documentation/metadata (or no code edit) is appropriate.",
+  "initial": "{\"bug_title\":\"No shot noise at any dose: TEM, STEM and SAED data are bit-identical from 1 to 10^7 e⁻/Å² even with realistic=True\",\"expected_vs_observed\":\"Expected: with realistic=True ('shot noise and real detectors', state clarity='real') an Au TEM image at 10 e⁻/Å² (≈8 e⁻/pixel at 0.89 Å pixels) should carry Poisson noise with relative variance ≈1/(DQE·N)≈0.13, i.e. Q=var(ΔI/⟨I⟩)·N≈1. Observed: Q=0.0; max |I(10 e/Å²) − I(1e6 e/Å²)| = 0.0 exactly. Same for STEM HAADF (D=10 vs 1e7: relative difference variance 0; repeated frames identical) and SAED (D=1 vs 1e7: normalized patterns identical, non-integer values so no counting). The dose knob only rescales nothing / affects only damage models (apo changes with dose via damage, not noise: high-pass variance of Au image is dose-independent).\",\"impact\":\"Dose is the central experimental trade-off in TEM (low-dose imaging, DQE, Rose criterion). Returned data show perfect SNR at 1 e⁻/Å², so any user measuring SNR, precision of lattice/column fits, or doing dose-series analyses gets unphysically perfect results; frame averaging cannot be studied (frames identical). Students learn that dose has no cost in noise. Fix: apply Poisson sampling of N = D·A_px·I/I0 per pixel (then detector MTF/DQE model) when realistic=True, with fresh random seeds per acquisition; for STEM use probe current × dwell to set counts.\",\"measured_before_metric\":-1.0,\"reproduction_script\":\"tem.set(mode='tem',specimen='au',fov_nm=20,defocus_nm=-100,corrector=False,kV=200,realistic=True,dose=1e6)\\nref=np.array(tem.acquire().arrays['image'],float)\\ntem.set(dose=10); a=tem.acquire(); i1=np.array(a.arrays['image'],float); px=a.meta['calibration']['pixel_A']\\nN=10*px**2\\nQ=((i1/i1.mean()-ref/ref.mean()).var())*N\\nprint('TEM clarity',tem.state()['clarity'],'Q',Q,'max abs diff',np.abs(i1-ref).max())\\ntem.set(mode='stem',specimen='au',fov_nm=8,dose=1e7,realistic=True); s_ref=np.array(tem.acquire().arrays['image'],float)\\ntem.set(dose=10); s1=np.array(tem.acquire().arrays['image'],float); s2=np.array(tem.acquire().arrays['image'],float)\\nprint('STEM rel diff var',(s1/s1.mean()-s_ref/s_ref.mean()).var(),'frames identical',np.allclose(s1,s2))\\nmetric=float(Q-1)\",\"reproduction_stdout\":\"TEM clarity real Q 0.0 max abs diff 0.0\\nSTEM rel diff var 0.0 frames identical True\\n\",\"tolerance\":0.5}",
+  "tools": [
+    {
+      "name": "search_simulator_code",
+      "description": "Case-insensitive literal search across JavaScript files under js/.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "read_simulator_file",
+      "description": "Read lines from a JavaScript file under js/ (1-based start line, up to 55 lines).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "start",
+          "count",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "apply_fix",
+      "description": "Apply 1-12 exact text replacements to js/ files and run the physical validation and regression suite.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "old": {
+                  "type": "string"
+                },
+                "new": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "old",
+                "new"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "root_cause": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "edits",
+          "root_cause",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "finish",
+      "description": "Conclude if no code change is warranted or after summarizing the outcome.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": {
+    "max_tokens": 16384,
+    "output_config": {
+      "effort": "high"
+    },
+    "thinking": {
+      "type": "adaptive"
+    }
+  },
+  "rounds": 24,
+  "remaining": "2 patch attempts left.",
+  "receipts": [
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fkeeqSvJsGVRdwHT7j",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 1187,
+        "cache_read_input_tokens": 1149,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1187,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 150,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 4591,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01TWysknMTNUMya59dEDPS8W",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "realistic",
+            "why": "find noise application"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01P4Lt7xkTRHmJSAYMKyecYh",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "poisson",
+            "why": "find noise"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "06792280f7fb363786ffc78a21e198e0ed91e97d5c75ec655240d031dc9beeb1"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fkn8J4kFhXPyQeFy1N",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 3339,
+        "cache_read_input_tokens": 2336,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 3339,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 105,
+        "output_tokens_details": {
+          "thinking_tokens": 28
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 9636,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_0186U1Nhy4BdsRViTZC2Er3W",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "acquire",
+            "why": "find export path"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "ae64134cdb1c6f18678f214995440aef77f90a8f5687f520bd2f9b3408267548"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fkvU6NJHMi492W4SCq",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1294,
+        "cache_read_input_tokens": 5675,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1294,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 172,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 5527,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01An8SYo2R96oWtoTM8ZLLsy",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "arrays",
+            "why": "find array export"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01MnYxF3Mxwxx7t8y33qhpH1",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/render2d.js",
+            "start": 70,
+            "count": 40
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "ddba33a651ab0740665cf0bf0c160dc3631b932a7c8dbbb07594a38714f42e57"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fm61KsypPgv7EFpAtD",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2485,
+        "cache_read_input_tokens": 6969,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2485,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 176,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 8674,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "text",
+          "text": "Display noise is only in paint. Find where data.arrays is built."
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01Eiir6SWa1JMnJ5TEZ34Z2w",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "arrays:",
+            "why": "find data construction"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_018s4jeYYeaMuB6fqE8CWz9A",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "pixel_A",
+            "why": "find data construction"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "ec9e3acad252cad6d36683ecd5a42085d7e209ad0f9bfebeb79e752c08246e28"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fmGZpbZ5YsNm1XXhS5",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2210,
+        "cache_read_input_tokens": 9454,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2210,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 97,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 7445,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01Fiz8m7V3N7u9oxJ1ssxA9o",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/export.js",
+            "start": 1,
+            "count": 40
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "f2981d4d06bafa9e9a2211d07224f15ac1e21e5c9202b62278297eaf7693c6f2"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fmQDx1QaPVnLx8rN7F",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1879,
+        "cache_read_input_tokens": 11664,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1879,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 335,
+        "output_tokens_details": {
+          "thinking_tokens": 142
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 9218,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01UWu1WnEx1fZ8mxfMaWGeeY",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/export.js",
+            "start": 40,
+            "count": 55
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_011PoXt2RTyUgJU6eWHWf2AZ",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/physics.js",
+            "start": 45,
+            "count": 30
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "25787fee51f961cd3ba1e98733cab6bbbdc13a72b1f4fee22896dac7faae5ee8"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fmfViCfQ4mZVboUCQX",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 4033,
+        "cache_read_input_tokens": 13543,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 4033,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 204,
+        "output_tokens_details": {
+          "thinking_tokens": 48
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 13481,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01XaBwbc9i6rpihxvaof8hoj",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "noise:",
+            "why": "find display noise uses"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_0119vTHF6PsvvNts36NakCJj",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "S.dose",
+            "why": "find dose uses"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "41552b3d1142677fc2e9dc5d214a02f691ffe7834322bb181e50e2dae66ddbd2"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fmryH4hhYFYsKXJHnJ",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2880,
+        "cache_read_input_tokens": 17576,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2880,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 305,
+        "output_tokens_details": {
+          "thinking_tokens": 68
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 12012,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01PCJ27KMVVLiNtHxyiiPVdD",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "this.tem =",
+            "why": "tem image creation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01BLd1E2pTBZPHHxJ9MeqUVS",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "this.stemImg =",
+            "why": "stem image creation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01GkjmErDQjfu9zCGeEHg74n",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "diffDisp =",
+            "why": "saed creation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "c92e6f66eb342d45a0876df2e66ba9471c3cc29addc4636422df3156aa07e4d8"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fn6WroCHdbhK8xNisg",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 557,
+        "cache_read_input_tokens": 20456,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 557,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 98,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 4423,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_013j3oUrCMtUzvtPLhwWhJ8J",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 270,
+            "count": 55
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "cd7a31b003da063b3a1e8b08a7381d47e87a91d5be4fad4d0110503dbee524b3"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fnGrDc8gbHhwB9wu6S",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1532,
+        "cache_read_input_tokens": 21013,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1532,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 225,
+        "output_tokens_details": {
+          "thinking_tokens": 68
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 8186,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01EW3rxzJ6PUCxvuJcvUsR7R",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "tem.img",
+            "why": "view and consumers"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01UoxwfrAStz6bAUfuptBzeE",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "real(S)",
+            "why": "see how realism applied"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "44e408aee71cf4ccf592e0412db8679eea29ba54142648be343171e048fbc68c"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fnUmpWHR2nRGh5cGhS",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1881,
+        "cache_read_input_tokens": 22545,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1881,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 195,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 8911,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01Vimg8FQdogpBAwhyjpFuJu",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/render2d.js",
+            "start": 240,
+            "count": 20
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01GNyBbNZmgLa3FYdLBZAuJL",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/render2d.js",
+            "start": 345,
+            "count": 20
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "2eea71bb798cd71f450ba7f7af235f596cfb56d86613c9c9f777453c1cbc91cc"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fnfbSxCVngZy8GFpRd",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1849,
+        "cache_read_input_tokens": 24426,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1849,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 452,
+        "output_tokens_details": {
+          "thinking_tokens": 280
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 11590,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01XSuXjTKEaBVMXeM5tSo8mU",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "camera:",
+            "why": "default camera"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01QRZje4tYMvLDa9JKuhFNRm",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 575,
+            "count": 58
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "cdba2f65cab6398277fac93aa6e80ce9fd13d3c54708c846de78bd53201a704d"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5fo1TnGpr9C9JMLKb2X",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2976,
+        "cache_read_input_tokens": 26275,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2976,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1026,
+        "output_tokens_details": {
+          "thinking_tokens": 947
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 20332,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_012XAjNJGD5csn51YntaXY7t",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "S.sa",
+            "why": "selected area units"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "8ad2ff290cc2f218e84cb8a4919fda6bf0a3de140a67a60418d3c1e9e2a63007"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5foiv9Vn1UJQCvxvGt1",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2553,
+        "cache_read_input_tokens": 29251,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2553,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1577,
+        "output_tokens_details": {
+          "thinking_tokens": 243
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 25082,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_012DZcJNVfQhm2W1QFJezeQN",
+          "name": "apply_fix",
+          "input": {
+            "edits": [
+              {
+                "file": "js/export.js",
+                "old": "import * as SPI from './specimage.js';\n",
+                "new": "import * as SPI from './specimage.js';\nimport * as P from './physics.js';\n\n// Shot noise of a recorded exposure (realistic mode): the exported detector data are a Poisson sample of the\n// expected electron counts, N = (electrons per pixel) · I / <I>, drawn afresh at every collection; the mean is\n// preserved so units are unchanged. The live buffers are left untouched.\nfunction shot(arr, perMean, totalCounts) {\n  const n = arr.length, out = new Float32Array(n);\n  let sum = 0;\n  for (let i = 0; i < n; i++) sum += arr[i];\n  if (!(sum > 0)) return arr;\n  const scale = totalCounts ?? perMean * n; // expected electrons in the whole frame\n  const k = scale / sum;\n  for (let i = 0; i < n; i++) out[i] = P.poisson(Math.max(0, arr[i]) * k) / k;\n  return out;\n}\n"
+              },
+              {
+                "file": "js/export.js",
+                "old": "    arrays.image = A(sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');",
+                "new": "    const tdq = 0.9; // counting-mode detective quantum efficiency\n    arrays.image = A(S.clarity === 'real' ? shot(sim.tem.img, S.dose * sim.tem.dx * sim.tem.dx * tdq) : sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');"
+              },
+              {
+                "file": "js/export.js",
+                "old": "    arrays.image = A(sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);",
+                "new": "    const sty = sim.stemImg.type, sfrac = sty === 'BF' ? 0.9 : sty === 'ABF' ? 0.6 : sty === 'ADF' ? 0.12 : 0.04; // collected fraction of the beam\n    arrays.image = A(S.clarity === 'real' ? shot(sim.stemImg.img, S.dose * sim.stemImg.dx * sim.stemImg.dx * sfrac) : sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);"
+              },
+              {
+                "file": "js/export.js",
+                "old": "    arrays.pattern = A(sim.diffDisp.arr, [sim.diffDisp.W, sim.diffDisp.W], 'intensity');",
+                "new": "    // realistic: the electrons through the selected area (diameter S.sa nm) set the counts in the whole pattern\n    const rSA = (S.sa * 10) / 2, nSA = S.dose * Math.PI * rSA * rSA;\n    arrays.pattern = A(S.clarity === 'real' ? shot(sim.diffDisp.arr, 0, nSA) : sim.diffDisp.arr, [sim.diffDisp.W, sim.diffDisp.W], 'intensity');"
+              }
+            ],
+            "root_cause": "collectData (js/export.js) exports the noiseless computed arrays (sim.tem.img, sim.stemImg.img, sim.diffDisp.arr); Poisson noise was applied only in the on-screen paint() in render2d.js, so acquired data never carried shot noise.",
+            "why": "Apply Poisson sampling to exported TEM/STEM/SAED data in realistic mode, with dose-based counts and fresh random draws per acquisition."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "58cbb8c39b1bb348be8045002bbbd04b68c06e16e1422b4a58338db614fdeb8b"
+    }
+  ],
+  "turns": [
+    {
+      "round": 1,
+      "tool_id": "toolu_01TWysknMTNUMya59dEDPS8W",
+      "request": {
+        "query": "realistic",
+        "why": "find noise application",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/calibui.js:236     // a camera with realistic sampling (the disk ~40 px across its radius), nominal scale α/40 mrad per pixel",
+          "js/eels.js:89 //           extraLoss?(E, res), kV, beta, zlp: zlpParams(...), realistic, bg: { amp, s } }",
+          "js/eels.js:102 t function edgeDensity(e, E, m, res = 0) { return EDGE_SCALE * e.w * P.edgeSignal(e.edge, E, res, m.realistic, e.peaks ?? e.edge.elnes) * crossFactor(E, m.kV, m.beta); }",
+          "js/explain.js:73 fraction of electrons ever produce a detected X-ray, so maps build up slowly and noisily; switch to realistic mode to watch them accumulate. The <b>Cu</b> peaks are a classic trap: they come from the copper grid holding the sample.`,",
+          "js/explain.js:224 every image: that is why cryo-EM averages tens of thousands of particles.' : 'Switch to “physically realistic” to see how noisy a low-dose image is.'}`];",
+          "js/explain.js:225 y MOF imaging needs direct electron detectors and dose-efficient methods.' : 'Switch to “physically realistic” to see how noisy a low-dose image is.'}`];",
+          "js/explain.js:226  proteins survives only ~30 e⁻/Å² in total. ${S.clarity === 'real' ? '' : '<i>Switch to “physically realistic” to see the noise.</i>'}`];",
+          "js/explain.js:324         ? ['Physically realistic', 'Poisson shot noise at your chosen dose, grayscale detectors, counts accumulating in real time, log-scale spectra, crystal-field-split Ti L₂,₃ white lines, Kikuchi band",
+          "js/ide.js:203 d><td>mode, specimen, kV, defocus_nm, fov_nm, dose, thickness_nm, corrector, holder, temperature_K, realistic, detector, convergence_mrad, camera_length_mm, tilt_x_deg, tilt_y_deg, eels_range, beam</td></tr>",
+          "js/ops.js:208 // (i, j)'s grid node. A real stage lands within tens of nanometres of where it was sent, so in the realistic",
+          "js/panel.js:20 fine / coarse'], ['optFocus', 'Optimal focus'], ['pause', 'Pause beam'], ['clarity', 'Educational / realistic'],",
+          "js/physics.js:1538 export function edgeSignal(edge, E, res, realistic, peaks = edge.elnes) {",
+          "js/physics.js:1551     for (const [c, w, a] of (realistic && edge.wlReal) || edge.wl || []) s += a * gpk(E, c, Math.hypot(w, res * 0.42));",
+          "js/render2d.js:509     // educational view: smoothed over ~2 pixels so the particles stand out; realistic: the raw shot noise",
+          "js/render2d.js:1173 // counts; realistic: the accumulated readouts with shot and read noise. Optional: the power-law background",
+          "js/scripting.js:32  corrector: 'True or False', holder: 'room, ln2, lhe, heat', temperature_K: 'specimen temperature', realistic: 'shot noise and real detectors',",
+          "js/scripting.js:63   if (a.realistic !== undefined) ops.push({ op: 'set', k: 'clarity', v: a.realistic ? 'real' : 'edu' });",
+          "js/sim.js:1316   // where the zero-loss peak actually lands: the high voltage and the prism drift slowly (realistic mode)",
+          "js/sim.js:1339 pec.extraLoss ? (E, r) => spec.extraLoss(E, r) : null, kV: S.kV, beta: S.eelsBeta, zlp: this.zlp(), realistic: S.clarity === 'real', bg: { amp: 0.012, s: 3.1 } };",
+          "js/sim.js:1424   // high-voltage / prism drift of the zero loss: a slow walk of ~0.3 eV per minute (realistic mode)",
+          "js/structure.js:468 e[2] / 10).toFixed(1)} nm thick along the beam: plural scattering dominates; a thinner crop is more realistic` });",
+          "js/voice.js:157   if (has(/\\b(realistic|real mode|physically realistic|shot noise)\\b/)) ops.push({ op: 'set', k: 'clarity', v: 'real' });"
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "tool_id": "toolu_01P4Lt7xkTRHmJSAYMKyecYh",
+      "request": {
+        "query": "poisson",
+        "why": "find noise",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/calibrate.js:420     img[y * W + x] = P.poisson((v * counts) / 30);",
+          "js/calibui.js:52 onst noisy = (a, N) => { let m = 0; for (const v of a) m += v; m /= a.length; return a.map((v) => P.poisson((v / m) * N)); };",
+          "js/calibui.js:238     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) img[y * n + x] = P.poisson(4 + 300 * Math.min(1, Math.max(0, r - Math.hypot(x - cx, y - cy) + 0.5)));",
+          "js/calibui.js:302     for (let i = 0; i < 300; i++) { const e = -1.5 + i * 0.01; E.push(e); I.push(P.poisson(4 + 2e4 * Math.exp(-0.5 * (e / s) ** 2) * (1 + 0.05 * Math.max(0, -e)))); }",
+          "js/calibui.js:327     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) img[y * n + x] = P.poisson(200 * (1 + bp.mu * Math.cos((2 * Math.PI * (x * Math.cos(th) + y * Math.sin(th)) * pix) / bp.s + 0.4)));",
+          "js/eels.js:208 // the Poisson variance of ln I). E, I: channel centres and counts per channel.",
+          "js/explain.js:226  dx * dx).toLocaleString()} per pixel. Images are built from individual electrons, so they carry <b>Poisson shot noise</b>: signal-to-noise grows only as √dose. Twice the clarity costs four times the electrons, and every electron can damage the sample. Cryo-EM of proteins survive",
+          "js/explain.js:324         ? ['Physically realistic', 'Poisson shot noise at your chosen dose, grayscale detectors, counts accumulating in real time, log-scale spectra, crystal-field-split Ti L₂,₃ white lines, Kikuchi bands and faster ",
+          "js/holography.js:115       for (let i = 0; i < n * n; i++) I[i] = P.poisson(I[i] * N0) / N0;",
+          "js/holography.js:203       if (real(S)) v = P.poisson(v * N0) / N0;",
+          "js/liquid.js:32 // window material: residual stress σ₀, Young's modulus E, Poisson ν, fracture strength σ_f (Pa)",
+          "js/lorentz.js:220     for (let i = 0; i < I.length; i++) out[i] = P.poisson(I[i] * N) / N;",
+          "js/lorentz.js:258 t s = 1 / Math.sqrt(Math.max(1, N * A)); sx[i] += s * P.gauss(); sy[i] += s * P.gauss(); sum[i] = P.poisson(A * N) / N; }",
+          "js/main.js:1639  pix: e.det.pix, L: e.det.L, lam: sim.lam, axis: S.edAxis, start: e.o.start, noise: real ? (v) => P.poisson(v) : null });",
+          "js/narration.js:65 f focus and dark on the other. Recording images at plus and minus the same defocus and solving that Poisson equation recovers the phase, and its gradient, rotated by ninety degrees, is the in-plane induction. At hundreds of micrometres of defocus, the illumination must be coheren",
+          "js/physics.js:60 export function poisson(l) {",
+          "js/render2d.js:76 // Paint a scalar field. noise: electrons per pixel at mean intensity (Poisson shot noise).",
+          "js/render2d.js:88       if (noise) v = (P.poisson(Math.max(0, (v / mean) * noise)) / noise) * mean;",
+          "js/sim.js:531     const arr = ED.frameImage(e.refl, e.series, f, { ...geo, noise: real ? (v) => P.poisson(v) : null });",
+          "js/sim.js:1457       for (let b = 0; b < e.nb; b++) { const c = P.poisson(e.spec[b] * N); a.spec[b] += c; a.total += c; }",
+          "js/sim.js:1460         for (let i = 0; i < n * n; i++) acc[i] += P.poisson(m[i] * k);",
+          "js/sim.js:1476           const lam = Math.min(ro[b], det.fullWell) * m, pz = P.poisson(lam);"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_0186U1Nhy4BdsRViTZC2Er3W",
+      "request": {
+        "query": "acquire",
+        "why": "find export path",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/acquire.js:1 // Acquisitions: \"Acquire\" records what the detector shows as a numbered exposure, with its data and settings,",
+          "js/acquire.js:2 // like the Acquire button of a microscope camera (as opposed to the live view). Kept for this session in a",
+          "js/acquire.js:15   acquire() {",
+          "js/acquire.js:39       el.innerHTML = '<p class=\"eyebrow\">Acquisitions</p><h2>Nothing <em>acquired</em> yet</h2><p>Press <b>Acquire</b> (the camera button above the detector image, or the <kbd>I</kbd> key) to record what the detector shows: the image or pattern, its dat",
+          "js/agent.js:2 // microscope, change settings, acquire images and answer the visitor's spoken questions.",
+          "js/agent.js:8   // api: { urls (tried in turn), state(), run(ops) → [descriptions], command(text) → {done, ask}, acquire(withData) → {...}, say(text), busy() → reason|null, onStatus(status) }",
+          "js/agent.js:48     if (method === 'acquire') return this.api.acquire(!!p.data);",
+          "js/analyze.js:161       if (!f || f.done < f.N * f.N) throw new Error('the 4D scan is not complete yet: acquire first');",
+          "js/connect.js:6 // state, acquire, and stop on request. Driving needs the pairing token printed in the connector's terminal, and",
+          "js/connect.js:78 b> are driven: they take these settings within their own limits, report what they actually did, and acquire.</p>",
+          "js/connect.js:98       <div class=\"crow\"><button class=\"btn cnAcq\" ${ok ? '' : 'disabled'}>Acquire (${MODE_NAMES[mode] ?? mode})</button><label>Exposure <input class=\"cnExp\" size=\"4\" value=\"1\"> s</label></div>`",
+          "js/connect.js:139   el.querySelector('.cnAcq')?.addEventListener('click', () => job(f, out, { kind: 'acquire', mode: ctx.S.mode, exposure_s: +el.querySelector('.cnExp').value || 1, token: tok() }));",
+          "js/footprint.js:121     f.time = { acquire_s: nMic * (p.exposure_s + 4) };",
+          "js/footprint.js:131     f.time = { acquire_s: p.exposure_s * p.frames };",
+          "js/footprint.js:146     f.time = { acquire_s: tScan * reps };",
+          "js/footprint.js:173         const Ne = I * f.time.acquire_s / E_CHARGE;",
+          "js/footprint.js:242   const F = Math.max(1, Math.round(duration_s * fps)), tFrame = one.time.acquire_s, f = { ...one, notes: [...one.notes] };",
+          "js/footprint.js:248   f.time = { ...one.time, acquire_s: Math.max(duration_s, F * tFrame) };",
+          "js/footprint.js:293     acquire_s: r(f.time.acquire_s, 6), process_s: { browser: r(f.time.process_s.browser, 3), gpu: r(f.time.process_s.gpu, 3) },",
+          "js/holography.js:189   acquire() {",
+          "js/holography.js:263       this.acquire();",
+          "js/ide.js:14   ['quickstart.py', 'Quick start: set, acquire, show'],"
+        ]
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_01An8SYo2R96oWtoTM8ZLLsy",
+      "request": {
+        "query": "arrays",
+        "why": "find array export",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/acquire.js:18     if (!Object.keys(data.arrays).length) return null;",
+          "js/acquire.js:19     // copy the arrays: the live buffers keep changing",
+          "js/acquire.js:20     for (const a of Object.values(data.arrays)) a.data = a.data.slice();",
+          "js/analyze.js:49       const img = data.arrays.image, pixA = data.meta.calibration.pixel_A;",
+          "js/analyze.js:63       const p = data.arrays.pattern, kPerPx = data.meta.calibration.k_per_px_invA;",
+          "js/analyze.js:81       const sp = data.arrays.spectrum, c = data.meta.calibration, n = sp.shape[0];",
+          "js/analyze.js:92       const sp = data.arrays.spectrum, c = data.meta.calibration, n = sp.shape[0], I = sp.data;",
+          "js/analyze.js:188       const sp = data.arrays.spectrum, c = data.meta.calibration, n = sp.shape[0], I = Float64Array.from(sp.data);",
+          "js/analyze.js:203       const sp = data.arrays.spectrum, kev = data.meta.calibration.energy_keV_per_bin, n = sp.shape[0];",
+          "js/analyze.js:218       const h = data.arrays.hologram, c = data.meta.calibration;",
+          "js/bundle.js:11 //   readResults(arrayBuffer) → { arrays: {name: {data, shape}}, meta }   a result.npz, or a zipped OME-Zarr written by",
+          "js/bundle.js:74     const arrays = { movie: [F, h, w], time_s: [F], drift_true_A: [F, 2], T_K: [F], tempSet: [F], gcP: [F], bsV: [F], lcRate: [F] };",
+          "js/bundle.js:78     data = { file: 'data.npz', arrays };",
+          "js/bundle.js:85     data = { file: 'data.npz', arrays: { tilt_series: [n, N, N], angles_deg: [n] } };",
+          "js/bundle.js:152     const arrays = {};",
+          "js/bundle.js:153     for (const n of names) if (n.endsWith('.npy')) arrays[n.slice(0, -4)] = readNpy(files[n]);",
+          "js/bundle.js:154     return { arrays, meta: JSON.parse(new TextDecoder().decode(files['metadata.json'])), kind: 'npz' };",
+          "js/bundle.js:158 trsName.slice(0, -'.zattrs'.length), top = JSON.parse(new TextDecoder().decode(files[zattrsName])), arrays = {};",
+          "js/bundle.js:159   for (const name of top.arrays ?? []) {",
+          "js/bundle.js:168     arrays[name] = { data: Float32Array.from(new T(chunk)), shape: za.shape };",
+          "js/bundle.js:170   return { arrays, meta: top.temview ?? {}, kind: 'ome-zarr' };",
+          "js/components.js:220 d Landau fluctuations, which gives near-ideal DQE. Monolithic CMOS gives small pixels; hybrid pixel arrays (for example EMPAD or Medipix) give huge dynamic range for diffraction.',"
+        ]
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_01MnYxF3Mxwxx7t8y33qhpH1",
+      "request": {
+        "file": "js/render2d.js",
+        "start": 70,
+        "count": 40,
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "70   const n = arr.length, m = Math.min(n, 5000), s = new Float32Array(m);\n71   for (let i = 0; i < m; i++) { const v = arr[Math.floor((i * n) / m)]; s[i] = fn ? fn(v) : v; }\n72   s.sort();\n73   return [s[Math.floor(pLo * (m - 1))], s[Math.floor(pHi * (m - 1))]];\n74 }\n75 \n76 // Paint a scalar field. noise: electrons per pixel at mean intensity (Poisson shot noise).\n77 export function paint(ctx, arr, w, h, dst, o = {}) {\n78   const { lo, hi, lut = LUT.gray, log = false, noise = 0, gamma = 1, rows = h, rowsFill = null } = o;\n79   const { c, ctx: oc, id } = off(w, h);\n80   const d = id.data;\n81   let mean = 1;\n82   if (noise) { mean = 0; for (let i = 0; i < arr.length; i++) mean += arr[i]; mean = mean / arr.length || 1; }\n83   const L = lut, span = hi - lo || 1;\n84   for (let y = 0; y < h; y++)\n85     for (let x = 0; x < w; x++) {\n86       const i = y * w + x;\n87       let v = arr[i];\n88       if (noise) v = (P.poisson(Math.max(0, (v / mean) * noise)) / noise) * mean;\n89       if (log) v = Math.log10(1 + Math.max(0, v));\n90       let t = clamp((v - lo) / span, 0, 1);\n91       if (gamma !== 1) t = Math.pow(t, gamma);\n92       if (y >= rows) t = rowsFill === null ? t : rowsFill;\n93       const k = (t * 255) | 0, p = i * 4;\n94       d[p] = L[k * 3]; d[p + 1] = L[k * 3 + 1]; d[p + 2] = L[k * 3 + 2]; d[p + 3] = 255;\n95     }\n96   oc.putImageData(id, 0, 0);\n97   ctx.imageSmoothingEnabled = true;\n98   ctx.imageSmoothingQuality = 'high';\n99   ctx.drawImage(c, 0, 0, w, h, dst[0], dst[1], dst[2], dst[3]);\n100 }\n101 \n102 export function font(ctx, px, dpr, weight = 400) { ctx.font = `${weight} ${Math.round(px * dpr)}px ${MONO}`; }\n103 \n104 export function label(ctx, text, x, y, dpr, { color = C.text, bg = 'rgba(5,7,10,0.62)', size = 10, align = 'left' } = {}) {\n105   font(ctx, size, dpr);\n106   const w = ctx.measureText(text).width, p = 4 * dpr, h = size * dpr + 2 * p;\n107   const bx = align === 'center' ? x - w / 2 - p : align === 'right' ? x - w - 2 * p : x;\n108   ctx.fillStyle = bg;\n109   roundRect(ctx, bx, y - h / 2, w + 2 * p, h, 4 * dpr);"
+      }
+    },
+    {
+      "round": 4,
+      "tool_id": "toolu_01Eiir6SWa1JMnJ5TEZ34Z2w",
+      "request": {
+        "query": "arrays:",
+        "why": "find data construction",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/acquire.js:19     // copy the arrays: the live buffers keep changing",
+          "js/bundle.js:11 //   readResults(arrayBuffer) → { arrays: {name: {data, shape}}, meta }   a result.npz, or a zipped OME-Zarr written by",
+          "js/bundle.js:85     data = { file: 'data.npz', arrays: { tilt_series: [n, N, N], angles_deg: [n] } };",
+          "js/export.js:137     arrays: Object.fromEntries(Object.entries(arrays).map(([k, v]) => [k, { shape: v.shape, units: v.units }])),",
+          "js/main.js:383     lastImport = { name, kind: r.kind, technique: r.meta.technique ?? null, provenance: pv, arrays: Object.fromEntries(Object.entries(r.arrays).map(([k, a]) => [k, a.shape])) };",
+          "js/remote.js:64 d, filter, iterations, engine: this.b.engine ?? 'auto', angles_deg: Array.from(ser.angles, Number), arrays: { tilt_series: encodeArray(st, [T, N, N]) } };",
+          "js/scripting.js:201     return { npz: toNpz(data), arrays: Object.fromEntries(Object.entries(data.arrays).map(([k, v]) => [k, v.shape])), meta: data.meta };"
+        ]
+      }
+    },
+    {
+      "round": 4,
+      "tool_id": "toolu_018s4jeYYeaMuB6fqE8CWz9A",
+      "request": {
+        "query": "pixel_A",
+        "why": "find data construction",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/analyze.js:49       const img = data.arrays.image, pixA = data.meta.calibration.pixel_A;",
+          "js/analyze.js:123           fsc: o.fsc.curve.map((c) => [r(c.k, 4), r(c.fsc, 4)]), pixel_A: o.px, box_px: o.N, dose: A.o.dose, underfocus_um: A.o.df, zernike: A.o.zpp, preferred_fraction: A.o.pref, alignment_error_deg: A.o.angErr,",
+          "js/analyze.js:219       const f = fitHologram(h.data, h.shape[1], h.shape[0], { pixA: c.pixel_A });",
+          "js/bundle.js:43     return { engine: { kind: 'insitu', name: 'numpy' }, parameters: { mode: M.mode, pixel_A: px, align: px != null, fps: M.plan.fps, duration_s: M.plan.duration_s, every: M.plan.every, timeline: M.timeline, full_scale: { ...p, movie: f.movie ?? null } }, runnable:",
+          "js/export.js:17     cal.pixel_A = sim.tem.dx;",
+          "js/export.js:20     cal.pixel_A = sim.stemImg.dx;",
+          "js/export.js:21  if (sim.probe) { arrays.probe = A(sim.probe.I, [sim.probe.n, sim.probe.n], 'intensity'); cal.probe_pixel_A = sim.probe.dx; }",
+          "js/export.js:28     Object.assign(cal, { pixel_A: o.px, box_px: N, ...sim.spa.o, resolution_A: o.fsc?.res ?? null, kept: o.accepted ?? 0 });",
+          "js/export.js:71     cal.map_pixel_A = sim.si?.dx;",
+          "js/export.js:81 urrent_pA: S.eelsCurrent, saturated_channels: sim.eels.ro.sat, readouts: sim.accE?.frames ?? 0, map_pixel_A: sim.si?.dx });",
+          "js/export.js:100     Object.assign(cal, { pixel_A: d.dx, fringe_spacing_A: d.s, fringe_contrast: d.mu, resolution_A: d.res });",
+          "js/export.js:106     Object.assign(cal, { pixel_A: st.dx, defocus_A: st.dfs.slice(0, st.thumbs.length), iterations: st.it });",
+          "js/export.js:110     Object.assign(cal, { pixel_A: d.dx, lorentz_deflection_urad: +(d.betaS * 1e6).toFixed(3), magnetic_state: d.info.state ?? null,",
+          "js/footprint.js:122     f.dose = { total: D, per_image: D / p.frames, rate: D / p.exposure_s, pixel_A: field / n };",
+          "js/footprint.js:132     f.dose = { total: D * p.frames, per_image: D, rate: D / p.exposure_s, pixel_A: field / n };",
+          "js/footprint.js:147  { total: Dpix * reps, per_image: Dpix, rate: I / (E_CHARGE * field * field), current_pA: I * 1e12, pixel_A: dx, electrons_per_position: ePerPos };",
+          "js/footprint.js:294     dose_e_per_A2: r(f.dose.total), dose_rate_e_per_A2_s: r(f.dose.rate), pixel_A: r(f.dose.pixel_A),",
+          "js/main.js:1730     ['Dose', `${sig(f.dose.total)} e⁻/Å² at ${sig(f.dose.rate)} e⁻/Å²/s · pixel ${sig(f.dose.pixel_A)} Å${!f.dose_from ? '' : f.dose_from.startsWith('dose') ? ' · low dose: the current is solved for the set dose' : ` · from the ${f.dose_from}`}`],",
+          "js/specimage.js:222     calibration: { pixel_A: px, energy_start: E0, energy_per_channel: dE, energy_units: mode === 'eels' ? 'eV' : 'keV', dwell_s: st.plan.dwell, probe_current_pA: st.plan.current_pA, dose_per_pixel_e_"
+        ]
+      }
+    },
+    {
+      "round": 5,
+      "tool_id": "toolu_01Fiz8m7V3N7u9oxJ1ssxA9o",
+      "request": {
+        "file": "js/export.js",
+        "start": 1,
+        "count": 40,
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "1 // Collect the current detector data and its metadata, and package it as a NumPy .npz.\n2 // Shared by the exhibit's \"Export data\" button and the headless runner (tools/headless.mjs).\n3 import { npy, zip, jsonBytes } from './npy.js';\n4 import { snapshot, activeMods } from './session.js';\n5 import { footprintFor, summary as fpSummary } from './footprint.js';\n6 import { OBSERVABLES } from './observables.js';\n7 import * as KIN from './kinetics.js';\n8 import * as SPI from './specimage.js';\n9 \n10 const A = (data, shape, units) => ({ data, shape, units });\n11 \n12 export function collectData(sim, S) {\n13   const m = S.mode, arrays = {}, cal = {};\n14   if (m === 'tem' && sim.tem) {\n15     arrays.image = A(sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');\n16     arrays.diffractogram = A(sim.tem.fft, [sim.tem.n, sim.tem.n], 'log |FFT|');\n17     cal.pixel_A = sim.tem.dx;\n18   } else if (m === 'stem' && sim.stemImg) {\n19     arrays.image = A(sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);\n20     cal.pixel_A = sim.stemImg.dx;\n21     if (sim.probe) { arrays.probe = A(sim.probe.I, [sim.probe.n, sim.probe.n], 'intensity'); cal.probe_pixel_A = sim.probe.dx; }\n22   } else if (m === 'spa' && sim.spa?.out?.mic) {\n23     // the first micrograph, the class averages and the half maps when processed\n24     const o = sim.spa.out, N = o.N;\n25     arrays.micrograph = A(o.mic.img, [o.mic.M, o.mic.M], 'contrast (1 = the beam); dark protein at underfocus');\n26     if (o.gallery) { const st = new Float32Array(o.gallery.length * N * N); o.gallery.forEach((c, k) => st.set(c.img, k * N * N)); arrays.class_averages = A(st, [o.gallery.length, N, N], 'phase-flipped class averages'); }\n27     if (o.maps) { arrays.half1 = A(o.maps[0], [N, N, N], 'half map 1 (V); axes z, y, x'); arrays.half2 = A(o.maps[1], [N, N, N], 'half map 2 (V)'); arrays.fsc = A(Float32Array.from(o.fsc.curve.flatMap((c) => [c.k, c.fsc])), [o.fsc.curve.length, 2], 'k (1/Å), FSC'); }\n28     Object.assign(cal, { pixel_A: o.px, box_px: N, ...sim.spa.o, resolution_A: o.fsc?.res ?? null, kept: o.accepted ?? 0 });\n29   } else if (m === 'tomo' && sim.tomo) {\n30     // the reconstruction (z, y, x), the tilt series recorded so far (tilt, v, x) and its angles\n31     const T = sim.tomo, N = T.ph.N, n = T.ser.proj.length, stack = new Float32Array(N * N * n);\n32     T.ser.proj.forEach((p, i) => stack.set(p, i * N * N));\n33     if (n) arrays.tilt_series = A(stack, [n, N, N], 'projections (Σ Z^1.7 per pixel, HAADF); axes: tilt, v, x (tilt axis along x)');\n34     arrays.tilt_angles = A(Float32Array.from(T.angles.slice(0, n)), [n], 'degrees');\n35     if (sim.tomoVolume()) arrays.reconstruction = A(sim.tomoVolume(), [N, N, N], 'reconstructed density; axes: z (beam), y, x');\n36     Object.assign(cal, { voxel_A: T.ph.vox, volume_px: N, max_tilt_deg: S.tomoMax, scheme: S.tomoScheme, signal: S.tomoSignal, method: T.rec?.method ?? null, iterations: T.rec?.iter ?? 0, total_dose: T.o.dose,\n37       elongation_predicted: T.pred, ...(T.stats ? { correlation: T.stats.corr, elongation_measured: T.stats.meas ?? null } : {}), object: T.ph.name });\n38   } else if (m === 'ed3d' && sim.ed && !sim.ed.none) {\n39     // the frame on the detector and the unmerged reflections recorded so far (h, k, l, I, σ, d)\n40     const e = sim.ed, img = sim.edFrame(e.det.W), acc = new Map(), upTo = Math.max(1, Math.ceil(e.collected));"
+      }
+    },
+    {
+      "round": 6,
+      "tool_id": "toolu_01UWu1WnEx1fZ8mxfMaWGeeY",
+      "request": {
+        "file": "js/export.js",
+        "start": 40,
+        "count": 55,
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "40     const e = sim.ed, img = sim.edFrame(e.det.W), acc = new Map(), upTo = Math.max(1, Math.ceil(e.collected));\n41     e.series.frames.forEach((fr, f) => { if (f < upTo) for (const o of fr) { const a = acc.get(o.i) ?? [0, 0]; a[0] += o.n; a[1] += o.n + o.b; acc.set(o.i, a); } });\n42     const rows = [...acc].map(([i, [n, v]]) => { const R = e.refl[i]; return [R.h, R.k, R.l, n, Math.sqrt(v), 1 / R.g]; });\n43     arrays.frame = A(img.arr, [img.W, img.W], 'counts');\n44     arrays.reflections = A(Float32Array.from(rows.flat()), [rows.length, 6], 'columns: h, k, l, I (counts), sigma, d (Å)');\n45     const p = e.series.plan;\n46     Object.assign(cal, { wavelength_A: sim.lam, camera_length_mm: e.det.L, pixel_mm: e.det.pix, detector_px: e.det.W, rotation_axis_deg: S.edAxis, start_deg: e.o.start, end_deg: e.o.end,\n47       wedge_deg: p.wedge, frames: p.frames, frames_recorded: Math.min(p.frames, upTo), method: S.edMethod, dose_per_frame: p.dosePerFrame, total_dose: p.totalDose,\n48       completeness: e.stats.completeness, merge: S.edMerge, d_limit_A: e.stats.dLimit, crystal: e.name });\n49   } else if (m === '4d' && sim.fd) {\n50     const f = sim.fd;\n51     arrays.datacube = A(f.data, [f.N, f.N, f.n4, f.n4], 'counts (a.u.); axes: scan y, scan x, ky, kx');\n52     arrays.virtual_image = A(f.vimg, [f.N, f.N], `virtual ${S.vdet}`);\n53     arrays.com_x = A(f.comX, [f.N, f.N], 'mrad'); arrays.com_y = A(f.comY, [f.N, f.N], 'mrad');\n54     Object.assign(cal, { scan_step_A: f.step, detector_mrad_per_px: f.mradPx, detector_mrad_per_px_nominal: f.mradPx * S.profile.camLCal, positions_recorded: f.done });\n55     if (f.ped) Object.assign(cal, { precession_mrad: f.ped.phi, precession_azimuths: f.ped.steps, descan_error_pct: f.ped.descan });\n56     if (f.ori && f.oriDone) { // orientation and phase maps (template matching)\n57       arrays.orientation_deg = A(f.ori, [f.N, f.N], `in-plane ω, 0–${f.oriPeriod}°`); arrays.correlation_index = A(f.oriQ, [f.N, f.N], 'Q');\n58       arrays.reliability = A(f.oriR, [f.N, f.N], '1 − Q2/Q1'); arrays.phase = A(Float32Array.from(f.phase), [f.N, f.N], '0 vacuum, 1 amorphous, 2 crystal');\n59       Object.assign(cal, { orientation_period_deg: f.oriPeriod, orientation_template: sim.orientationTemplate()?.name ?? null });\n60     }\n61   } else if (m === 'diff' && sim.diffDisp) {\n62     arrays.pattern = A(sim.diffDisp.arr, [sim.diffDisp.W, sim.diffDisp.W], 'intensity');\n63     Object.assign(cal, { k_per_px_invA: sim.diffDisp.kPerPx, camera_length_mm_nominal: S.camL, camera_length_mm_true: sim.camLTrue(), ellipticity: S.profile.ellip, ellipticity_axis_deg: S.profile.ellipAng });\n64   } else if ((m === 'cbed' || m === 'ronch') && sim[m === 'cbed' ? 'cbed' : 'ronch'].disp) {\n65     const d = sim[m === 'cbed' ? 'cbed' : 'ronch'].disp;\n66     arrays.pattern = A(d.arr, [d.W, d.W], 'intensity');\n67   } else if (m === 'eds' && sim.eds && !(S.siView === 'si' && sim.siAcq?.rows)) {\n68     arrays.spectrum = A(sim.acc?.total ? sim.acc.spec : sim.eds.spec, [sim.eds.nb], 'counts');\n69     cal.energy_keV_per_bin = sim.eds.dE;\n70     for (const [sym, map] of Object.entries(sim.acc?.maps ?? {})) arrays[`map_${sym}`] = A(map, [sim.si.n, sim.si.n], 'counts');\n71     cal.map_pixel_A = sim.si?.dx;\n72   } else if ((m === 'eds' || m === 'eels') && S.siView === 'si' && sim.siAcq?.rows && sim.siAcq.plan.mode === m) {\n73     // the recorded spectrum image: [y, x, channel] counts, with HyperSpy-style axes\n74     const r = SPI.siArrays(sim.siAcq);\n75     arrays.spectrum_image = A(r.data, r.shape, m === 'eels' ? 'electrons per channel' : 'X-ray counts per channel');\n76     arrays.mean_spectrum = A(SPI.meanSpectrum(sim.siAcq), [sim.siAcq.plan.nch], 'mean counts per channel');\n77     Object.assign(cal, r.calibration, { complete: sim.siAcq.done && sim.siAcq.rows === sim.siAcq.plan.n });\n78   } else if (m === 'eels' && sim.eels) {\n79     const rec = (acc, fr, sp) => (acc && fr ? acc.map((v) => v / fr) : sp);\n80     arrays.spectrum = A(rec(sim.accE?.spec, sim.accE?.frames, sim.eels.ro.ro), [sim.eels.nb], 'electrons per channel per readout');\n81     Object.assign(cal, { energy_start_eV: sim.eels.E0, energy_eV_per_channel: sim.eels.dE, exposure_s: S.eelsExp, probe_current_pA: S.eelsCurrent, saturated_channels: sim.eels.ro.sat, readouts: sim.accE?.frames ?? 0, map_pixel_A: sim.si?.dx });\n82     const site = sim.eelsSite(), z = sim.zlp();\n83     Object.assign(cal, {\n84       collection_semi_angle_mrad: S.eelsBeta, convergence_semi_angle_mrad: S.alpha, beam_energy_keV: S.kV, source: S.eelsSource, zero_loss_fwhm_eV: +z.fwhm.toFixed(4),\n85       detector: sim.eelsDet().label, probe_pixel: site.px, t_over_lambda: +site.tau.toFixed(4),\n86       // the same information in HyperSpy's layout (signal axis and Acquisition_instrument.TEM), for hs.signals.EELSSpectrum\n87       hyperspy: { axes: [{ name: 'Energy loss', units: 'eV', offset: sim.eels.E0 + sim.eels.dE / 2, scale: sim.eels.dE, size: sim.eels.nb }], signal_type: 'EELS',\n88         Acquisition_instrument: { TEM: { beam_energy: S.kV, convergence_angle: S.alpha, Detector: { EELS: { collection_angle: S.eelsBeta, exposure: S.eelsExp } } } } },\n89     });\n90     if (sim.eels.low) {\n91       arrays.spectrum_low_loss = A(rec(sim.accE?.low, sim.accE?.framesLow, sim.eels.low.ro.ro), [sim.eels.nb], 'electrons per channel per readout');\n92       Object.assign(cal, { dual_eels: true, low_loss_start_eV: sim.eels.low.E0, low_loss_exposure_s: S.eelsExpLow, low_loss_saturated_channels: sim.eels.low.ro.sat, thickness_t_over_lambda: sim.eels.low.tau });\n93     }\n94     if (sim.eels.map) arrays.map = A(sim.eels.map, [sim.si.n, sim.si.n], 'window signal');"
+      }
+    },
+    {
+      "round": 6,
+      "tool_id": "toolu_011PoXt2RTyUgJU6eWHWf2AZ",
+      "request": {
+        "file": "js/physics.js",
+        "start": 45,
+        "count": 30,
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "45 function hash2(i, j, s) {\n46   let h = (Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(s, 1442695041)) | 0;\n47   h = Math.imul(h ^ (h >>> 13), 1274126177);\n48   h ^= h >>> 16;\n49   return h >>> 0;\n50 }\n51 let spareGauss = null;\n52 export function gauss() {\n53   if (spareGauss !== null) { const g = spareGauss; spareGauss = null; return g; }\n54   let u, v, s;\n55   do { u = Math.random() * 2 - 1; v = Math.random() * 2 - 1; s = u * u + v * v; } while (s >= 1 || s === 0);\n56   const m = Math.sqrt((-2 * Math.log(s)) / s);\n57   spareGauss = v * m;\n58   return u * m;\n59 }\n60 export function poisson(l) {\n61   if (l <= 0) return 0;\n62   if (l < 25) {\n63     const L = Math.exp(-l);\n64     let k = 0, p = 1;\n65     do { k++; p *= Math.random(); } while (p > L);\n66     return k - 1;\n67   }\n68   return Math.max(0, Math.round(l + Math.sqrt(l) * gauss()));\n69 }\n70 \n71 // ---------------------------------------------------------------- FFT\n72 // one implementation, shared with the compute kernels (main thread, worker and Node)\n73 import { fft2 } from './kernels.js';\n74 export { fft2 };"
+      }
+    },
+    {
+      "round": 7,
+      "tool_id": "toolu_01XaBwbc9i6rpihxvaof8hoj",
+      "request": {
+        "query": "noise:",
+        "why": "find display noise uses",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/main.js:1639 eries, f, { W: e.det.W, pix: e.det.pix, L: e.det.L, lam: sim.lam, axis: S.edAxis, start: e.o.start, noise: real ? (v) => P.poisson(v) : null });",
+          "js/render2d.js:76 // Paint a scalar field. noise: electrons per pixel at mean intensity (Poisson shot noise).",
+          "js/render2d.js:931 q, arr, f.n4, f.n4, [0, 0, sz, sz], { lo: 0.3, hi: 4, log: true, lut: real(S) ? LUT.gray : LUT.ice, noise: real(S) ? 0 : 0 });",
+          "js/sim.js:531     const arr = ED.frameImage(e.refl, e.series, f, { ...geo, noise: real ? (v) => P.poisson(v) : null });",
+          "js/specimage.js:15 // Noise: Poisson counts (EELS also the detector's excess factor and read noise). Beam-sensitive specimens lose",
+          "js/techniques.js:114 paint(ctx, d.arr, d.W, d.W, dst, { lo: lo * 0.5, hi, lut: real(S) ? LUT.gray : LUT.ice, gamma: 0.8, noise: real(S) ? 60 : 0 });",
+          "js/techniques.js:390 : real(S) ? LUT.gray : d.lac ? LUT.ice : LUT.magma, gamma: d.lac ? 1.3 : sim.spec.twoD ? 0.3 : 0.7, noise: real(S) ? 120 : 0 });"
+        ]
+      }
+    },
+    {
+      "round": 7,
+      "tool_id": "toolu_0119vTHF6PsvvNts36NakCJj",
+      "request": {
+        "query": "S.dose",
+        "why": "find dose uses",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/acquire.js:22     if (sim.spec.beamSensitive && !['ronch'].includes(S.mode)) sim.doseAcc = (sim.doseAcc || 0) + S.dose;",
+          "js/acquire.js:62   const T = sim.temp(), base = `${S.kV} kV, ${S.dose < 10 ? S.dose.toFixed(1) : Math.round(S.dose)} e⁻/Å²${S.holder !== 'room' ? `, ${T < 20 ? T.toFixed(1) : Math.round(T)} K` : ''}`;",
+          "js/components.js:95 } nm`], ['t/λ (approx.)', `${f2((S.thick) / P.imfp(S.kV, sim.spec.zeff))}`], ['Dose', `${Math.round(S.dose).toLocaleString()} e⁻/Å²`], ['Tilt', `${f2(S.tiltX)}°, ${f2(S.tiltY)}°`]],",
+          "js/components.js:197     live: (S) => [['Dose', `${Math.round(S.dose).toLocaleString()} e⁻/Å²`], ['Camera', S.camera === 'screen' ? 'screen in use' : 'lifted (DED in use)']],",
+          "js/explain.js:139           ['Phase precision', d ? `2π/${Math.round((2 * Math.PI) / d.sig)}` : '—', `at ${Math.round(S.dose)} e⁻/Å²`],",
+          "js/explain.js:224       if (spec.bio) return ['Electron dose', `<b>${S.dose} e⁻/Å²</b> per image. Proteins keep their finest (~3 Å) detail for only about <b>${sim.critDose().toFixed(0)} e⁻/Å²</b> at ${S.kV} kV${sim.isCold() ? ` at ${Math.round(sim.t",
+          "js/explain.js:225       if (spec.beamSensitive) return ['Electron dose', `<b>${S.dose} e⁻/Å²</b> per image. ${spec.short} tolerates only about <b>${sim.critDose().toFixed(1)} e⁻/Å²</b> in total at ${S.kV} kV before its lattice is gone, so every image spends p",
+          "js/explain.js:226       return ['Electron dose', `<b>${Math.round(S.dose).toLocaleString()} electrons per Å²</b>, about ${Math.round(S.dose * dx * dx).toLocaleString()} per pixel. Images are built from individual electrons, so they carry <b>Poiss",
+          "js/explain.js:291  100 %. At ${S.kV} kV the critical dose is about <b>${sim.critDose().toFixed(1)} e⁻/Å²</b>, so at ${S.dose} e⁻/Å² per image you get roughly ${Math.max(1, Math.round(sim.critDose() / S.dose))} good image(s). Low-dose workflows focus on a neighboring area and only then blank the be",
+          "js/explain.js:442   rows.push(['Dose', `${Math.round(S.dose).toLocaleString()} e⁻/Å²`]);",
+          "js/footprint.js:228     dose: S.dose, current_pA: S.eelsCurrent, lambda_A: sim.lam, alpha_mrad: S.mode === '4d' ? S.alpha4d : S.alpha,",
+          "js/holography.js:114       const N0 = (S.dose * dx * dx * 0.9) / 2; // electrons per pixel per unit intensity (mean ≈ 2)",
+          "js/holography.js:152     const res = 1 / rk, Npx = (S.dose * res * res) / Math.PI;",
+          "js/holography.js:200     const N0 = ((S.dose / st.N) * dx * dx * 0.9); // the total dose is split over the series",
+          "js/lorentz.js:219     const N = this.S.dose * dx * dx, out = new Float32Array(I.length);",
+          "js/lorentz.js:254     const N = S.dose * dx * dx; // electrons per probe position",
+          "js/main.js:470 } on ${sim.spec.short}`, `${S.kV} kV · defocus ${Math.round(S.df)} nm · field ${S.fov} nm`, `dose ${S.dose < 10 ? S.dose.toFixed(1) : Math.round(S.dose)} e⁻/Å² per exposure · ${acq.list.length} acquired`],",
+          "js/main.js:1378  to Acquire) to download the picture or the data.${sim.spec.beamSensitive ? ` This exposure added ${S.dose < 10 ? S.dose.toFixed(1) : Math.round(S.dose)} e⁻/Å² to the specimen's dose.` : ''}</p>`;",
+          "js/main.js:1395       else if (op.k === 'dose') { set('dose', +clamp(op.v, 0.5, 20000).toFixed(2), 'dose'); op.v = S.dose; }",
+          "js/main.js:1445 e, specimen: S.spec, specimen_name: sim.spec.name, kV: S.kV, defocus_nm: S.df, fov_nm: S.fov, dose: S.dose,",
+          "js/main.js:1865     readouts: () => ({ mode: S.mode, kV: S.kV, fov: S.fov, defocus: S.df, dose: S.dose, x: S.cx, y: S.cy }),",
+          "js/ops.js:52   if (v === 'mof') { S.dose = 2; S.kV = 300; S.thick = 20; S.camL = 4000; }"
+        ]
+      }
+    },
+    {
+      "round": 8,
+      "tool_id": "toolu_01PCJ27KMVVLiNtHxyiiPVdD",
+      "request": {
+        "query": "this.tem =",
+        "why": "tem image creation",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/sim.js:320     this.tem = { img: cropArr(I, n, c), c, dx, fft: F, n, apK, apCenter, kmax: 1 / (2 * dx) };"
+        ]
+      }
+    },
+    {
+      "round": 8,
+      "tool_id": "toolu_01BLd1E2pTBZPHHxJ9MeqUVS",
+      "request": {
+        "query": "this.stemImg =",
+        "why": "stem image creation",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/sim.js:422     this.stemImg = { img: cropArr(img, n, c), c, dx, type };"
+        ]
+      }
+    },
+    {
+      "round": 8,
+      "tool_id": "toolu_01GkjmErDQjfu9zCGeEHg74n",
+      "request": {
+        "query": "diffDisp =",
+        "why": "saed creation",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/sim.js:629     this.diffDisp = { arr: out, W, kPerPx };"
+        ]
+      }
+    },
+    {
+      "round": 9,
+      "tool_id": "toolu_013j3oUrCMtUzvtPLhwWhJ8J",
+      "request": {
+        "file": "js/sim.js",
+        "start": 270,
+        "count": 55,
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "270         const cc = Math.cos(c), ss = Math.sin(c);\n271         const a = re[i], b = im[i];\n272         re[i] = H * (a * cc + b * ss);\n273         im[i] = H * (b * cc - a * ss);\n274       }\n275     }\n276     P.fft2(re, im, n, true);\n277     return { re, im };\n278   }\n279   // ... and its intensity |ψ|²\n280   lensImage(maps, opts) {\n281     const { re, im } = this.lensWave(maps, opts), I = new Float32Array(re.length);\n282     for (let i = 0; i < re.length; i++) I[i] = re[i] * re[i] + im[i] * im[i];\n283     return I;\n284   }\n285 \n286   computeTEM() {\n287     const S = this.S, n = 256, c = 224, dx = this.fovA() / c;\n288     const maps = this.maps({ n, dx });\n289     const lam = this.lam;\n290     let apK = AP_MRAD[S.objAp] * 1e-3 / lam, apCenter = [0, 0];\n291     if (S.objAp === 'df') {\n292       const g = this.spec.grains[0], [m, k] = this.spec.id === 'sto' || this.spec.twoD ? [1, 0] : [1, 1];\n293       apCenter = [m * g.b[0][0] + k * g.b[1][0], m * g.b[0][1] + k * g.b[1][1]];\n294       apK = Math.min(0.13, 0.45 * Math.hypot(apCenter[0], apCenter[1]));\n295     }\n296     if (S.objAp === 'zpp') apK = Infinity;\n297     let I = this.lensImage(maps, { apK, apCenter, zpp: S.objAp === 'zpp' });\n298     // a biased chip tilts the beam (bias.js): the image moves by Δf·β (in focus it does not)\n299     const bb = this.biasBeta();\n300     if (bb[0] || bb[1]) I = shiftImg(I, n, (this.dfA() * bb[0]) / dx, (this.dfA() * bb[1]) / dx);\n301     this.motionBlur(I, n, dx, S.camera === 'ded' ? 0.1 : 1, this.movie?.rec ? this.movie.plan.dt : 1); // a movie frame lasts 1/fps\n302     // Diffractogram: |FFT| of the (windowed) image shows the lens's transfer rings.\n303     const re = new Float64Array(n * n), im = new Float64Array(n * n);\n304     let mean = 0;\n305     for (let i = 0; i < n * n; i++) mean += I[i];\n306     mean /= n * n;\n307     for (let y = 0; y < n; y++)\n308       for (let x = 0; x < n; x++) {\n309         const w = (0.5 - 0.5 * Math.cos((2 * Math.PI * x) / n)) * (0.5 - 0.5 * Math.cos((2 * Math.PI * y) / n));\n310         re[y * n + x] = (I[y * n + x] - mean) * w;\n311       }\n312     P.fft2(re, im, n);\n313     const F = new Float32Array(n * n);\n314     for (let y = 0; y < n; y++)\n315       for (let x = 0; x < n; x++) {\n316         const i = y * n + x, j = ((y + n / 2) % n) * n + ((x + n / 2) % n);\n317         F[j] = Math.log(1 + Math.sqrt(re[i] * re[i] + im[i] * im[i]));\n318       }\n319     this.liquidTEM(I, n, dx);\n320     this.tem = { img: cropArr(I, n, c), c, dx, fft: F, n, apK, apCenter, kmax: 1 / (2 * dx) };\n321     this.gasContrast(this.tem.img); // on the image as shown (its own mean)\n322     this.main = { arr: this.tem.img, w: c, h: c };\n323   }\n324 "
+      }
+    },
+    {
+      "round": 10,
+      "tool_id": "toolu_01EW3rxzJ6PUCxvuJcvUsR7R",
+      "request": {
+        "query": "tem.img",
+        "why": "view and consumers",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/export.js:15     arrays.image = A(sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');",
+          "js/sim.js:321     this.gasContrast(this.tem.img); // on the image as shown (its own mean)",
+          "js/sim.js:322     this.main = { arr: this.tem.img, w: c, h: c };",
+          "js/sim.js:1795     if (m === 'tem') this.main = this.tem ? { arr: this.tem.img, w: this.tem.c, h: this.tem.c } : null;"
+        ]
+      }
+    },
+    {
+      "round": 10,
+      "tool_id": "toolu_01UoxwfrAStz6bAUfuptBzeE",
+      "request": {
+        "query": "real(S)",
+        "why": "see how realism applied",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/holography.js:113     if (real(S)) {",
+          "js/holography.js:203       if (real(S)) v = P.poisson(v * N0) / N0;",
+          "js/holography.js:281   paint(ctx, a2, c, c, dst, { lo, hi, lut: real(S) ? LUT.gray : LUT.magma });",
+          "js/holography.js:325     paint(ctx, d.holo, c, c, dst, { lo, hi, lut: real(S) ? LUT.gray : LUT.ice });",
+          "js/holography.js:331     paint(ctx, sub, z, z, [zx, zy, zs, zs], { lo, hi, lut: real(S) ? LUT.gray : LUT.ice });",
+          "js/holography.js:338     paint(ctx, a.map((x) => (Number.isNaN(x) ? lo - 1 : x)), c, c, dst, { lo, hi, lut: real(S) ? LUT.gray : LUT.ice });",
+          "js/holography.js:358   paint(q, d.fft, n, n, [0, 0, sz, sz], { lo: a, hi: b, lut: real(S) ? LUT.gray : LUT.ice, gamma: 1.3 });",
+          "js/holography.js:365   if (!real(S)) {",
+          "js/holography.js:404     paint(ctx, st.rec.amp, c, c, dst, { lo, hi, lut: real(S) ? LUT.gray : LUT.ice });",
+          "js/lorentz.js:258       if (real(S)) { const s = 1 / Math.sqrt(Math.max(1, N * A)); sx[i] += s * P.gauss(); sy[i] += s * P.gauss(); sum[i] = P.poisson(A * N) / N; }",
+          "js/lorentz.js:369     paintUp(ctx, d.phase, n, dst, { lo, hi, lut: real(S) ? LUT.gray : LUT.magma });",
+          "js/lorentz.js:394     paint(q, a, c, c, [0, 0, sz, sz], { lo, hi, lut: real(S) ? LUT.gray : LUT.ice, gamma: 1.2 });",
+          "js/render2d.js:251   const noise = real(S) ? S.dose * t.dx * t.dx * (scr ? 0.25 : 0.9) : 0;",
+          "js/render2d.js:257   if (!real(S)) specimenLabels(ctx, sim.spec, S, dst, sim.fovA(), dpr);",
+          "js/render2d.js:265   paint(q, t.fft, t.n, t.n, d2, { lo: a, hi: b, lut: real(S) ? LUT.gray : LUT.ice, gamma: 1.4 });",
+          "js/render2d.js:278   if (!real(S)) {",
+          "js/render2d.js:356   const noise = real(S) ? S.dose * st.dx * st.dx * frac : 0;",
+          "js/render2d.js:365   if (!real(S)) specimenLabels(ctx, sim.spec, S, dst, sim.fovA(), dpr);",
+          "js/render2d.js:372     paint(q, pb.I, pb.n, pb.n, [0, 0, sz, sz], { lo: 0, hi: pb.max, lut: real(S) ? LUT.gray : LUT.ice, gamma: 0.55 });",
+          "js/render2d.js:414 arr, img.W, img.W, [0, 0, W, H], { lo: 0.5, hi: Math.log10(Math.max(10, mx)) + 0.2, log: true, lut: real(S) ? LUT.gray : LUT.magma });",
+          "js/render2d.js:470     paint(ctx, img, n, n, [x0, y0, side, side], { lo: plo, hi: phi, lut: real(S) ? LUT.gray : LUT.ice });",
+          "js/render2d.js:502 (ctx, a, N, N, [x0 + k * (tile + 12 * dpr), y0 + r * (tile + 12 * dpr), tile, tile], { lo, hi, lut: real(S) ? LUT.gray : LUT.magma }); });"
+        ]
+      }
+    },
+    {
+      "round": 11,
+      "tool_id": "toolu_01Vimg8FQdogpBAwhyjpFuJu",
+      "request": {
+        "file": "js/render2d.js",
+        "start": 240,
+        "count": 20,
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "240   else if (sim.spec.bio && sim.devitrified) label(ctx, 'crystalline ice (warmed above ~140 K)', 10 * dpr, H - 74 * dpr, dpr, { color: C.warm, size: 9 });\n241   if (sim.driftSpeed() > 0.4 && !['ltem', 'lstem'].includes(S.mode)) label(ctx, `holder settling · drift ${sim.driftSpeed().toFixed(1)} Å/s`, 10 * dpr, H - 54 * dpr, dpr, { color: C.warm, size: 9 });\n242 }\n243 \n244 function drawTEM(sim, S, m, s) {\n245   const t = sim.tem;\n246   if (!t) return;\n247   const { ctx, W, H, dpr } = m, dst = [0, 0, W, H];\n248   const [lo, hi] = range(t.img);\n249   const scr = S.camera === 'screen';\n250   // phosphor screen: lower detection efficiency and light spread; direct detector: counts each electron\n251   const noise = real(S) ? S.dose * t.dx * t.dx * (scr ? 0.25 : 0.9) : 0;\n252   if (scr) ctx.filter = `blur(${1.1 * dpr}px)`;\n253   paint(ctx, t.img, t.c, t.c, dst, { lo, hi, noise, lut: scr ? LUT.phosphor : LUT.gray });\n254   ctx.filter = 'none';\n255   label(ctx, scr ? 'fluorescent screen' : 'direct electron detector · counting', W - 10 * dpr, 16 * dpr, dpr, { color: scr ? '#9be39b' : C.accent, size: 9, align: 'right' });\n256   scaleBar(ctx, dst, sim.fovA(), dpr);\n257   if (!real(S)) specimenLabels(ctx, sim.spec, S, dst, sim.fovA(), dpr);\n258   if (S.objAp === 'df') label(ctx, 'DARK FIELD · one Bragg beam', 10 * dpr, 16 * dpr, dpr, { color: C.warm });\n259   if (S.objAp === 'zpp') label(ctx, 'ZERNIKE PHASE PLATE · π/2', 10 * dpr, 16 * dpr, dpr, { color: C.warm });"
+      }
+    },
+    {
+      "round": 11,
+      "tool_id": "toolu_01GNyBbNZmgLa3FYdLBZAuJL",
+      "request": {
+        "file": "js/render2d.js",
+        "start": 345,
+        "count": 20,
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "345     label(q, `1st zero ${(1 / kz).toFixed(2)} Å`, Math.min(x + 4 * dpr, x0 + w - 110 * dpr), y0 + 10 * dpr, dpr, { color: C.warm, size: 9 });\n346   }\n347   label(q, zpp ? 'contrast transfer with Zernike plate  cos χ(k)' : 'contrast transfer  −sin χ(k)', x0, y0 + h - 4 * dpr, dpr, { color: C.muted, size: 9 });\n348 }\n349 \n350 function drawSTEM(sim, S, m, s) {\n351   const st = sim.stemImg;\n352   if (!st) return;\n353   const { ctx, W, H, dpr } = m, dst = [0, 0, W, H];\n354   const [lo, hi] = range(st.img, 0.002, 0.998);\n355   const frac = st.type === 'BF' ? 0.9 : st.type === 'ABF' ? 0.6 : st.type === 'ADF' ? 0.12 : 0.04;\n356   const noise = real(S) ? S.dose * st.dx * st.dx * frac : 0;\n357   const row = Math.floor(sim.raster * st.c);\n358   const first = sim.frameNoise === sim._stemPass;\n359   paint(ctx, st.img, st.c, st.c, dst, { lo, hi, noise, rows: first ? row : st.c, rowsFill: 0 });\n360   const y = (row / st.c) * H;\n361   const g = ctx.createLinearGradient(0, y - 10 * dpr, 0, y + 2 * dpr);\n362   g.addColorStop(0, 'rgba(111,214,255,0)'); g.addColorStop(1, 'rgba(111,214,255,0.55)');\n363   ctx.fillStyle = g; ctx.fillRect(0, y - 10 * dpr, W, 12 * dpr);\n364   scaleBar(ctx, dst, sim.fovA(), dpr);"
+      }
+    },
+    {
+      "round": 12,
+      "tool_id": "toolu_01XSuXjTKEaBVMXeM5tSo8mU",
+      "request": {
+        "query": "camera:",
+        "why": "default camera",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/align.js:56     Object.assign(S, { corrector: false, objAp: 'none', camera: 'screen', clarity: 'edu' });",
+          "js/eels.js:59 // fixed-pattern gain of a scintillator camera: deterministic per channel (the same camera every time)",
+          "js/scenarios.js:49 sUnc: S.profile.CsUnc, objAp: 'none', fov: 20, cx: -150, cy: 140, df: 0, dose: 400, clarity: 'edu', camera: 'ded', tiltX: 0, tiltY: 0 });",
+          "js/sim.js:52 // Integrating (CCD/CMOS) spectrometer camera: a 16-bit converter at ~4 counts per electron fills at",
+          "js/sim.js:196       sa: ['diff'], camL: ['diff'], beamStop: [], camera: [], vdet: ['vimg'], eelsWin: ['eels'], eelsRange: ['eels'], eelsDisp: ['eels'], eelsOffset: ['eels'], eelsExp: ['eels'], eelsExpLow: ['eels'], eelsCurrent: ['eels'], dualEe",
+          "js/sim.js:608   // Map k-space onto the camera: radius on the detector = λ·L·k.",
+          "js/state.js:13   camL: 1000, sa: 10, beamStop: true, camera: 'screen',"
+        ]
+      }
+    },
+    {
+      "round": 12,
+      "tool_id": "toolu_01QRZje4tYMvLDa9JKuhFNRm",
+      "request": {
+        "file": "js/sim.js",
+        "start": 575,
+        "count": 58,
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "575             const j = (py + v) * n + px + u;\n576             if (!xiMap[j] || z.xi < xiMap[j]) { xiMap[j] = z.xi; pkMap[j] = pk; }\n577           }\n578         }\n579       }\n580     }\n581     const shift = (del * phi) / lam / dk, thr = 1e-12 * W2;\n582     for (let q = 0; q < N; q++) {\n583       const th = (2 * Math.PI * (q + 0.5)) / N, ct = Math.cos(th), st = Math.sin(th), ex = tx + phi * ct, ey = ty + phi * st, sx = shift * ct, sy = shift * st;\n584       for (let y = 0; y < n; y++) {\n585         const ky = (y - n / 2) * dk;\n586         for (let x = 0; x < n; x++) {\n587           const j = y * n + x, a = A[j];\n588           if (a < thr) continue;\n589           const kx = (x - n / 2) * dk, s = 0.5 * lam * (kx * kx + ky * ky) + kx * ex + ky * ey;\n590           let v;\n591           if (xiMap && xiMap[j]) { const xi = xiMap[j], se2 = s * s + 1 / (xi * xi), sn = Math.sin(Math.PI * t * Math.sqrt(se2)); v = ((a / pkMap[j]) * W2 * sn * sn) / (xi * xi * se2); }\n592           else v = j === c0 || !crystal ? a : a * Math.exp(-Math.pow(1.6 * tEff * s, 2));\n593           if (!sx && !sy) { I[j] += v; continue; }\n594           const fx = x + sx, fy = y + sy, x0 = Math.floor(fx), y0 = Math.floor(fy);\n595           if (x0 < 0 || y0 < 0 || x0 >= n - 1 || y0 >= n - 1) continue;\n596           const ax = fx - x0, ay = fy - y0, b = y0 * n + x0;\n597           I[b] += v * (1 - ax) * (1 - ay); I[b + 1] += v * ax * (1 - ay); I[b + n] += v * (1 - ax) * ay; I[b + n + 1] += v * ax * ay;\n598         }\n599       }\n600     }\n601     for (let j = 0; j < n * n; j++) I[j] /= N;\n602     // how much of the diffracted FFT power the crystal reflections account for (the rest: amorphous, defects)\n603     let pin = 0, pall = 0;\n604     if (xiMap) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const j = y * n + x; if (Math.hypot(x - n / 2, y - n / 2) * dk < 0.08) continue; pall += A[j]; if (xiMap[j]) pin += A[j]; }\n605     this.pedInfo = { covered: xiMap ? xiMap.reduce((c, v) => c + (v ? 1 : 0), 0) : 0, powerInReflections: pall ? pin / pall : 0, N, phi: ped.phi };\n606   }\n607 \n608   // Map k-space onto the camera: radius on the detector = λ·L·k.\n609   resampleDiff() {\n610     const d = this.diff, S = this.S;\n611     if (!d) return;\n612     const W = 256, halfMM = 22; // detector half-width, mm\n613     const kPerPx = (2 * halfMM) / (this.camLTrue() * this.lam) / W;\n614     // a biased chip deflects the beam by β: the whole pattern moves by β/λ (bias.js)\n615     const [bx, by] = this.biasBeta().map((b) => b / this.lam);\n616     // projector distortion: the pattern is stretched by (1 + e/2) along ellipAng and squeezed across it\n617     const e = S.profile.ellip, ca = Math.cos((S.profile.ellipAng * Math.PI) / 180), sa = Math.sin((S.profile.ellipAng * Math.PI) / 180);\n618     const out = new Float32Array(W * W);\n619     for (let y = 0; y < W; y++)\n620       for (let x = 0; x < W; x++) {\n621         let kx = (x - W / 2 + 0.5) * kPerPx, ky = (y - W / 2 + 0.5) * kPerPx;\n622         if (e) { const u = (kx * ca + ky * sa) / (1 + e / 2), v = (-kx * sa + ky * ca) / (1 - e / 2); kx = u * ca - v * sa; ky = u * sa + v * ca; }\n623         const fx = (kx - bx) / d.dk + d.n / 2, fy = (ky - by) / d.dk + d.n / 2;\n624         const x0 = Math.floor(fx), y0 = Math.floor(fy);\n625         if (x0 < 0 || y0 < 0 || x0 >= d.n - 1 || y0 >= d.n - 1) continue;\n626         const ax = fx - x0, ay = fy - y0, n = d.n;\n627         out[y * W + x] = (d.I[y0 * n + x0] * (1 - ax) + d.I[y0 * n + x0 + 1] * ax) * (1 - ay) + (d.I[(y0 + 1) * n + x0] * (1 - ax) + d.I[(y0 + 1) * n + x0 + 1] * ax) * ay;\n628       }\n629     this.diffDisp = { arr: out, W, kPerPx };"
+      }
+    },
+    {
+      "round": 13,
+      "tool_id": "toolu_012XAjNJGD5csn51YntaXY7t",
+      "request": {
+        "query": "S.sa",
+        "why": "selected area units",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/abtem.js:46   const fovA = m === 'diff' ? S.sa * 10 : m === 'cbed' ? 30 : sim.fovA();",
+          "js/acquire.js:66   if (m === 'diff') return `${base}, camera length ${S.camL} mm, area ${S.sa} nm`;",
+          "js/components.js:161     live: (S) => [['Selected area', `${f1(S.sa)} nm`]],",
+          "js/explain.js:268     case 'sa': return ['Selected-area aperture', `Selecting a <b>${f1(S.sa)} nm</b> region of the specimen. Only electrons that pass through this area reach the pattern. ${spec.poly ? 'A larger area includes more nanoparticles, and their random orien",
+          "js/panel.js:52     window.addEventListener('gamepadconnected', (e) => this.say(`Connected: ${shortName(e.gamepad.id)}`));",
+          "js/panel.js:53     window.addEventListener('gamepaddisconnected', () => { this.pad = null; this.say('Panel disconnected'); });",
+          "js/panel.js:57   resetMap() { this.maps[this.kind] = structuredClone(DEFAULTS[this.kind]); this.saveMap(); }",
+          "js/panel.js:123     else if (k === 'focusFine') { this.fine = !this.fine; this.say(`Focus ${this.fine ? 'fine' : 'coarse'}`); }",
+          "js/panel.js:125     else if (k === 'optFocus') { this.api.action('optfocus'); this.say('Optimal focus'); }",
+          "js/panel.js:128   setMF(k) { this.mf = k; this.say(`Multifunction knobs: ${MF.find((m) => m[0] === k)[1]}`); }",
+          "js/panel.js:138       : m === 'diff' ? ['Selected area', `${f1(S.sa)} nm`] : m === 'cbed' ? ['Convergence', `${S.cbedKind === 'cbed' ? S.alphaCB : S.alphaLA} mrad`]",
+          "js/panel.js:162       this.say(`Focus ${S.df > 0 ? '+' : ''}${S.df.toFixed(1)} nm`);",
+          "js/panel.js:166 pi.set('camL', Math.round(clamp(S.camL * Math.pow(1.1, acc.mag * sens.mag), 80, 6000)), 'camL'); this.say(`Camera length ${S.camL} mm`); }",
+          "js/panel.js:167 .api.set('fov', +clamp(S.fov * Math.pow(1.1, -acc.mag * sens.mag), 1.5, 120).toFixed(3), 'fov'); this.say(`Field of view ${S.fov.toFixed(1)} nm`); }",
+          "js/panel.js:169 +clamp(S.dose * Math.pow(1.12, acc.intensity * sens.intensity), 0.5, 20000).toFixed(2), 'dose'); this.say(`Dose ${S.dose < 10 ? S.dose.toFixed(1) : Math.round(S.dose)} e⁻/Å²`); }",
+          "js/panel.js:181     if (o) { o.apply(dx, dy); this.say(o.label()); return; }",
+          "js/panel.js:192       this.say(`${mf === 'stig' ? 'Stigmator' : MF.find((m) => m[0] === mf)[1]}: ${k} ${S.ab[k].toFixed(k === 'B2' || k === 'A2' ? 0 : 1)} ${unit} at ${S.ab[k + 'a']}°`);",
+          "js/panel.js:195       this.say(`Cₛ ${S.csCor} µm`);",
+          "js/panel.js:199       this.say('Image shift');",
+          "js/panel.js:204       this.say(`Tilt ${S.tiltX.toFixed(2)}°, ${S.tiltY.toFixed(2)}°`);",
+          "js/panel.js:211 s = 1, inv = key) => { this.api.set(key, +clamp(S[key] + d * inc, lo, hi).toFixed(digits), inv); this.say(`${label} ${S[key]} ${unit}`); };",
+          "js/panel.js:228     if (this.wob) { this.api.set('df', this.wob.base, 'df'); this.wob = null; this.say('Wobbler off'); return; }"
+        ]
+      }
+    },
+    {
+      "round": 14,
+      "tool_id": "toolu_012DZcJNVfQhm2W1QFJezeQN",
+      "request": {
+        "edits": [
+          {
+            "file": "js/export.js",
+            "old": "import * as SPI from './specimage.js';\n",
+            "new": "import * as SPI from './specimage.js';\nimport * as P from './physics.js';\n\n// Shot noise of a recorded exposure (realistic mode): the exported detector data are a Poisson sample of the\n// expected electron counts, N = (electrons per pixel) · I / <I>, drawn afresh at every collection; the mean is\n// preserved so units are unchanged. The live buffers are left untouched.\nfunction shot(arr, perMean, totalCounts) {\n  const n = arr.length, out = new Float32Array(n);\n  let sum = 0;\n  for (let i = 0; i < n; i++) sum += arr[i];\n  if (!(sum > 0)) return arr;\n  const scale = totalCounts ?? perMean * n; // expected electrons in the whole frame\n  const k = scale / sum;\n  for (let i = 0; i < n; i++) out[i] = P.poisson(Math.max(0, arr[i]) * k) / k;\n  return out;\n}\n"
+          },
+          {
+            "file": "js/export.js",
+            "old": "    arrays.image = A(sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');",
+            "new": "    const tdq = 0.9; // counting-mode detective quantum efficiency\n    arrays.image = A(S.clarity === 'real' ? shot(sim.tem.img, S.dose * sim.tem.dx * sim.tem.dx * tdq) : sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');"
+          },
+          {
+            "file": "js/export.js",
+            "old": "    arrays.image = A(sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);",
+            "new": "    const sty = sim.stemImg.type, sfrac = sty === 'BF' ? 0.9 : sty === 'ABF' ? 0.6 : sty === 'ADF' ? 0.12 : 0.04; // collected fraction of the beam\n    arrays.image = A(S.clarity === 'real' ? shot(sim.stemImg.img, S.dose * sim.stemImg.dx * sim.stemImg.dx * sfrac) : sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);"
+          },
+          {
+            "file": "js/export.js",
+            "old": "    arrays.pattern = A(sim.diffDisp.arr, [sim.diffDisp.W, sim.diffDisp.W], 'intensity');",
+            "new": "    // realistic: the electrons through the selected area (diameter S.sa nm) set the counts in the whole pattern\n    const rSA = (S.sa * 10) / 2, nSA = S.dose * Math.PI * rSA * rSA;\n    arrays.pattern = A(S.clarity === 'real' ? shot(sim.diffDisp.arr, 0, nSA) : sim.diffDisp.arr, [sim.diffDisp.W, sim.diffDisp.W], 'intensity');"
+          }
+        ],
+        "root_cause": "collectData (js/export.js) exports the noiseless computed arrays (sim.tem.img, sim.stemImg.img, sim.diffDisp.arr); Poisson noise was applied only in the on-screen paint() in render2d.js, so acquired data never carried shot noise.",
+        "why": "Apply Poisson sampling to exported TEM/STEM/SAED data in realistic mode, with dose-based counts and fresh random draws per acquisition.",
+        "action": "apply_fix"
+      },
+      "result": {
+        "metric": 0.10901562047942215,
+        "within_tolerance": true,
+        "independent": {
+          "after": "PASS",
+          "checks": {
+            "witness": {
+              "metric": 0.10313961407508487,
+              "passed": true
+            },
+            "control": {
+              "metric": 0.0,
+              "passed": true
+            }
+          }
+        },
+        "controls": {
+          "b0daa69e": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "4d863e45": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "640f304d": {
+            "passed": 9,
+            "indices": [
+              3,
+              4,
+              5,
+              9,
+              10,
+              11,
+              15,
+              16,
+              17
+            ]
+          },
+          "7be8b253": {
+            "passed": 9,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "86dc2a69": {
+            "passed": 8,
+            "indices": [
+              0,
+              1,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "00b9e378": {
+            "passed": 4,
+            "indices": [
+              8,
+              9,
+              10,
+              11
+            ]
+          },
+          "2f1ff8f1": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "a7dd62b7": {
+            "passed": 22,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              21,
+              22
+            ]
+          },
+          "e44e630d": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "3c1ad1b1": {
+            "passed": 7,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          }
+        },
+        "passed": true,
+        "diff": "--- a/js/export.js\n+++ b/js/export.js\n@@ -6,17 +6,34 @@\n import { OBSERVABLES } from './observables.js';\n import * as KIN from './kinetics.js';\n import * as SPI from './specimage.js';\n+import * as P from './physics.js';\n+\n+// Shot noise of a recorded exposure (realistic mode): the exported detector data are a Poisson sample of the\n+// expected electron counts, N = (electrons per pixel) · I / <I>, drawn afresh at every collection; the mean is\n+// preserved so units are unchanged. The live buffers are left untouched.\n+function shot(arr, perMean, totalCounts) {\n+  const n = arr.length, out = new Float32Array(n);\n+  let sum = 0;\n+  for (let i = 0; i < n; i++) sum += arr[i];\n+  if (!(sum > 0)) return arr;\n+  const scale = totalCounts ?? perMean * n; // expected electrons in the whole frame\n+  const k = scale / sum;\n+  for (let i = 0; i < n; i++) out[i] = P.poisson(Math.max(0, arr[i]) * k) / k;\n+  return out;\n+}\n \n const A = (data, shape, units) => ({ data, shape, units });\n \n export function collectData(sim, S) {\n   const m = S.mode, arrays = {}, cal = {};\n   if (m === 'tem' && sim.tem) {\n-    arrays.image = A(sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');\n+    const tdq = 0.9; // counting-mode detective quantum efficiency\n+    arrays.image = A(S.clarity === 'real' ? shot(sim.tem.img, S.dose * sim.tem.dx * sim.tem.dx * tdq) : sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');\n     arrays.diffractogram = A(sim.tem.fft, [sim.tem.n, sim.tem.n], 'log |FFT|');\n     cal.pixel_A = sim.tem.dx;\n   } else if (m === 'stem' && sim.stemImg) {\n-    arrays.image = A(sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);\n+    const sty = sim.stemImg.type, sfrac = sty === 'BF' ? 0.9 : sty === 'ABF' ? 0.6 : sty === 'ADF' ? 0.12 : 0.04; // collected fraction of the beam\n+    arrays.image = A(S.clarity === 'real' ? shot(sim.stemImg.img, S.dose * sim.stemImg.dx * sim.stemImg.dx * sfrac) : sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);\n     cal.pixel_A = sim.stemImg.dx;\n     if (sim.probe) { arrays.probe = A(sim.probe.I, [sim.probe.n, sim.probe.n], 'intensity'); cal.probe_pixel_A = sim.probe.dx; }\n   } else if (m === 'spa' && sim.spa?.out?.mic) {\n@@ -59,7 +76,9 @@\n       Object.assign(cal, { orientation_period_deg: f.oriPeriod, orientation_template: sim.orientationTemplate()?.name ?? null });\n     }\n   } else if (m === 'diff' && sim.diffDisp) {\n-    arrays.pattern = A(sim.diffDisp.arr, [sim.diffDisp.W, sim.diffDisp.W], 'intensity');\n+    // realistic: the electrons through the selected area (diameter S.sa nm) set the counts in the whole pattern\n+    const rSA = (S.sa * 10) / 2, nSA = S.dose * Math.PI * rSA * rSA;\n+    arrays.pattern = A(S.clarity === 'real' ? shot(sim.diffDisp.arr, 0, nSA) : sim.diffDisp.arr, [sim.diffDisp.W, sim.diffDisp.W], 'intensity');\n     Object.assign(cal, { k_per_px_invA: sim.diffDisp.kPerPx, camera_length_mm_nominal: S.camL, camera_length_mm_true: sim.camLTrue(), ellipticity: S.profile.ellip, ellipticity_axis_deg: S.profile.ellipAng });\n   } else if ((m === 'cbed' || m === 'ronch') && sim[m === 'cbed' ? 'cbed' : 'ronch'].disp) {\n     const d = sim[m === 'cbed' ? 'cbed' : 'ronch'].disp;\n"
+      }
+    }
+  ],
+  "attempts": 1,
+  "lock": "6827f75c205e4664169246a02155d25d5ffb89578a367089c0548bff4205ac2d",
+  "finished": true,
+  "sha256": "afa96ea3ae5742f147f8417b37a0f7362ec4c657c44652aa87a28af48a7c3af3"
+}

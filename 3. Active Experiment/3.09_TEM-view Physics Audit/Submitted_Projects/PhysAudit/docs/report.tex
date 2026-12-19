@@ -1,0 +1,148 @@
+% PhysAudit: 2-page summary for MIC Hackathon 3, Challenge 4 (Team One).
+% Build:  cd docs && lualatex report.tex   (needs the Geist, Geist Mono and Newsreader fonts installed)
+% Figures: .venv/bin/python scripts/make_report_figures.py
+\documentclass[9pt]{extarticle}
+\usepackage[letterpaper,top=0.5in,bottom=0.5in,left=0.6in,right=0.6in]{geometry}
+\usepackage{fontspec}
+\usepackage{amsmath}
+\usepackage{unicode-math}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multicol}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{calc}
+\usepackage[hidelinks]{hyperref}
+
+% ------------------------------------------------------------ Team One tokens (Paper theme)
+\definecolor{paper}{HTML}{F4F2EC}
+\definecolor{ink}{HTML}{0E110F}
+\definecolor{inkmuted}{HTML}{565C58}
+\definecolor{rule}{HTML}{D6D2C7}
+\definecolor{green}{HTML}{1F5A3D}
+\definecolor{greentint}{HTML}{DDE7DF}
+\pagecolor{paper}
+\color{ink}
+
+\setmainfont{Geist}
+\setmathfont{Latin Modern Math}
+\newfontfamily\serif{Newsreader 16pt}
+\newcommand{\serifit}{\serif\itshape}
+\newfontfamily\mono{Geist Mono}
+\newfontfamily\monomed{Geist Mono Medium}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{2.6pt}
+\setlength{\columnsep}{0.26in}
+\pagestyle{empty}
+
+\newcommand{\cornermark}{\textcolor{green}{\rule{0.7pt}{0.62em}\kern-0.7pt\rule{0.5em}{0.7pt}}}
+\newcommand{\sect}[3]{%
+  \par\vspace{5pt}\needspace{4\baselineskip}%
+  {\fontsize{7}{8}\monomed\cornermark\hspace{4pt}\textcolor{green}{#1}\hspace{3pt}\textcolor{inkmuted}{\MakeUppercase{#2}}}\par
+  \vspace{1pt}{\fontsize{12.5}{14}\serif #3}\par\vspace{1pt}}
+\providecommand{\needspace}[1]{}
+\newcommand{\keyresult}[1]{%
+  \par\noindent\begingroup\setlength{\fboxsep}{0pt}%
+  \sbox0{\colorbox{greentint}{\parbox{\linewidth-1.4pt}{\vspace{6pt}\hspace*{8pt}%
+    \parbox{\linewidth-16pt}{#1}\vspace{6pt}}}}%
+  \textcolor{green}{\rule[-\dp0]{1.4pt}{\ht0+\dp0}}\usebox0\par\nointerlineskip
+  \noindent\textcolor{green}{\rule{\linewidth}{1.4pt}}\endgroup\par}
+\newcommand{\figcap}[2]{{\fontsize{7.3}{9}\selectfont{\mono FIG.~#1}\hspace{5pt}\textcolor{inkmuted}{#2}\par}}
+\newcommand{\verify}[1]{\textcolor{green}{\mono[VERIFY: #1]}}
+
+\begin{document}
+\fontsize{8.4}{10.5}\selectfont
+
+% ============================================================ header
+\noindent
+\begin{minipage}[b]{0.86\textwidth}
+  {\fontsize{7}{8}\monomed\textcolor{inkmuted}{MICROSCOPY HACKATHON 3 · CHALLENGE 4 · TEAM ONE}}\par\vspace{5pt}
+  {\fontsize{19}{21}\serif PhysAudit: an AI agent that audits and\\[1pt] repairs a TEM digital twin from the literature}\par\vspace{5pt}
+  {\fontsize{10}{12.5}\serifit Each suspected defect starts from a published equation and a sealed prediction, and ends with a reviewed, tested patch.}\par\vspace{4pt}
+  {\fontsize{7.3}{9}\mono\href{https://github.com/TEAM-ONE-AI/mic3-temview-audit}{\textcolor{green}{github.com/TEAM-ONE-AI/mic3-temview-audit}}}
+\end{minipage}\hfill
+\begin{minipage}[b]{0.11\textwidth}\raggedleft
+  \includegraphics[width=0.62in]{brand/team-one-logo.png}
+\end{minipage}\par
+\vspace{6pt}{\color{rule}\rule{\textwidth}{0.5pt}}\par\vspace{6pt}
+
+\keyresult{%
+{\fontsize{7}{8}\monomed\textcolor{inkmuted}{SUMMARY}}\par\vspace{2pt}
+A simulator of a transmission electron microscope (TEM) can only replace experiments if its physics is correct, and nothing in its output flags a wrong equation. PhysAudit is a large language model (LLM) agent that audits the open TEM-view simulator through its public Python interface alone. For each suspect behavior it retrieves the governing law from the literature, seals a numerical prediction, then measures. Over three harness versions and three Claude models it accepts 15 distinct defects in six domains after live peer review. Eleven have patches that pass 107 of 107 regression controls, individually and combined. All results concern the simulated instrument at one pinned commit.}
+
+\vspace{4pt}
+\begin{multicols}{2}
+
+% ============================================================ 01
+\sect{01}{Problem}{Can an agent audit a twin?}
+TEM-view is a browser simulator of a TEM and a scanning TEM (STEM). It models imaging, selected-area electron diffraction (SAED), electron energy-loss spectroscopy (EELS) and detectors~[1]. Challenge 4 asks whether an AI scientist can find physics errors in it with no access to the source code and no list of known bugs. Silent errors matter because users calibrate experiments, and train machine-learning models, on simulated data.
+
+We turn the challenge into three requirements. A claim needs a literature basis stated before measuring. A positive result needs an independent check. A fix counts only if it breaks nothing else. Reference calculations use abTEM, a multislice package that propagates the electron wave through the specimen layer by layer on a CPU~[2]. No real microscope data enter this report.
+
+% ============================================================ 02
+\sect{02}{Method}{Four gated steps}
+The agent runs analysis scripts in a default-deny Linux worker (libseccomp) that blocks file, shell and network access. A parent broker exposes only the public \texttt{temview\_kit} calls and abTEM, so the simulator source stays unreadable during discovery. The harness, meaning the limits and prompts around the model, has three versions that progressively remove limits, as Martin recommends~[3]. Version 1 allows 50 acquisitions and 18 turns with single-turn JSON output. Version 2 allows 100 acquisitions and 40 rounds. Version 3 allows 300 acquisitions and 75 rounds and adds live review.
+
+Before any measurement sweep, the agent registers a hypothesis: a retrieved citation and passage, the equation, the observable with its unit, a predicted value, a tolerance and sampling controls. A SHA-256 hash (a cryptographic fingerprint) seals the entry, and the sweep tool refuses to run without it. After a finding, an independent reviewer agent repeats the measurement on a fresh instrument and answers accept, revise or reject.
+
+Only accepted findings unlock phase 2. The agent then reads the JavaScript source in a throwaway git archive and proposes a patch. The patch must pass the finding's reproduction, an independent witness, a null control and all 107 regression controls. Models: Sonnet 5.5, Opus 5.5 and Fable 5.2, one run per model and version.
+
+% ============================================================ 03
+\sect{03}{Findings}{What did it find?}
+The 15 defects span contrast, detectors, optics, probe, scripting and spectroscopy. Version 3 alone accepts 11 distinct defects, seven of them new (FIG.~1a). In silicon along [110], the 002 reflection is forbidden in single scattering but appears through double diffraction. At 20 nm thickness TEM-view gives a 002 to 111 intensity ratio of $3.5\times10^{-4}$ at 1000 mm camera length ($0.9$ to $4.2\times10^{-4}$ over nine camera and integration settings). The Bloch-wave solver written by Fable gives 0.209 and abTEM gives 0.232, a factor of 550 to 2600 higher than TEM-view (about 660 at the median; FIG.~1c).
+
+\end{multicols}
+
+\noindent\includegraphics[width=\textwidth]{figures/report_fig1_results.png}\par\vspace{1pt}
+\figcap{1}{(a) Distinct defects accepted per harness version (bars: union of three models; dots: accepted findings per model). (b) Detection and false-positive rate (\%) of four agent configurations on synthetic twins with injected bugs, 12 seeds by 8 twins. Grounded with controls detects 95.2\% of injected bugs with no false positives. (c) Silicon [110] 002/111 intensity ratio at 20 nm on a log axis; the TEM-view bar is the median at 1000 mm and the black line spans nine camera and integration settings. TEM-view lies 550 to 2600 times below both references.}
+\vspace{2pt}
+\begin{multicols}{2}
+
+Several defects are easy to state. Heating gold from 10 K to 900 K should lower Bragg intensities through the Debye-Waller factor, yet the (200) spot rises by 19.6\% (FIG.~2a). The sealed prediction was a log ratio near $-0.18$ with tolerance 0.1, and Sonnet and Fable found this independently. In the realistic detector mode, consecutive frames are bit-identical at 20 e/\AA$^2$, so no shot noise is present. The EELS thickness estimate $t/\lambda$ ignores the collection angle.
+
+Phase 2 produces 19 of 21 first-attempt patches that pass all checks, with 0 refusals. The other two are design declines: Opus and Fable read the source for the magnification calibration (\texttt{magCal}) and judged the physics consistent with only a misleading label, so they left it unchanged.
+
+% ============================================================ 04
+\sect{04}{Evidence}{Does grounding help?}
+We test the pre-registration step on synthetic twins, not on TEM-view: a correct twin plus seven twins with one injected error each, scored over 12 seeds (FIG.~1b). Grounded predictions with sampling controls detect 95.2\% of injected bugs (95\% confidence interval $\pm$4.0) with 0\% false positives. Removing the controls lifts detection to 97.6\% and false positives to 12.5\%. A blind agent without a sealed prediction flags every twin, so its false-positive rate is 100\%. Blind with self-calibration detects 57.1\% and gives 50.0\% false positives.
+
+Harness changes raise the union of accepted defects from 2 to 5 to 11, but each cell is one run, so we give no interval and do not rank the models. The version 3 campaign costs \$23.23: Sonnet \$2.35, Opus \$6.33 and Fable \$14.55. Opus accepts 7 findings, Sonnet 4 and Fable 4. Reviewers send 6 submissions back for revision (3 Opus, 3 Fable) and reject 1 (Opus).
+
+% ============================================================ 05
+\sect{05}{Valency}{Role of Valency MCP}
+The agent retrieves literature through the Valency Model Context Protocol (MCP) server. Registration requires a citation, so every measurement carries a record identifier, a quoted passage and a sealed prediction. The server answers paper searches and lookups by identifier. The log holds 143 decisions that cite 40 distinct records, readable without a Valency account (\texttt{provenance/}).
+
+\end{multicols}
+
+\noindent\includegraphics[width=\textwidth]{figures/report_fig2_evidence.png}\par\vspace{1pt}
+\figcap{2}{(a) Gold (200) Bragg intensity against specimen temperature, as $\ln[I(T)/I(10\,\mathrm{K})]$. The sealed prediction (green, tolerance $\pm$0.1) is a decrease; TEM-view increases. (b) Valency searches per run, counted from the saved traces. (c) Accepted version 3 findings per cited Valency record; ochre marks records cited by more than one finding.}
+\vspace{2pt}
+\begin{multicols}{2}
+
+Retrieved records shaped specific predictions. Gao and Peng~[4] on the temperature dependence of Debye-Waller factors anchor both Debye-Waller findings. Malis et al.~[5] on the EELS log-ratio method anchor the collection-angle defect, and McMullan et al.~[6] and Meyer and Kirkland~[7] on detector noise anchor the shot-noise findings. Searches per run in version 3 are 7 (Sonnet), 4 (Opus) and 13 (Fable) (FIG.~2b).
+
+The impact is narrower than the log suggests. Five Opus findings cite one general review, Egerton and Watanabe~[8], which gave background but not the decisive equation (FIG.~2c). Sonnet's Debye-Waller prediction uses a parameter change of about 1.5 \AA$^2$ between 10 K and 900 K. The retrieved abstract contains no such value, so it comes from the model, and the provenance log records it as the model's own derivation. The test needs only the sign: any positive change predicts a decrease, and TEM-view shows an increase. In version 1, one run per model and arm shows no effect of retrieval: Fable with and without it, and Sonnet without it, found the missing noise. The synthetic ablation tests sealed predictions, not Valency MCP. We claim provenance and auditability, not better discovery.
+
+% ============================================================ 06
+\sect{06}{Outlook}{Limits and next steps}
+All results come from the simulator at commit 54f8bba, not from a physical instrument. Four of the 15 defects (12 to 15) have reproduction scripts but no jointly verified patch. Every run reached a defect only through the public interface, so errors invisible there stay unfound, and one agent run per model leaves model differences unresolved.
+
+A live microscope removes the three supports of this audit. No exact multislice oracle exists for a real sample, tolerances must absorb drift and noise, and source access for repair is unavailable. A deployment would keep the sealed prediction and independent review, calibrate tolerances on measured repeats, and report defects instead of patching. Next, we will submit the drafted issues upstream, audit a second simulator and measure Valency's effect with matched runs that differ only in retrieval.
+
+\vspace{4pt}
+{\fontsize{7}{8.6}\selectfont\color{inkmuted}%
+{\monomed REFERENCES}\par\vspace{2pt}
+[1] TEM-view, Advanced-EM, github.com/Advanced-EM/TEM-view, commit 54f8bba.
+[2] J.~Madsen and T.~Susi, Open Res.\ Europe 1, 24 (2021), doi:10.12688/openreseurope.13015.2.
+[3] L.~Martin, ``Unhobbling agent harnesses'', claude.dev Blog, 8 Dec 2026, claude.dev/blog/unhobbling-agent-harnesses.
+[4] Gao and Peng, Acta Cryst.\ A 55, 926 (1999).
+[5] T.~Malis, S.~C.~Cheng and R.~F.~Egerton, J.\ Electron Microsc.\ Tech.\ 8, 193 (1988).
+[6] G.~McMullan et al., Ultramicroscopy 109, 1126 (2009).
+[7] R.~R.~Meyer and A.~I.~Kirkland, Microsc.\ Res.\ Tech.\ 49, 269 (2000).
+[8] R.~F.~Egerton and M.~Watanabe, Micron 160, 103304 (2022).
+Records [4] to [8] are Valency records 10927302, 3246607, 19497671, 10816267 and 35704972.\par}
+
+\end{multicols}
+
+\end{document}

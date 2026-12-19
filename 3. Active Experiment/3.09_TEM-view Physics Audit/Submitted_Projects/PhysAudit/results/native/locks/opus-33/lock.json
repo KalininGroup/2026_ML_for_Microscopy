@@ -1,0 +1,63 @@
+{
+  "matrix": {
+    "sonnet": "6fe1ad048af143eb610a6f38a9251358e2eb62fb951b5cb1999da994838887a2",
+    "opus": "11b04bc6141a8f157e24d5598b44cc91470132a8a11a14e044cead7a0f5cc0d8",
+    "fable": "459e73d33af18bf1c25e33dde04122e0ef66966b2c4815a2e9408f16d29af785"
+  },
+  "key": "opus-33",
+  "pin": "54f8bba11a448ea0872020695580ede2923d27b8",
+  "review_sha256": "3244029135b2fb2fc3c2799ee5b8d073a5ca22efd297a64aa211d36efa408be8",
+  "finding": {
+    "hypothesis_id": "H9",
+    "title": "Ronchigram ignores convergence_mrad: the aperture disc and all its content are bit-identical for α = 10, 20 and 40 mrad, and there is no angular calibration",
+    "expected_vs_observed": "Metric: R_px(α=10)/R_px(α=40) − 0.25. Expected 0 ± 0.05, because the Ronchigram disc is the image of the probe aperture and its radius scales with α. Observed +0.75: the disc radius is 118.5 px at every α, and the patterns are bit-identical (NCC = 1.0, max |diff| = 0). Meanwhile tem.state() and meta.state.alpha report 10, 20 and 40, so the knob reading and the rendered physics disagree. meta.calibration is {} in ronch mode, so a user cannot detect the problem. Independent angular calibration: at C1 = −150 nm and Cs = 1.2 mm, theory puts the infinite-magnification rings at 6.45 mrad (radial) and 11.18 mrad (azimuthal). Local speckle-power minima appear at 7.0 and 11.5 mrad only if the disc edge is taken as about 40 mrad. So the pattern is a fixed ~40 mrad view whatever aperture is selected. Control: the pattern does respond to defocus (NCC 0.68 between C1 = 0 and −150 nm), so the acquisition is not simply cached.",
+    "impact": "The Ronchigram is the main tool for choosing the probe aperture: you match α to the flat-phase \"sweet spot\". The corrector-ronch challenge and teaching both depend on it. With the aperture ignored, a student cannot see the aperture clip the aberrated outer region, and the Ronchigram cannot be used to calibrate angles. Suggested fix: apply the aperture mask A(θ ≤ α) at a fixed mrad/px scale (and report mrad/px in meta.calibration), or rescale the angular FOV and report it.",
+    "citations": [
+      "28343726",
+      "2008.12870v1"
+    ],
+    "repro_code": "import math\nRs={};Ps={}\nfor al in [10,40]:\n    tem.set(mode='ronch',specimen='au',thickness_nm=5,corrector=False,defocus_nm=-150,convergence_mrad=al,kV=200)\n    A=tem.acquire(); P=np.asarray(A.arrays['pattern'],float)\n    mask=P>1e-6*P.max(); Rs[al]=math.sqrt(mask.sum()/math.pi); Ps[al]=P\n    print('alpha',al,'state',tem.state()['convergence_mrad'],'disc R px %.1f'%Rs[al],'calibration',A.meta['calibration'])\na=Ps[10]-Ps[10].mean(); b=Ps[40]-Ps[40].mean()\nprint('NCC alpha10 vs alpha40',float((a*b).sum()/np.sqrt((a*a).sum()*(b*b).sum())),'max|diff|',float(np.abs(Ps[10]-Ps[40]).max()))\nP=Ps[40]; mask=P>1e-6*P.max(); cy,cx=ndimage.center_of_mass(mask); mr=40/Rs[40]\ny,x=np.indices(P.shape); r=np.hypot(y-cy,x-cx)*mr\nhp=P-ndimage.gaussian_filter(P,1.5); pw=ndimage.gaussian_filter(hp**2,2)/np.maximum(ndimage.gaussian_filter(P,2)**2,1e-12)\nrb=np.arange(0.5,39,0.5); prof=np.array([pw[(r>=v)&(r<v+0.5)].mean() for v in rb])\nprint('speckle-power minima (mrad, assuming edge=40):',[rb[i] for i in range(2,len(prof)-2) if prof[i]==prof[i-2:i+3].min()][:3],'theory 6.45, 11.18')\nmetric=Rs[10]/Rs[40]-0.25",
+    "why": "Bit-identical output for different aperture settings, backed by an independent ring calibration.",
+    "action": "submit_finding"
+  },
+  "tests": {
+    "witness": {
+      "code": "import math\nRs={};Ps={}\nfor al in [15,30]:\n    tem.set(mode='ronch',specimen='si',thickness_nm=3,corrector=True,defocus_nm=-50,convergence_mrad=al,kV=300)\n    A=tem.acquire(); P=np.asarray(A.arrays['pattern'],float)\n    prof=P.max()\n    mask=P>1e-3*np.median(P[P>0]) if (P>0).any() else P>0\n    Rs[al]=math.sqrt(mask.sum()/math.pi); Ps[al]=P\n    y,x=np.indices(P.shape); cy,cx=ndimage.center_of_mass(mask)\n    r=np.hypot(y-cy,x-cx)\n    rad=[float(P[(r>=v)&(r<v+4)].mean()) for v in range(0,128,8)]\n    print('alpha',al,'state',tem.state()['convergence_mrad'],'meta alpha',A.meta['state'].get('alpha'),'R %.1f'%Rs[al])\n    print(' radial',['%.3g'%q for q in rad])\nprint('maxdiff',float(np.abs(Ps[15]-Ps[30]).max()))\nmetric=Rs[15]/Rs[30]-0.5",
+      "tolerance": 0.05,
+      "expected": 0.5
+    },
+    "control": {
+      "code": "import math\nRs={};Ps={}\nfor df in [-20,-200]:\n    tem.set(mode='ronch',specimen='au',thickness_nm=5,corrector=False,defocus_nm=df,convergence_mrad=20,kV=200)\n    A=tem.acquire(); P=np.asarray(A.arrays['pattern'],float)\n    mask=P>1e-6*P.max(); Rs[df]=math.sqrt(mask.sum()/math.pi); Ps[df]=P\n    print('df',df,'R %.1f'%Rs[df])\na=Ps[-20]-Ps[-20].mean(); b=Ps[-200]-Ps[-200].mean()\nprint('NCC',float((a*b).sum()/np.sqrt((a*a).sum()*(b*b).sum())))\nmetric=Rs[-20]/Rs[-200]-1",
+      "tolerance": 0.05,
+      "expected": 0.0
+    },
+    "submission": {
+      "code": "import math\nRs={};Ps={}\nfor al in [10,40]:\n    tem.set(mode='ronch',specimen='au',thickness_nm=5,corrector=False,defocus_nm=-150,convergence_mrad=al,kV=200)\n    A=tem.acquire(); P=np.asarray(A.arrays['pattern'],float)\n    mask=P>1e-6*P.max(); Rs[al]=math.sqrt(mask.sum()/math.pi); Ps[al]=P\n    print('alpha',al,'state',tem.state()['convergence_mrad'],'disc R px %.1f'%Rs[al],'calibration',A.meta['calibration'])\na=Ps[10]-Ps[10].mean(); b=Ps[40]-Ps[40].mean()\nprint('NCC alpha10 vs alpha40',float((a*b).sum()/np.sqrt((a*a).sum()*(b*b).sum())),'max|diff|',float(np.abs(Ps[10]-Ps[40]).max()))\nP=Ps[40]; mask=P>1e-6*P.max(); cy,cx=ndimage.center_of_mass(mask); mr=40/Rs[40]\ny,x=np.indices(P.shape); r=np.hypot(y-cy,x-cx)*mr\nhp=P-ndimage.gaussian_filter(P,1.5); pw=ndimage.gaussian_filter(hp**2,2)/np.maximum(ndimage.gaussian_filter(P,2)**2,1e-12)\nrb=np.arange(0.5,39,0.5); prof=np.array([pw[(r>=v)&(r<v+0.5)].mean() for v in rb])\nprint('speckle-power minima (mrad, assuming edge=40):',[rb[i] for i in range(2,len(prof)-2) if prof[i]==prof[i-2:i+3].min()][:3],'theory 6.45, 11.18')\nmetric=Rs[10]/Rs[40]-0.25",
+      "tolerance": 0.05,
+      "expected": 0.75
+    }
+  },
+  "tolerance": 0.05,
+  "before": {
+    "witness": {
+      "metric": 0.5,
+      "stdout": "alpha 15 state 15 meta alpha 15 R 118.5\n radial ['1.8', '0.918', '1.06', '1.04', '0.907', '0.997', '1.04', '1.01', '0.911', '0.973', '0.963', '1.08', '1.08', '0.996', '0.864', '0']\nalpha 30 state 30 meta alpha 30 R 118.5\n radial ['1.8', '0.918', '1.06', '1.04', '0.907', '0.997', '1.04', '1.01', '0.911', '0.973', '0.963', '1.08', '1.08', '0.996', '0.864', '0']\nmaxdiff 0.0\n",
+      "acquisitions": 2,
+      "changes": []
+    },
+    "control": {
+      "metric": 0.0,
+      "stdout": "df -20 R 118.5\ndf -200 R 118.5\nNCC 0.675812354420426\n",
+      "acquisitions": 2,
+      "changes": []
+    },
+    "submission": {
+      "metric": 0.75,
+      "stdout": "alpha 10 state 10 disc R px 118.5 calibration {}\nalpha 40 state 40 disc R px 118.5 calibration {}\nNCC alpha10 vs alpha40 1.0 max|diff| 0.0\nspeckle-power minima (mrad, assuming edge=40): [np.float64(4.5), np.float64(7.0), np.float64(11.5)] theory 6.45, 11.18\n",
+      "acquisitions": 2,
+      "changes": []
+    }
+  },
+  "standalone_sha256": "c8cf3d78df0297fe36f2985180d4b9da386fdf1e2a5f2a4d21f41d1efb6faff1",
+  "sha256": "605766cdb719a220e3205c61f981e214e533878c68fb8c5cd349349c644a0159"
+}

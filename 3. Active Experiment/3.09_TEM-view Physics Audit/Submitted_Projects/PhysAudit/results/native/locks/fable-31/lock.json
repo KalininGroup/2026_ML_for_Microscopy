@@ -1,0 +1,63 @@
+{
+  "matrix": {
+    "sonnet": "6fe1ad048af143eb610a6f38a9251358e2eb62fb951b5cb1999da994838887a2",
+    "opus": "11b04bc6141a8f157e24d5598b44cc91470132a8a11a14e044cead7a0f5cc0d8",
+    "fable": "459e73d33af18bf1c25e33dde04122e0ef66966b2c4815a2e9408f16d29af785"
+  },
+  "key": "fable-31",
+  "pin": "54f8bba11a448ea0872020695580ede2923d27b8",
+  "review_sha256": "59e747d281927b0faa86ed5b98eb507a653c8abeec3250beb8f4a2d45d8074da",
+  "finding": {
+    "hypothesis_id": "H3",
+    "title": "HAADF image arrays are rescaled per frame: signal does not grow with thickness and is not comparable between specimens",
+    "expected_vs_observed": "Expected: field-mean HAADF signal proportional to thickness in the thin limit (log-log slope 1 over 1-12 nm), and a Sr column in SrTiO3 about 7.6x brighter than a Si column at equal thickness for Z^1.7 (2.56 x 38^1.7 versus 1.84 x 14^1.7 atoms/nm-weighted). Observed in the registered run: slope 0.03 (metric slope-1 = -0.97, tolerance 0.3); frame maximum 0.3314-0.3324 for 1, 2, 4, 8, 16 nm SrTiO3 and 0.344 for Si; realistic mode gave the same numbers. The array is labelled 'HAADF signal (a.u.)' and the metadata carries no scale factor. Relative contrast inside one frame is preserved (Sr/O exponent 1.70 at 2 nm), so this is a normalisation of the exported signal, not a wrong Z-dependence.",
+    "impact": "Any thickness, atom-counting or cross-specimen Z-contrast exercise done on exported HAADF arrays returns no dependence: a 16x thickness change alters the mean by under 15 % non-monotonically and silicon looks as bright as strontium columns. A student comparing frames would conclude HAADF is thickness independent. Suggested fix: export the detector fraction of the incident beam (or include the per-frame scale and offset in metadata) so intensities are on a common scale.",
+    "citations": [
+      "19525069",
+      "30120323"
+    ],
+    "why": "Out-of-tolerance registered metric with a second specimen and realistic-mode control; reproduction uses thicknesses not used before (3, 6, 12 nm) and prints the metadata fields to show no scale is supplied.",
+    "repro_code": "import numpy as np\nrows=[]\nfor spec,t in [('sto',1),('sto',3),('sto',6),('sto',12),('si',6)]:\n    tem.set(mode='stem', specimen=spec, kV=200, corrector=True, detector='haadf', convergence_mrad=22, fov_nm=3, thickness_nm=t, realistic=False, dose=400)\n    tem.set(zone_axis=[0,0,1]); tem.set(defocus_nm=0)\n    s=tem.structure(); a=tem.acquire(); im=np.asarray(a.arrays['image'],float)\n    rows.append((spec,t,im.mean(),im.max(),s.get('atoms_in_view')))\n    print(spec,'t_nm',t,'atoms',s.get('atoms_in_view'),'mean',round(im.mean(),5),'max',round(im.max(),5),'min',round(im.min(),5),'units',a.meta['arrays']['image'].get('units'),'calibration keys',list(a.meta['calibration'].keys()))\nr=[x for x in rows if x[0]=='sto']\nt=np.array([x[1] for x in r],float); m=np.array([x[2] for x in r]); mx=np.array([x[3] for x in r]); n=np.array([x[4] for x in r],float)\nslope=np.polyfit(np.log(t),np.log(m),1)[0]; slope_max=np.polyfit(np.log(t),np.log(mx),1)[0]\nprint('atoms ratio 12nm/1nm',n[-1]/n[0],'mean ratio',m[-1]/m[0],'max ratio',mx[-1]/mx[0])\nprint('log-log slope of mean vs thickness',slope,'(expected 1); slope of max',slope_max)\nsto6=[x for x in rows if x[0]=='sto' and x[1]==6][0]; si6=[x for x in rows if x[0]=='si'][0]\nexp_peak=(2.56*38**1.7)/(1.84*14**1.7); exp_mean=(16.8*38**1.7+16.8*22**1.7+50.4*8**1.7)/(49.9*14**1.7)\nprint('SrTiO3/Si at 6 nm: peak ratio observed',sto6[3]/si6[3],'expected Z^1.7',exp_peak,'| mean ratio observed',sto6[2]/si6[2],'expected',exp_mean)\nmetric=float(slope-1)\nprint('metric slope-1 =',metric,'tolerance 0.3')\n",
+    "action": "submit_finding"
+  },
+  "tests": {
+    "witness": {
+      "code": "import numpy as np\nd={};m={}\nfor t in [4,16]:\n    tem.set(mode='stem', specimen='hesi', kV=200, corrector=True, detector='haadf', convergence_mrad=22, fov_nm=8, thickness_nm=t, realistic=False, dose=400, defocus_nm=0)\n    a=tem.acquire(); im=np.asarray(a.arrays['image'],float)\n    s=ndimage.gaussian_filter(im,6)\n    lo,hi=np.percentile(s,2),np.percentile(s,98)\n    d[t]=1-lo/hi; m[t]=hi\n    print(t,'mean',im.mean(),'max',im.max(),'matrix p98',hi,'bubble p2',lo,'dip',d[t],'units',a.meta['arrays']['image'].get('units'),'atoms',tem.structure().get('atoms_in_view'))\nprint('dip4/dip16',d[4]/d[16],'(t ratio 4)','matrix16/matrix4',m[16]/m[4])\nmetric=float(np.log(m[16]/m[4])-np.log(d[4]/d[16]))\nprint('metric',metric)",
+      "tolerance": 0.3,
+      "expected": -1.4151740043268373
+    },
+    "control": {
+      "code": "import numpy as np\nd={}\nfor t in [4,16]:\n    tem.set(mode='stem', specimen='hesi', kV=200, corrector=True, detector='haadf', convergence_mrad=22, fov_nm=8, thickness_nm=t, realistic=False, dose=400, defocus_nm=0)\n    im=np.asarray(tem.acquire().arrays['image'],float)\n    s=ndimage.gaussian_filter(im,6)\n    d[t]=1-np.percentile(s,2)/np.percentile(s,98); print(t,'dip',d[t])\nmetric=float((d[4]/d[16])/4-1); print('ratio',d[4]/d[16],'metric',metric)",
+      "tolerance": 0.25,
+      "expected": 0.03246980666920707
+    },
+    "submission": {
+      "code": "import numpy as np\nrows=[]\nfor spec,t in [('sto',1),('sto',3),('sto',6),('sto',12),('si',6)]:\n    tem.set(mode='stem', specimen=spec, kV=200, corrector=True, detector='haadf', convergence_mrad=22, fov_nm=3, thickness_nm=t, realistic=False, dose=400)\n    tem.set(zone_axis=[0,0,1]); tem.set(defocus_nm=0)\n    s=tem.structure(); a=tem.acquire(); im=np.asarray(a.arrays['image'],float)\n    rows.append((spec,t,im.mean(),im.max(),s.get('atoms_in_view')))\n    print(spec,'t_nm',t,'atoms',s.get('atoms_in_view'),'mean',round(im.mean(),5),'max',round(im.max(),5),'min',round(im.min(),5),'units',a.meta['arrays']['image'].get('units'),'calibration keys',list(a.meta['calibration'].keys()))\nr=[x for x in rows if x[0]=='sto']\nt=np.array([x[1] for x in r],float); m=np.array([x[2] for x in r]); mx=np.array([x[3] for x in r]); n=np.array([x[4] for x in r],float)\nslope=np.polyfit(np.log(t),np.log(m),1)[0]; slope_max=np.polyfit(np.log(t),np.log(mx),1)[0]\nprint('atoms ratio 12nm/1nm',n[-1]/n[0],'mean ratio',m[-1]/m[0],'max ratio',mx[-1]/mx[0])\nprint('log-log slope of mean vs thickness',slope,'(expected 1); slope of max',slope_max)\nsto6=[x for x in rows if x[0]=='sto' and x[1]==6][0]; si6=[x for x in rows if x[0]=='si'][0]\nexp_peak=(2.56*38**1.7)/(1.84*14**1.7); exp_mean=(16.8*38**1.7+16.8*22**1.7+50.4*8**1.7)/(49.9*14**1.7)\nprint('SrTiO3/Si at 6 nm: peak ratio observed',sto6[3]/si6[3],'expected Z^1.7',exp_peak,'| mean ratio observed',sto6[2]/si6[2],'expected',exp_mean)\nmetric=float(slope-1)\nprint('metric slope-1 =',metric,'tolerance 0.3')\n",
+      "tolerance": 0.3,
+      "expected": -0.9526905088930173
+    }
+  },
+  "tolerance": 0.3,
+  "before": {
+    "witness": {
+      "metric": -1.4151740043268373,
+      "stdout": "4 mean 0.09818423965746159 max 0.3460732400417328 matrix p98 0.10837537989302462 bubble p2 0.05725630500919091 dip 0.4716853120541993 units HAADF signal (a.u.) atoms 17750\n16 mean 0.10580195432746167 max 0.3461560010910034 matrix p98 0.10870905569668772 bubble p2 0.09629308369242408 dip 0.11421285857643548 units HAADF signal (a.u.) atoms 74550\ndip4/dip16 4.129879226676828 (t ratio 4) matrix16/matrix4 1.0030788893565352\nmetric -1.4151740043268373\n",
+      "acquisitions": 2,
+      "changes": []
+    },
+    "control": {
+      "metric": 0.03246980666920707,
+      "stdout": "4 dip 0.4716853120541993\n16 dip 0.11421285857643548\nratio 4.129879226676828 metric 0.03246980666920707\n",
+      "acquisitions": 2,
+      "changes": []
+    },
+    "submission": {
+      "metric": -0.9526905088930173,
+      "stdout": "sto t_nm 1 atoms 3955 mean 0.04988 max 0.3314 min 0.01499 units HAADF signal (a.u.) calibration keys ['pixel_A', 'probe_pixel_A']\nsto t_nm 3 atoms 12495 mean 0.05977 max 0.33228 min 0.01935 units HAADF signal (a.u.) calibration keys ['pixel_A', 'probe_pixel_A']\nsto t_nm 6 atoms 25655 mean 0.05818 max 0.33214 min 0.01875 units HAADF signal (a.u.) calibration keys ['pixel_A', 'probe_pixel_A']\nsto t_nm 12 atoms 50015 mean 0.05613 max 0.33195 min 0.0179 units HAADF signal (a.u.) calibration keys ['pixel_A', 'probe_pixel_A']\nsi t_nm 6 atoms 16755 mean 0.144 max 0.3439 min 0.04905 units HAADF signal (a.u.) calibration keys ['pixel_A', 'probe_pixel_A']\natoms ratio 12nm/1nm 12.646017699115044 mean ratio 1.125321875761413 max ratio 1.0016860931443934\nlog-log slope of mean vs thickness 0.04730949110698273 (expected 1); slope of max 0.0006743333912530447\nSrTiO3/Si at 6 nm: peak ratio observed 0.9657923430213302 expected Z^1.7 7.5969032569112755 | mean ratio observed 0.4040526532807212 expected 2.954374121400471\nmetric slope-1 = -0.9526905088930173 tolerance 0.3\n",
+      "acquisitions": 5,
+      "changes": []
+    }
+  },
+  "standalone_sha256": "db6468d3113c3edb0a58944086660a4b20b8fa6abca10d2a8d4edfe9728a18c7",
+  "sha256": "70109a67a3524d08e740cc6aec4149629e27f024f86473507586e0c62190b34a"
+}

@@ -1,0 +1,256 @@
+diff --git a/js/main.js b/js/main.js
+index 98ff2d0..3ae27ea 100644
+--- a/js/main.js
++++ b/js/main.js
+@@ -2070,7 +2070,7 @@ function frame(now) {
+     hwPanel.poll(dt);
+     window.temDrive?.tick(dt);
+     scn.tick();
+-    sim.update(dt);
++    sim.update(dt, true);
+     const live = (S.clarity === 'real' && ['tem', 'stem', 'diff', 'ronch', 'cbed'].includes(S.mode) && !S.paused) || (S.mode === 'tomo' && (S.tomoView === 'series' || !sim.tomoVolume()) && sim.tomo?.ser?.proj.length === sim.tomo?.angles?.length); // a recorded tilt series plays on a loop
+     if (sim.version !== lastVer || (live && now - lastDraw > 70) || redraw) {
+       redraw = false;
+diff --git a/js/sim.js b/js/sim.js
+index f7de54e..1284fe0 100644
+--- a/js/sim.js
++++ b/js/sim.js
+@@ -1579,7 +1579,7 @@ export class Sim {
+   // Critical dose Dc ∝ β² (inelastic cross-section ∝ 1/β²), so lower voltage destroys the crystal faster.
+   // radiolysis: falls as β² at lower voltage; cooling to liquid-nitrogen temperature slows it several-fold
+   critDose() { return this.spec.Dc300 * Math.pow(P.betaOf(this.S.kV) / P.betaOf(300), 2) * radiolysisFactor(this.temp(), this.spec.cryoProtect ?? 3); }
+-  radiolysis(dt) {
++  radiolysis(dt, live = false) {
+     const S = this.S, spec = this.spec;
+     // tomography, 3D ED and SPA give each series its own dose and damage (the critical dose enters the series), so the
+     // live clock pauses there: otherwise every damage step would rebuild the phantom and discard the series
+@@ -1588,10 +1588,11 @@ export class Sim {
+     // too hot: the framework or the protein decomposes even without the beam (expressed as equivalent dose)
+     if (spec.thermalLimit && this.temp() > spec.thermalLimit) this.doseAcc += this.critDose() * 0.08 * Math.exp((this.temp() - spec.thermalLimit) / 40) * dt * S.speed;
+     const q = 1 - Math.exp(-this.doseAcc / this.critDose()), qs = Math.round(q * 40) / 40;
+-    // refresh at most ~3× a second, and never spend more than about a third of the time recomputing the
+-    // projected specimen (the expensive part, e.g. ~0.3 s for proteins in ice)
++    // live, refresh at most ~3× a second, and never spend more than about a third of the time recomputing the
++    // projected specimen (the expensive part, e.g. ~0.3 s for proteins in ice). Scripts follow simulated time
++    // only, so the same settings give the same damage on any machine.
+     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+-    if (qs !== spec.dmg && now - (this._dmgT || 0) > Math.max(330, 3 * (this._mapsMs || 0))) { this._dmgT = now; spec.dmg = qs; spec.damageVer++; this.invalidate('damage'); this._soft = true; }
++    if (qs !== spec.dmg && (!live || now - (this._dmgT || 0) > Math.max(330, 3 * (this._mapsMs || 0)))) { this._dmgT = now; spec.dmg = qs; spec.damageVer++; this.invalidate('damage'); this._soft = true; }
+   }
+   freshArea() {
+     const spec = this.spec;
+@@ -1726,12 +1727,12 @@ export class Sim {
+     if (M.k >= p.frames) this.stopMovie();
+   }
+ 
+-  update(dt) {
++  update(dt, live = false) {
+     if (syncCalibration(this.S)) this.invalidate('env'); // the kinetics follow the session's calibration profile
+     const rec = this.movie?.rec && !this.S.paused;
+     if (rec) dt = this.movieBefore() / (this.S.speed || 1);
+     this.sputter(dt);
+-    this.radiolysis(dt);
++    this.radiolysis(dt, live);
+     this.thermalStep(dt);
+     this.zlpStep(dt);
+     const S = this.S, m = S.mode;
+diff --git a/js/techniques.js b/js/techniques.js
+index b3d3cbd..5163752 100644
+--- a/js/techniques.js
++++ b/js/techniques.js
+@@ -48,10 +48,29 @@ export class Ronch {
+     this._film = a; this._fkey = key; this._fdx = dx;
+     return a;
+   }
+-  compute() {
++  // Probe positions standing in for the finite source: the profile's sourceSize (Å FWHM at the specimen) was
++  // used by the STEM image only, so the Ronchigram stayed fully coherent for any gun. 16 Gaussian samples, fixed
++  // (a real gun blurs every frame the same way; redrawing them per image adds a random shift of its own).
++  sourceSamples() {
++    const sd = (this.sim.S.profile?.sourceSize ?? 0) / 2.355;
++    if (!(sd > 0)) return [[0, 0]];
++    // 64 deterministic offsets: a sunflower spiral at the Gaussian's radial quantiles, scaled to exactly sd per
++    // axis. Was 16 fixed random draws, which spread 1.10 and 1.30 sd and over-blurred the Ronchigram (fine-structure
++    // contrast at 2 A FWHM 0.354 against 0.409 from 1024 draws; whitened 16 gave 0.397). Against an exact Gaussian,
++    // the transfer error up to 2.4/A is rms 0.27 for 16 random draws and 0.066 for this set (blurcheck notes).
++    const n = 64, out = [], ga = Math.PI * (3 - Math.sqrt(5));
++    let s2 = 0;
++    for (let i = 0; i < n; i++) {
++      const r = Math.sqrt(-2 * Math.log(1 - (i + 0.5) / n)), t = ga * i;
++      out.push([r * Math.cos(t), r * Math.sin(t)]); s2 += r * r / (2 * n);
++    }
++    const k = sd / Math.sqrt(s2);
++    return out.map(([x, y]) => [k * x, k * y]);
++  }
++  // aperture x exp(-i chi) on the n x n grid, and the grid geometry shared by compute() and scan4d()
++  probeSpectrum() {
+     const sim = this.sim, S = sim.S, lam = sim.lam, n = 512;
+     const ap = S.ronchAp * 1e-3, thMax = Math.max(0.065, ap * 1.25), dx = lam / (2 * thMax);
+-    const film = this.film(n, dx);
+     const kAp = ap / lam, df = sim.dfA(), Cs = sim.CsA(), ab = sim.abA();
+     const re = new Float64Array(n * n), im = new Float64Array(n * n);
+     for (let y = 0; y < n; y++)
+@@ -62,26 +81,123 @@ export class Ronch {
+         const c = P.chiFull(kx, ky, lam, df, Cs, ab);
+         re[y * n + x] = A * Math.cos(-c); im[y * n + x] = A * Math.sin(-c);
+       }
+-    P.fft2(re, im, n, true);
+-    for (let i = 0; i < n * n; i++) {
+-      const c = Math.cos(film[i]), s = Math.sin(film[i]), a = re[i], b = im[i];
+-      re[i] = a * c - b * s; im[i] = a * s + b * c;
+-    }
+-    P.fft2(re, im, n);
+-    const W = 256, thD = ap * 1.08, out = new Float32Array(W * W);
++    return { re, im, n, dx, ap, lam };
++  }
++  // detector pixels inside the aperture: 4 grid indices and bilinear weights each, as compute() samples them
++  detMap(n, dx, ap, lam, W = 256) {
++    const thD = ap * 1.08, pix = [], idx = [], wts = [];
+     for (let j = 0; j < W; j++)
+       for (let i = 0; i < W; i++) {
+         const tx = ((i + 0.5) / W * 2 - 1) * thD, ty = ((j + 0.5) / W * 2 - 1) * thD;
+         if (Math.hypot(tx, ty) > ap) continue;
+         const fx = (tx / lam) * n * dx, fy = (ty / lam) * n * dx;
+         const x0 = Math.floor(fx), y0 = Math.floor(fy), ax = fx - x0, ay = fy - y0;
+-        const g = (x, y) => { const X = (x + n) % n, Y = (y + n) % n, q = Y * n + X; return re[q] * re[q] + im[q] * im[q]; };
+-        out[j * W + i] = (g(x0, y0) * (1 - ax) + g(x0 + 1, y0) * ax) * (1 - ay) + (g(x0, y0 + 1) * (1 - ax) + g(x0 + 1, y0 + 1) * ax) * ay;
++        const q = (x, y) => ((y + n) % n) * n + ((x + n) % n);
++        pix.push(j * W + i);
++        idx.push(q(x0, y0), q(x0 + 1, y0), q(x0, y0 + 1), q(x0 + 1, y0 + 1));
++        wts.push((1 - ax) * (1 - ay), ax * (1 - ay), (1 - ax) * ay, ax * ay);
+       }
+-    this.disp = { arr: out, W, thD, ap };
++    return { pix, idx, wts, W, thD };
++  }
++  compute() {
++    const { re: re0, im: im0, n, dx, ap, lam } = this.probeSpectrum();
++    const film = this.film(n, dx), samples = this.sourceSamples(), I = new Float64Array(n * n);
++    for (const [x0, y0] of samples) {
++      // the probe moved to (x0, y0): a phase ramp on its spectrum
++      const re = new Float64Array(n * n), im = new Float64Array(n * n);
++      for (let y = 0; y < n; y++)
++        for (let x = 0; x < n; x++) {
++          const q = y * n + x;
++          if (!re0[q] && !im0[q]) continue;
++          const ph = -2 * Math.PI * (P.freq(x, n, dx) * x0 + P.freq(y, n, dx) * y0), c = Math.cos(ph), s = Math.sin(ph);
++          re[q] = re0[q] * c - im0[q] * s; im[q] = re0[q] * s + im0[q] * c;
++        }
++      P.fft2(re, im, n, true);
++      for (let i = 0; i < n * n; i++) {
++        const c = Math.cos(film[i]), s = Math.sin(film[i]), a = re[i], b = im[i];
++        re[i] = a * c - b * s; im[i] = a * s + b * c;
++      }
++      P.fft2(re, im, n);
++      for (let i = 0; i < n * n; i++) I[i] += (re[i] * re[i] + im[i] * im[i]) / samples.length;
++    }
++    const D = this.detMap(n, dx, ap, lam), out = new Float32Array(D.W * D.W);
++    for (let p = 0; p < D.pix.length; p++) {
++      let v = 0;
++      for (let k = 0; k < 4; k++) v += I[D.idx[4 * p + k]] * D.wts[4 * p + k];
++      out[D.pix[p]] = v;
++    }
++    this.disp = { arr: out, W: D.W, thD: D.thD, ap };
+     this.analyze();
+     this.stale = false;
+   }
++  // A 4D-STEM scan in Ronchigram mode: ns x ns probe positions `step` grid pixels apart (dx = 0.193 Å at 200 kV),
++  // each frame binned `bin` x `bin` on the 256 px detector. Returns a Float32Array laid out [iy][ix][dy][dx].
++  // The finite source is an incoherent sum over probe positions, i.e. a Gaussian convolution of the 4D data along
++  // the scan axes. Done exactly: coherent frames on every grid pixel (dx) covering the scan plus 3 sd, a continuous
++  // Gaussian along both scan axes there, then sampled at the scan positions. Exact because the intensity's band
++  // limit (2 alpha / lambda = 2.4/A at 30 mrad, 200 kV) is under the grid's Nyquist (2.6/A).
++  // History: a Gaussian sampled on the scan grid itself under-blurred (nearly a delta at 1 A FWHM, step 5:
++  // parallax images r 0.926 to the fine reference at 2 A FWHM); 16 probe offsets fixed 1 A (r 0.997) but not
++  // 2 A (r 0.813): no point set under ~128 offsets gets the Gaussian's transfer within 10% up to 2.4/A.
++  scan4d({ ns = 64, step = 2, bin = 8, drift = [0, 0] } = {}) {
++    const { re: re0, im: im0, n, dx, ap, lam } = this.probeSpectrum();
++    const film = this.film(n, dx), D = this.detMap(n, dx, ap, lam), nb = D.W / bin, m = nb * nb;
++    const pre = Float64Array.from(re0), pim = Float64Array.from(im0);
++    P.fft2(pre, pim, n, true);
++    const re = new Float64Array(n * n), im = new Float64Array(n * n);
++    const frame = (oy, ox, dst, base) => {
++      oy = ((oy % n) + n) % n; ox = ((ox % n) + n) % n;
++      for (let y = 0; y < n; y++)
++        for (let x = 0; x < n; x++) {
++          // the probe at (ox, oy): the film moves the other way under it
++          const f = film[((y + oy) % n) * n + ((x + ox) % n)], c = Math.cos(f), s = Math.sin(f), q = y * n + x;
++          re[q] = pre[q] * c - pim[q] * s; im[q] = pre[q] * s + pim[q] * c;
++        }
++      P.fft2(re, im, n);
++      for (let p = 0; p < D.pix.length; p++) {
++        let v = 0;
++        for (let k = 0; k < 4; k++) { const q = D.idx[4 * p + k]; v += (re[q] * re[q] + im[q] * im[q]) * D.wts[4 * p + k]; }
++        dst[base + Math.floor(D.pix[p] / D.W / bin) * nb + Math.floor((D.pix[p] % D.W) / bin)] += v;
++      }
++    };
++    // drift: grid px (y, x) over the whole scan, frames in row order, as exp41
++    const pos = [];
++    for (let iy = 0; iy < ns; iy++)
++      for (let ix = 0; ix < ns; ix++) {
++        const t = (iy * ns + ix) / (ns * ns);
++        pos.push([Math.round(iy * step + drift[0] * t), Math.round(ix * step + drift[1] * t)]);
++      }
++    const out = new Float32Array(ns * ns * m);
++    const sd = (this.sim.S.profile?.sourceSize ?? 0) / 2.355 / dx;
++    if (!(sd > 0.3)) {
++      pos.forEach(([oy, ox], i) => frame(oy, ox, out, i * m));
++    } else {
++      const R = Math.ceil(3 * sd);
++      let y0 = Infinity, y1 = -Infinity, x0 = Infinity, x1 = -Infinity;
++      for (const [oy, ox] of pos) { y0 = Math.min(y0, oy); y1 = Math.max(y1, oy); x0 = Math.min(x0, ox); x1 = Math.max(x1, ox); }
++      y0 -= R; x0 -= R; const H = y1 + R - y0 + 1, W = x1 + R - x0 + 1;
++      // coherent frames on rows needed by the samples only (each sample needs +-R rows and columns)
++      const need = new Uint8Array(H * W);
++      for (const [oy, ox] of pos)
++        for (let a = -R; a <= R; a++) for (let b = -R; b <= R; b++) need[(oy - y0 + a) * W + (ox - x0 + b)] = 1;
++      const fine = new Float32Array(H * W * m);
++      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (need[y * W + x]) frame(y + y0, x + x0, fine, (y * W + x) * m);
++      const g = []; let gs = 0;
++      for (let t = -R; t <= R; t++) { const v = Math.exp(-0.5 * t * t / (sd * sd)); g.push(v); gs += v; }
++      // separable: along x on the rows each sample touches, then along y at the sample column
++      pos.forEach(([oy, ox], i) => {
++        const yc = oy - y0, xc = ox - x0;
++        for (let a = -R; a <= R; a++) {
++          const wa = g[a + R] / gs, row = (yc + a) * W;
++          for (let b = -R; b <= R; b++) {
++            const w = wa * g[b + R] / gs, src = (row + xc + b) * m;
++            for (let d = 0; d < m; d++) out[i * m + d] += w * fine[src + d];
++          }
++        }
++      });
++    }
++    return { data: out, ns, nb, stepA: step * dx, thD: D.thD, ap };
++  }
+   // Flat-phase ("π/4") angle and the phase each aberration contributes at the aperture edge.
+   analyze() {
+     const sim = this.sim, S = sim.S, lam = sim.lam, ab = sim.abA(), df = sim.dfA(), Cs = sim.CsA();
+diff --git a/tools/temview-py/tests/test_headless.py b/tools/temview-py/tests/test_headless.py
+index e411c9c..b5e950a 100644
+--- a/tools/temview-py/tests/test_headless.py
++++ b/tools/temview-py/tests/test_headless.py
+@@ -1,4 +1,6 @@
+ """Headless backend: the same calls a script makes in the exhibit. Run: pytest tools/temview-py/tests"""
++import time
++
+ import numpy as np
+ import pytest
+ 
+@@ -290,3 +292,18 @@ def test_single_particle_cryo_em():
+     assert r["particles"] == 300 and r["kept"] > 250
+     assert 6 < r["resolution_A"] < 40
+     assert r["picking"]["recall"] > 0.5
++def test_beam_damage_follows_simulated_time_not_the_clock():
++    # the live exhibit throttles damage refreshes by wall time; a script must not depend on how fast it runs
++    def series(pause):
++        m = tv.connect("headless")
++        m.set(mode="tem", specimen="mof", kV=300, dose=2, fov_nm=20)
++        first = m.acquire().image.copy()
++        m.step(40)
++        time.sleep(pause)
++        last = m.acquire().image.copy()
++        m.close()
++        return np.abs(last - first).mean() / first.mean()
++
++    fast, paced = series(0), series(0.5)
++    assert fast > 0.01
++    assert fast == pytest.approx(paced, rel=0.05)

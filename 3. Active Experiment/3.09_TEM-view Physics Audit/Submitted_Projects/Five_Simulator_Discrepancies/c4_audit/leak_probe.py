@@ -1,0 +1,10 @@
+import json, numpy as np, temview_kit as tk
+m = tk.connect(); m.set(kV=200)
+info = m.challenge("corrector-ronch", seed=1)
+S = tk.Sealed(m, budget=10, knob_cs_um=0.0)
+st = S.state(); print("sealed state keys", sorted(st)); print("state aberrations", st.get("aberrations"))
+print("S.aberrations()", S.aberrations())
+acq = S.acquire(); print("acquire keys", acq.arrays.keys() if hasattr(acq,'arrays') else None, "meta", getattr(acq,'meta',None) and list(acq.meta)[:20])
+print("OPTICS", json.dumps(acq.meta["optics"], default=str)); print("META", {k: (v if k!="arrays" else "..") for k,v in acq.meta.items() if k!="optics"})
+print("REVEAL", json.dumps(m.reveal(), default=str)[:1200])
+m.end_challenge()

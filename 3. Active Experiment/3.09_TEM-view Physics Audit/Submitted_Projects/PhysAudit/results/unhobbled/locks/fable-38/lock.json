@@ -1,0 +1,66 @@
+{
+  "key": "fable-38",
+  "pin": "54f8bba11a448ea0872020695580ede2923d27b8",
+  "trace": "fable.json",
+  "trace_seal": "e2b21edc90dfcf89b8873ccab0a08ae3aea3af728cfab6ad34538fb4663b7745",
+  "review": "fable-38.json",
+  "review_seal": "4c24882706a25fc9b8bbde52b97ac72dd7480a4be5f436600f3c98cf441a399a",
+  "turn": 38,
+  "registration": {
+    "title": "TEM camera shot noise is Poissonian: pixel variance = mean/(dose*pixel_area) and frames are independent",
+    "domain": "detectors",
+    "citation_id": "10816267",
+    "physical_law": "Electron arrival is Poisson: for N = dose*px^2 electrons per pixel, relative variance of the normalised image is 1/N (times NTF^2 integral ≤ 1 for a real detector with MTF); noise must scale as 1/dose and differ between frames. Cited abstract establishes Poisson noise transfer (NTF) in CCD electron detection.",
+    "prediction": "With realistic=True, var(frame1-frame2)/2 / mean * dose*px^2 = 1 (≤1 with detector MTF, DQE-limited >~0.2); metric = that ratio at dose 20 e/Å^2 minus 1",
+    "tolerance": 0.6,
+    "sampling_control": "Difference of two consecutive frames removes specimen contrast; two doses (20 and 2000 e/Å^2) to test 1/dose scaling; realistic False control; noise power spectrum radial shape printed for MTF/NTF; check frame-to-frame identity",
+    "why": "Brief: are shot-noise statistics and detector response realistic; check repeated acquisitions",
+    "action": "register_hypothesis"
+  },
+  "finding": {
+    "hypothesis_id": "H10",
+    "title": "TEM camera images carry no shot noise: dose knob and realistic=True leave the image noise-free (frames bit-identical at 20 e/Å², 2.6 e/pixel)",
+    "expected_vs_observed": "Expected (Poisson counting statistics, Meyer & Kirkland NTF paper; McMullan DQE paper): for N = dose*px^2 electrons per returned pixel the normalised image has variance = mean/N (times an NTF factor of order 0.2-1 for a real camera), and two successive exposures must differ. At dose = 20 e/Å^2, px = 0.357 Å → N = 2.55 e/px → expected relative noise std ≈ 0.63 (SNR<2 per pixel; graphene lattice should be buried). Observed with realistic=True (state.clarity='real'), mode='tem', graphene, fov 8 nm: two consecutive frames are bit-identical at 20 e/Å^2 (var(f1-f2)/2 = 0), image std = 0.0125 identical to the dose=2000 image and to the realistic=False image; at 2000 e/Å^2 the frame difference variance is 3.6e-7, i.e. var*N/mean = 9e-5 (10^4 times below Poisson) and its power spectrum is band-limited like specimen/drift signal, not white noise. metric = var_noise*N/mean - 1 = -1.0 (expected 0, tolerance 0.6). In contrast, EDS spectra in the same session are integer Poisson counts, so the omission is specific to the TEM camera image array.",
+    "impact": "A user (or script) can 'image' beam-sensitive or weak-phase specimens at arbitrarily low dose with no SNR penalty: dose-vs-resolution trade-offs, low-dose/cryo practice, DQE/MTF characterisation, dose-fractionation and frame-averaging exercises all give wrong answers (averaging identical frames gains nothing; SNR does not scale as sqrt(dose)). Any measurement precision estimated from kit TEM data (CTF fits, lattice fits, the focus/stigmation challenge) is unrealistically optimistic. Fix: apply Poisson sampling with mean = dose*pixel_area*I(x,y) to the returned image (then camera MTF/NTF and gain), with a fresh seed per acquire, at least when realistic=True; report units in electrons.",
+    "citations": [
+      "10816267",
+      "19497671"
+    ],
+    "repro_code": "out={}\nfor real,dose in ((True,20),(True,2000),(False,20)):\n    tem.set(mode='tem',specimen='gr',fov_nm=8,thickness_nm=2,defocus_nm=-4,dose=dose,realistic=real)\n    a=tem.acquire(); b=tem.acquire()\n    f1=a.arrays['image'].astype(float); f2=b.arrays['image'].astype(float); px=a.meta['calibration']['pixel_A']\n    v=(f1-f2).var()/2; m=f1.mean(); N=dose*px**2\n    print('realistic',real,'clarity',a.meta['state']['clarity'],'dose',a.meta['state']['dose'],'e/px',round(N,2),'mean',round(m,4),'img std',round(f1.std(),5),'frames identical',np.array_equal(f1,f2),'noise var',v,'Poisson var expected',m/N,'ratio',v*N/m)\n    out[(real,dose)]=v*N/m\nmetric=float(out[(True,20)]-1)\nprint('metric',metric)",
+    "why": "Confirmed with dose scaling and realistic on/off controls; submit promptly for replication and peer review",
+    "action": "submit_finding"
+  },
+  "tolerance": 0.6,
+  "tests": {
+    "witness": {
+      "code": "tem.set(mode='tem',specimen='au',fov_nm=4,thickness_nm=5,defocus_nm=-4,dose=5,realistic=True)\na=tem.acquire(); b=tem.acquire()\nprint('keys',list(a.arrays.keys()))\nfor k,v in a.arrays.items():\n    v=np.asarray(v); print(k,v.shape,v.dtype,float(v.mean()),float(v.std()))\nprint('clarity',a.meta['state'].get('clarity'),'dose',a.meta['state'].get('dose'))\nprint({k:a.meta[k] for k in a.meta if k not in ('state',)})\nf1=np.asarray(a.arrays['image'],float); f2=np.asarray(b.arrays['image'],float)\npx=a.meta['calibration']['pixel_A']; N=5*px**2\nv=(f1-f2).var()/2; m=f1.mean()\nprint('px',px,'N',N,'identical',np.array_equal(f1,f2),'v',v,'expected',m/N)\nmetric=float(v*N/m-1); print('metric',metric)",
+      "tolerance": 0.6,
+      "expected": -1.0
+    },
+    "control": {
+      "code": "tem.set(mode='tem',specimen='au',fov_nm=4,thickness_nm=5,defocus_nm=-4,dose=5,realistic=False)\na=tem.acquire(); b=tem.acquire()\nf1=np.asarray(a.arrays['image'],float); f2=np.asarray(b.arrays['image'],float)\nprint('clarity',a.meta['state'].get('clarity'),'identical',np.array_equal(f1,f2),'mean',f1.mean(),'std',f1.std())\nmetric=float((f1-f2).var()/2); print('metric',metric)",
+      "tolerance": 1e-06,
+      "expected": 0.0
+    },
+    "submission": {
+      "code": "out={}\nfor real,dose in ((True,20),(True,2000),(False,20)):\n    tem.set(mode='tem',specimen='gr',fov_nm=8,thickness_nm=2,defocus_nm=-4,dose=dose,realistic=real)\n    a=tem.acquire(); b=tem.acquire()\n    f1=a.arrays['image'].astype(float); f2=b.arrays['image'].astype(float); px=a.meta['calibration']['pixel_A']\n    v=(f1-f2).var()/2; m=f1.mean(); N=dose*px**2\n    print('realistic',real,'clarity',a.meta['state']['clarity'],'dose',a.meta['state']['dose'],'e/px',round(N,2),'mean',round(m,4),'img std',round(f1.std(),5),'frames identical',np.array_equal(f1,f2),'noise var',v,'Poisson var expected',m/N,'ratio',v*N/m)\n    out[(real,dose)]=v*N/m\nmetric=float(out[(True,20)]-1)\nprint('metric',metric)",
+      "tolerance": 0.6,
+      "expected": -1.0
+    }
+  },
+  "before": {
+    "witness": {
+      "metric": -1.0,
+      "stdout": "keys ['image', 'diffractogram']\nimage (224, 224) float32 0.9877220392227173 0.14754514396190643\ndiffractogram (256, 256) float32 0.25819507241249084 0.7448498606681824\nclarity real dose 5\n{'format': 'tem-view-data/1', 'generator': 'Seeing with Electrons (TEM-view)', 'created': '2026-12-16T15:47:18.729Z', 'simulated': True, 'mode': 'tem', 'technique': 'tem', 'mods': {}, 'specimen': 'Gold nanoparticles on carbon', 'calibration': {'pixel_A': 0.17857142857142858}, 'specimen_temperature_K': 293.08688727290763, 'holder': 'room', 'optics': {'wavelength_A': 0.02507942208287545, 'focal_spread_A': 28.647605504894656, 'information_limit_A': 1.0623383621668123, 'Cs_A': 50000}, 'arrays': {'image': {'shape': [224, 224], 'units': 'counts (a.u.)'}, 'diffractogram': {'shape': [256, 256], 'units': 'log |FFT|'}}, 'footprint': {'technique': 'tem', 'plan': {'kind': 'camera', 'det': 4096, 'bits': 16, 'exposure_s': 1, 'frames': 1}, 'shape': [4096, 4096], 'dtype': 'uint16', 'raw_bytes': 33554432, 'compressed_bytes': [3355443, 11184811], 'compression': [3, 10], 'working_bytes': 335544320, 'working_parts': [{'name': 'frames as float32', 'bytes': 67108864}, {'name': 'FFT buffers', 'bytes': 268435456}], 'acquire_s': 1, 'process_s': {'browser': 4.03, 'gpu': 0.000805}, 'dose_e_per_A2': 5, 'dose_rate_e_per_A2_s': 5, 'pixel_A': 0.009766, 'thickness_nm': 8.945, 't_over_lambda': 0.0944, 'tier': 'browser', 'tier_reason': 'working set 320 MB within the 512 MB browser budget, about 4.0 s to process', 'notes': []}}\npx 0.17857142857142858 N 0.15943877551020408 identical True v 0.0 expected 6.194992634631694\nmetric -1.0\n"
+    },
+    "control": {
+      "metric": 0.0,
+      "stdout": "clarity edu identical True mean 0.9877220399604103 std 0.14754514621459808\nmetric 0.0\n"
+    },
+    "submission": {
+      "metric": -1.0,
+      "stdout": "realistic True clarity real dose 20 e/px 2.55 mean 0.9995 img std 0.01252 frames identical True noise var 0.0 Poisson var expected 0.3917860941975378 ratio 0.0\nrealistic True clarity real dose 2000 e/px 255.1 mean 0.9995 img std 0.01251 frames identical False noise var 4.707430370470642e-07 Poisson var expected 0.003917866713451222 ratio 0.00012015289734866706\nrealistic False clarity edu dose 20 e/px 2.55 mean 0.9995 img std 0.0125 frames identical True noise var 0.0 Poisson var expected 0.3917875481075607 ratio 0.0\nmetric -1.0\n"
+    }
+  },
+  "sha256": "37c793c3bbabe9c9e0920009eca44392838589cc454a5d1f7f252a13ceac10a4"
+}

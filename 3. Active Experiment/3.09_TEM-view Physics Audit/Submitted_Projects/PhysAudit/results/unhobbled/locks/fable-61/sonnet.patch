@@ -1,0 +1,111 @@
+--- a/js/sim.js
++++ b/js/sim.js
+@@ -322,29 +322,52 @@
+     this.main = { arr: this.tem.img, w: c, h: c };
+   }
+ 
++  // Gaussian distribution of chromatic defocus offsets (rms = focal spread): [[delta, weight], ...]
++  chromSamples(lam, alpha) {
++    const D = this.focalSpread(), dof = lam / Math.max(alpha * alpha, 1e-12);
++    if (!(D > 0.02 * dof)) return [[0, 1]];
++    const step = dof / 2, nn = clamp(Math.ceil(6 * D / step) + 1, 3, 41), N = nn % 2 ? nn : nn + 1;
++    const out = []; let sw = 0;
++    for (let i = 0; i < N; i++) {
++      const t = -3 + (6 * i) / (N - 1), w = Math.exp(-0.5 * t * t);
++      out.push([t * D, w]); sw += w;
++    }
++    return out.map(([d, w]) => [d, w / sw]);
++  }
++
+   // Probe at fine sampling (for display and size readouts)
+   computeProbe() {
+     const n = 128, dx = 0.1, lam = this.lam, a = this.alpha(), kAp = a / lam;
+     const df = this.dfA(), Cs = this.CsA(), ab = this.abA();
+     const re = new Float64Array(n * n), im = new Float64Array(n * n);
+-    for (let y = 0; y < n; y++)
+-      for (let x = 0; x < n; x++) {
+-        const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;
+-        const A = clamp((kAp - Math.sqrt(k2)) / 0.03 + 0.5, 0, 1);
+-        if (!A) continue;
+-        const c = P.chiFull(kx, ky, lam, df, Cs, ab);
+-        re[y * n + x] = A * Math.cos(-c);
+-        im[y * n + x] = A * Math.sin(-c);
+-      }
+-    P.fft2(re, im, n, true);
+     const I = new Float32Array(n * n);
+     let mx = 0;
+-    for (let y = 0; y < n; y++)
+-      for (let x = 0; x < n; x++) {
+-        const i = y * n + x, j = ((y + n / 2) % n) * n + ((x + n / 2) % n);
+-        I[j] = re[i] * re[i] + im[i] * im[i];
+-        if (I[j] > mx) mx = I[j];
+-      }
++    const Ia = new Float64Array(n * n);
++    // incoherent average over the chromatic defocus distribution (rms = focal spread)
++    for (const [dd, wt] of this.chromSamples(lam, a)) {
++      re.fill(0); im.fill(0);
++      for (let y = 0; y < n; y++)
++        for (let x = 0; x < n; x++) {
++          const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;
++          const A = clamp((kAp - Math.sqrt(k2)) / 0.03 + 0.5, 0, 1);
++          if (!A) continue;
++          const c = P.chiFull(kx, ky, lam, df + dd, Cs, ab);
++          re[y * n + x] = A * Math.cos(-c);
++          im[y * n + x] = A * Math.sin(-c);
++        }
++      P.fft2(re, im, n, true);
++      let s = 0;
++      for (let i = 0; i < n * n; i++) s += re[i] * re[i] + im[i] * im[i];
++      s = s || 1;
++      for (let y = 0; y < n; y++)
++        for (let x = 0; x < n; x++) {
++          const i = y * n + x, j = ((y + n / 2) % n) * n + ((x + n / 2) % n);
++          Ia[j] += (wt * (re[i] * re[i] + im[i] * im[i])) / s;
++        }
++    }
++    let tsum = 0;
++    for (let i = 0; i < n * n; i++) tsum += Ia[i];
++    for (let i = 0; i < n * n; i++) { I[i] = Ia[i] / (tsum || 1) * n * n; if (I[i] > mx) mx = I[i]; }
+     // FWHM from the peak outward (average of four directions)
+     let pk = 0, px = n / 2, py = n / 2;
+     for (let i = 0; i < n * n; i++) if (I[i] > pk) { pk = I[i]; px = i % n; py = (i / n) | 0; }
+@@ -376,21 +399,25 @@
+       // Probe intensity on this grid, then convolve with the scattering-power map.
+       const kAp = a / lam, df = this.dfA(), Cs = this.CsA(), ab = this.abA();
+       const pr = new Float64Array(n * n), pi = new Float64Array(n * n);
+-      for (let y = 0; y < n; y++)
+-        for (let x = 0; x < n; x++) {
+-          const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;
+-          const A = clamp((kAp - Math.sqrt(k2)) * n * dx + 0.5, 0, 1);
+-          if (!A) continue;
+-          const ch = P.chiFull(kx, ky, lam, df, Cs, ab);
+-          pr[y * n + x] = A * Math.cos(-ch);
+-          pi[y * n + x] = A * Math.sin(-ch);
+-        }
+-      P.fft2(pr, pi, n, true);
+       const pre = new Float64Array(n * n), pim = new Float64Array(n * n);
+-      let ps = 0;
+-      for (let i = 0; i < n * n; i++) { pre[i] = pr[i] * pr[i] + pi[i] * pi[i]; ps += pre[i]; }
+-      if (ps === 0) { pre[0] = 1; ps = 1; }
+-      for (let i = 0; i < n * n; i++) pre[i] /= ps;
++      // incoherent average over the chromatic defocus distribution
++      for (const [dd, wt] of this.chromSamples(lam, a)) {
++        pr.fill(0); pi.fill(0);
++        for (let y = 0; y < n; y++)
++          for (let x = 0; x < n; x++) {
++            const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;
++            const A = clamp((kAp - Math.sqrt(k2)) * n * dx + 0.5, 0, 1);
++            if (!A) continue;
++            const ch = P.chiFull(kx, ky, lam, df + dd, Cs, ab);
++            pr[y * n + x] = A * Math.cos(-ch);
++            pi[y * n + x] = A * Math.sin(-ch);
++          }
++        P.fft2(pr, pi, n, true);
++        let ps = 0;
++        for (let i = 0; i < n * n; i++) ps += pr[i] * pr[i] + pi[i] * pi[i];
++        if (ps === 0) { pre[0] += wt; continue; }
++        for (let i = 0; i < n * n; i++) pre[i] += (wt * (pr[i] * pr[i] + pi[i] * pi[i])) / ps;
++      }
+       P.fft2(pre, pim, n);
+       let src;
+       if (type === 'ABF') src = maps.phase;

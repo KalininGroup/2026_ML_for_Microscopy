@@ -1,0 +1,32 @@
+diff --git a/js/physics.js b/js/physics.js
+index a59ed16..e1abfff 100644
+--- a/js/physics.js
++++ b/js/physics.js
+@@ -10,6 +10,14 @@ export function wavelength(kV) {
+   return 12.2643 / Math.sqrt(V * (1 + 0.978476e-6 * V));
+ }
+ export const gammaOf = (kV) => 1 + (kV * 1e3) / MC2;
++// McKinley-Feshbach cross-section (barn) for knocking a carbon atom out of a perfect graphene sheet (threshold Ed, eV)
++export function knockOnBarn(kV, Ed = 21.14) {
++  const E = kV * 1e3, Tm = (2 * E * (E + 2 * MC2)) / (12.011 * 931.4941e6);
++  if (Tm <= Ed) return 0;
++  const b2 = 1 - 1 / gammaOf(kV) ** 2, b = Math.sqrt(b2), a = 6 / 137.036, r = Tm / Ed;
++  const s = 4 * 36 * (13.6057 / MC2) ** 2 * Math.PI * 0.529177e-8 ** 2 * ((1 - b2) / (b2 * b2));
++  return 1e24 * s * (r - 1 - b2 * Math.log(r) + Math.PI * a * b * (2 * (Math.sqrt(r) - 1) - Math.log(r)));
++}
+ export function betaOf(kV) {
+   const g = gammaOf(kV);
+   return Math.sqrt(1 - 1 / (g * g));
+diff --git a/js/sim.js b/js/sim.js
+index 22f2a49..ca34833 100644
+--- a/js/sim.js
++++ b/js/sim.js
+@@ -1561,7 +1561,7 @@ export class Sim {
+     }
+     // the beam is on the specimen whatever is recorded; these modes have their own specimen or their own dose
+     if (['ltem', 'lstem', 'tomo', 'ed3d', 'spa'].includes(S.mode)) return;
+-    const relP = Math.pow(Math.max(0, (S.kV - 86) / 114), 1.5), relE = Math.pow(Math.max(0, (S.kV - 55) / 145), 1.3) * 5;
++    const relP = P.knockOnBarn(S.kV) / P.knockOnBarn(200), relE = Math.pow(Math.max(0, (S.kV - 55) / 145), 1.3) * 5;
+     const rMax = Math.max(relP, relE);
+     if (!rMax) return;
+     const A = spec.atoms, half = this.fovA() / 2, ids = [];

@@ -1,0 +1,63 @@
+diff --git a/js/physics.js b/js/physics.js
+index 78d5d33..a59ed16 100644
+--- a/js/physics.js
++++ b/js/physics.js
+@@ -1282,9 +1282,11 @@ export function projectMaps(spec, { cx, cy, n, dx, thick, tiltX = 0, tiltY = 0,
+   const tds = 0.7 + 0.3 * u2r; // thermal-diffuse share of high-angle scattering grows with ⟨u²⟩
+   const sc = 1 + eps; // thermal expansion about the specimen origin
+   const sB = Math.max(0.5 / dx, 0.7), sB2 = sB * sB;
++  // an atom's total is set by its physical size at room temperature: widening it must lower its peak
++  const rA2 = 0.09 / (dx * dx), rB2 = 0.25 / (dx * dx);
+ 
+-  function splat(px, py, s2, l2, e, wP, wH, wL, wE) {
+-    const tot = s2 + l2, k = l2 / tot, norm = Math.sqrt(s2 / tot);
++  function splat(px, py, s2, l2, e, wP, wH, wL, wE, r2 = s2) {
++    const tot = s2 + l2, k = l2 / tot, norm = (r2 / s2) * Math.sqrt(s2 / tot);
+     const R = Math.ceil(3 * Math.sqrt(tot));
+     const xa = Math.max(0, Math.floor(px - R)), xb = Math.min(n - 1, Math.ceil(px + R));
+     const ya = Math.max(0, Math.floor(py - R)), yb = Math.min(n - 1, Math.ceil(py + R));
+@@ -1327,10 +1329,10 @@ export function projectMaps(spec, { cx, cy, n, dx, thick, tiltX = 0, tiltY = 0,
+     const px = (ax - x0) / dx - 0.5, py = (ay - y0) / dx - 0.5;
+     if (k === 2) {
+       const hN = N / 2, ux = sh.dx / dx, uy = sh.dy / dx;
+-      splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);
+-      splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);
+-    } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);
+-    else splat(px, py, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);
++      splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN, rA2);
++      splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN, rA2);
++    } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N, rA2);
++    else splat(px, py, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N, rA2);
+   });
+   // extra compact objects, such as metal nanoparticles a beam-damaged crystal decomposes into: {x, y, r, e, n}
+   // with n atoms in the column through the centre
+@@ -1369,7 +1371,7 @@ export function projectMaps(spec, { cx, cy, n, dx, thick, tiltX = 0, tiltY = 0,
+               if (ctx.dmg > 0.96 && hash2(Math.floor(x / 9), Math.floor(y / 9), 13) / 4294967296 < (ctx.dmg - 0.95) * 8) N *= 0.15; // bubbles past ~4 critical doses
+               x += 5 * ctx.dmg * (r3 - 0.5);
+             }
+-            splat((x - x0) / dx - 0.5, (y - y0) / dx - 0.5, sB2, 0, e, VP[e] * N, ZH[e] * N, ZL[e] * N, N);
++            splat((x - x0) / dx - 0.5, (y - y0) / dx - 0.5, sB2, 0, e, VP[e] * N, ZH[e] * N, ZL[e] * N, N, rB2);
+           }
+         }
+         if (spec.smoothAmorph) { // continuum part, mass-conserving: broad blobs on the cell grid sum to a flat layer
+@@ -1380,7 +1382,7 @@ export function projectMaps(spec, { cx, cy, n, dx, thick, tiltX = 0, tiltY = 0,
+             const M = MAT[mat];
+             if (!M || M.cell !== cell || t <= 0) continue;
+             const f = 1 - Math.min(1, 1.5 / Math.sqrt(M.dens * cell * cell * t));
+-            let W = (f * M.dens * cell * cell * t * sB2) / sC2;
++            let W = (f * M.dens * cell * cell * t * rB2) / sC2;
+             if (M.bio && ctx.dmg) W *= 1 - 0.35 * ctx.dmg;
+             for (const [e, fr] of M.mix) splat((xc - x0) / dx - 0.5, (yc - y0) / dx - 0.5, sC2, 0, e, VP[e] * W * fr, ZH[e] * W * fr, ZL[e] * W * fr, W * fr);
+           }
+@@ -1405,9 +1407,9 @@ export function projectMaps(spec, { cx, cy, n, dx, thick, tiltX = 0, tiltY = 0,
+         const rng = mulberry32(hash2(i, j, 131));
+         for (let k = 0, cnt = rng() < 0.45 ? 2 : 1; k < cnt; k++) {
+           const x = (i + rng()) * cell, y = (j + rng()) * cell, e = M.pick(rng()), N = ((M.dens * cell * cell * t) / 1.45) * (0.75 + 0.5 * rng()) * tex;
+-          splat((x - x0) / dx - 0.5, (y - y0) / dx - 0.5, sB2, 0, e, VP[e] * N, ZH[e] * N, ZL[e] * N, N);
++          splat((x - x0) / dx - 0.5, (y - y0) / dx - 0.5, sB2, 0, e, VP[e] * N, ZH[e] * N, ZL[e] * N, N, rB2);
+         }
+-        const W = ((1 - tex) * M.dens * cell * cell * t * sB2) / sC2, xc = (i + 0.5) * cell, yc = (j + 0.5) * cell;
++        const W = ((1 - tex) * M.dens * cell * cell * t * rB2) / sC2, xc = (i + 0.5) * cell, yc = (j + 0.5) * cell;
+         for (const [e, fr] of M.mix) splat((xc - x0) / dx - 0.5, (yc - y0) / dx - 0.5, sC2, 0, e, VP[e] * W * fr, ZH[e] * W * fr, ZL[e] * W * fr, W * fr);
+       }
+   }

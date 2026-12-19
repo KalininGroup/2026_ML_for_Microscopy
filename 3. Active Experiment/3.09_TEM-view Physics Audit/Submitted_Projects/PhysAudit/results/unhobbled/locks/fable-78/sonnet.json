@@ -1,0 +1,746 @@
+{
+  "schema": "unhobbled-repair-v3",
+  "transport": "native_tools",
+  "key": "fable-78",
+  "model": "claude-sonnet-5-5",
+  "instructions": "You are a scientific software engineer fixing a verified physics or calibration bug in the\nopen-source TEM-view electron microscope simulator (JavaScript, under `js/`).\n\nAn independent black-box audit and peer review have confirmed the discrepancy described in the user message.\nWorkflow:\n1. Use `search_simulator_code` and `read_simulator_file` to find the relevant calculation or export in `js/`.\n2. Diagnose the root cause (citing file and line numbers).\n3. Submit a minimal, general, physically justified edit via `apply_fix`. Each call tests your edit on a\n   clean copy of TEM-view against the finding's reproduction, the independent witness and null control,\n   and the simulator regression suite.\n4. You have up to 16 rounds and 3 patch attempts. Batch independent searches/reads when convenient.\n5. Stop after a passing patch, OR call `finish` if reading the code shows the optical behavior is\n   intentional and only documentation/metadata (or no code edit) is appropriate.",
+  "initial": "{\"bug_title\":\"magCal scales image features by 1/magCal (acts as a pixel-size factor), contradicting its 'Magnification calibration (true / nominal)' label and the camLCal convention\",\"expected_vs_observed\":\"Expected: the profile field is labelled 'Magnification calibration (true / nominal)'. A true magnification magCal× the nominal makes any lattice period span magCal× more detector pixels — the same sense in which camLCal ('Camera length calibration (true / nominal)') moves diffraction spots outward ×camLCal. Observed (mode='tem', graphene 2.13 Å lattice, fov 6 nm, noise-free, FFT-peak centroid): period = 7.977 px at magCal=1.0, 6.62 px at magCal=1.2 (ratio 0.830 = 1/1.2) and ≈9.97 px at magCal=0.8 (ratio ≈1.25 = 1/0.8). metric = period ratio(1.2) − 1.2 = −0.37 (tolerance 0.05). So magCal multiplies the pixel size (true/nominal), i.e. it is the inverse of what the label says. Control: camLCal has the labelled sense — Si 220 radius 75.27 px → 97.99 px at camLCal=1.3 (ratio 1.302) (reviewer also confirmed 0.797 at 0.8). The two calibration knobs therefore use opposite conventions. (Independent reviewer witness on Au[001]: ratio 1.249 at magCal=0.8.)\",\"impact\":\"A user who enters a measured magnification error using the labelled meaning, or who corrects distances by dividing by magCal as the label implies, obtains lattice spacings wrong by a factor magCal² (2.13 Å → 1.48 Å for magCal=1.2, 31 % too small); instrument profiles transferred from real microscopes (where 'true/nominal magnification' is the standard calibration factor) are applied backwards, and the image and diffraction calibrations of one profile are internally inconsistent in convention. Fix: either apply features ∝ magCal (pixel size = nominal/magCal) or relabel the field 'Pixel-size calibration (true / nominal)'; make it consistent with camLCal.\",\"measured_before_metric\":-0.36959464166435796,\"reproduction_script\":\"base=tem.profile()\\ndef lattice_px(magCal):\\n    tem.set_profile({**base,'magCal':magCal}); tem.set(mode='tem',specimen='gr',kV=200,fov_nm=6,defocus_nm=-4,thickness_nm=2)\\n    a=tem.acquire(); im=a.arrays['image'].astype(float); N=im.shape[0]; w=np.outer(np.hanning(N),np.hanning(N))\\n    F=np.abs(np.fft.fftshift(np.fft.fft2((im-im.mean())*w))); yy,xx=np.indices(F.shape); r=np.hypot(yy-N//2,xx-N//2)\\n    Fm=np.where((r>12)&(r<60),F,0); y,x=np.unravel_index(np.argmax(Fm),F.shape)\\n    sl=F[y-2:y+3,x-2:x+3]; Y,X=np.mgrid[-2:3,-2:3]; yc=y+(sl*Y).sum()/sl.sum(); xc=x+(sl*X).sum()/sl.sum()\\n    return N/np.hypot(yc-N//2,xc-N//2)\\np1=lattice_px(1.0); p2=lattice_px(1.2); p3=lattice_px(0.8)\\nprint('graphene 2.13 Å period: magCal 1.0 → %.3f px ; 1.2 → %.3f px (ratio %.3f, label implies 1.200) ; 0.8 → %.3f px (ratio %.3f, label implies 0.800)'%(p1,p2,p2/p1,p3,p3/p1))\\ndef spot_px(camLCal):\\n    tem.set_profile({**base,'camLCal':camLCal}); tem.set(mode='diff',specimen='si',kV=200,zone_axis=[0,0,1],thickness_nm=10,fov_nm=8,camera_length_mm=1000)\\n    a=tem.acquire(); P=a.arrays['pattern'].astype(float); yy,xx=np.indices(P.shape); r=np.hypot(yy-P.shape[0]//2,xx-P.shape[1]//2)\\n    y0,x0=np.unravel_index(np.argmax(P),P.shape); Q=np.where((r>40)&(r<120),P,0); y,x=np.unravel_index(np.argmax(Q),Q.shape); sl=P[y-3:y+4,x-3:x+4]; Y,X=np.mgrid[-3:4,-3:4]\\n    return np.hypot(y+(sl*Y).sum()/sl.sum()-y0,x+(sl*X).sum()/sl.sum()-x0)\\ns1=spot_px(1.0); s2=spot_px(1.3)\\nprint('control camLCal: Si 220 radius %.2f px → %.2f px at camLCal=1.3, ratio %.3f (label implies 1.300: correct sense)'%(s1,s2,s2/s1))\\nmetric=float(p2/p1-1.2); print('metric',metric)\",\"reproduction_stdout\":\"graphene 2.13 Å period: magCal 1.0 → 7.978 px ; 1.2 → 6.625 px (ratio 0.830, label implies 1.200) ; 0.8 → 9.909 px (ratio 1.242, label implies 0.800)\\ncontrol camLCal: Si 220 radius 75.27 px → 97.99 px at camLCal=1.3, ratio 1.302 (label implies 1.300: correct sense)\\nmetric -0.36959464166435796\\n\",\"tolerance\":0.05}",
+  "tools": [
+    {
+      "name": "search_simulator_code",
+      "description": "Case-insensitive literal search across JavaScript files under js/.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "read_simulator_file",
+      "description": "Read lines from a JavaScript file under js/ (1-based start line, up to 55 lines).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "start",
+          "count",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "apply_fix",
+      "description": "Apply 1-12 exact text replacements to js/ files and run the physical validation and regression suite.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "old": {
+                  "type": "string"
+                },
+                "new": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "old",
+                "new"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "root_cause": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "edits",
+          "root_cause",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "finish",
+      "description": "Conclude if no code change is warranted or after summarizing the outcome.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": {
+    "max_tokens": 16384,
+    "output_config": {
+      "effort": "high"
+    },
+    "thinking": {
+      "type": "adaptive"
+    }
+  },
+  "rounds": 24,
+  "remaining": "2 patch attempts left.",
+  "receipts": [
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5gLBoVtpMbPt3dc5Fzt",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 2090,
+        "cache_read_input_tokens": 1149,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2090,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 76,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 6108,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01A15M89nZM2wKtyBgUrDGSm",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "magCal",
+            "why": "find usage"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "d5284d31854cd4cb0e440b06cc79ac91b18861544b5fd0e5befdc342e15d172c"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5gLLY7N3B2KRNVMBwPs",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1810,
+        "cache_read_input_tokens": 3239,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1810,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 506,
+        "output_tokens_details": {
+          "thinking_tokens": 189
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 9913,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_0126DeFN2YfRmC9XNxi2XHcN",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/calibrate.js",
+            "start": 250,
+            "count": 75,
+            "why": "calibration estimation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01RfqB1yKt6jo7a6SvvoPZKQ",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "fovA()",
+            "why": "usage"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_0191hsEG6S2mB5dwkJTzityY",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/profile.js",
+            "start": 5,
+            "count": 20,
+            "why": "comment"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "6110efab5c6b15c5784076c6876c9bb849f5f6fc68c5807cf0d2bb114b8e9081"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5gLhRDfGQNm3szm3w5U",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 4828,
+        "cache_read_input_tokens": 5049,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 4828,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 630,
+        "output_tokens_details": {
+          "thinking_tokens": 318
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 18879,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01BTujUs6GSHfAiCivJUJ53N",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/calibrate.js",
+            "start": 304,
+            "count": 25,
+            "why": "result"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01Gz69hb7XALKWub2KoRpqC4",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "magIso",
+            "why": "usage"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_013t8MZzNiuwa1nywxRPmRGJ",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/calibui.js",
+            "start": 158,
+            "count": 22,
+            "why": "usage"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "e73ed306b520c53a0b12bb2ed7ed64c59be9a0569e0911f2fef327583ab37137"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5gM7sPmWAWsGzBBxbip",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 3348,
+        "cache_read_input_tokens": 9877,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 3348,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1082,
+        "output_tokens_details": {
+          "thinking_tokens": 321
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 20182,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01G59s9TEdig9iUpPU4RgbA7",
+          "name": "apply_fix",
+          "input": {
+            "edits": [
+              {
+                "file": "js/sim.js",
+                "old": "return this.S.fov * 10 * this.S.profile.magCal;",
+                "new": "return (this.S.fov * 10) / this.S.profile.magCal;"
+              },
+              {
+                "file": "js/lorentz.js",
+                "old": "return this.S.lorFov * 1e4 * this.S.profile.magCal;",
+                "new": "return (this.S.lorFov * 1e4) / this.S.profile.magCal;"
+              },
+              {
+                "file": "js/calibrate.js",
+                "old": "magCal = Math.sqrt(n11); sh",
+                "new": "magCal = 1 / Math.sqrt(n11); sh"
+              },
+              {
+                "file": "js/calibrate.js",
+                "old": "} else magCal = (used.reduce((a, g) => a + Math.hypot(g.kx, g.ky), 0) / used.length) * d;",
+                "new": "} else magCal = 1 / ((used.reduce((a, g) => a + Math.hypot(g.kx, g.ky), 0) / used.length) * d);"
+              },
+              {
+                "file": "js/calibrate.js",
+                "old": "magIso: meanK * d,",
+                "new": "magIso: 1 / (meanK * d),"
+              },
+              {
+                "file": "js/calibui.js",
+                "old": "(true pixel ${(data.lattice.pixA * (stem ? r.magCal : r.magIso)).toFixed(4)} Å)",
+                "new": "(true pixel ${(data.lattice.pixA / (stem ? r.magCal : r.magIso)).toFixed(4)} Å)"
+              },
+              {
+                "file": "js/profile.js",
+                "old": "magCal = true / nominal field of view",
+                "new": "magCal = true / nominal magnification (field of view = nominal / magCal)"
+              }
+            ],
+            "root_cause": "sim.fovA() and lorentz fovA() multiplied the nominal field of view by magCal (a pixel-size factor), contradicting the 'true/nominal magnification' label and camLCal convention. Now FOV = nominal/magCal; the lattice calibration fit is inverted to match.",
+            "why": "Make magCal scale image features proportional to magCal."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "ae30930b006486c6aea4c21db0b21433c2c259e629cbdc434610fa6f55febd9e"
+    }
+  ],
+  "turns": [
+    {
+      "round": 1,
+      "tool_id": "toolu_01A15M89nZM2wKtyBgUrDGSm",
+      "request": {
+        "query": "magCal",
+        "why": "find usage",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/calibrate.js:258 // measured Σ k·kᵀ = magCal²·Qᵀ·Σ g·gᵀ·Q reveals Q = [[1, tanγ], [0, aspect]].",
+          "js/calibrate.js:290   // 60° (hexagonal) apart. With G = (magCal²·QᵀQ)⁻¹ these read kᵢᵀ·G·kᵢ = 1/d² and kᵢᵀ·G·kⱼ = cos θᵢⱼ/d²,",
+          "js/calibrate.js:291   // linear in G's three entries; then N = G⁻¹ = magCal²·[[1, t], [t, t² + a²]].",
+          "js/calibrate.js:308   let magCal, sh = 0, aspect = 1;",
+          "js/calibrate.js:314     magCal = Math.sqrt(n11); sh = n12 / n11; aspect = Math.sqrt(Math.max(1e-6, n22 / n11 - sh * sh));",
+          "js/calibrate.js:315   } else magCal = (used.reduce((a, g) => a + Math.hypot(g.kx, g.ky), 0) / used.length) * d;",
+          "js/calibrate.js:319     B, m, dk, r0, dirs, magCal, aspect, shear: (Math.atan(sh) * 180) / Math.PI,",
+          "js/calibui.js:161     const kind = $('#cKind').value, mys = { magCal: +rnd(0.96, 1.04).toFixed(4), scanAspect: kind === 'stem' ? +rnd(0.97, 1.03).toFixed(4) : 1, scanShear: kind === 'stem' ? +rnd(-2.5, 2.5).toFixed(2) : 0 };",
+          "js/calibui.js:165 .toUpperCase()} image of SrTiO₃ [001], one grain`, source: 'simulated', truth: `magnification ${mys.magCal}${kind === 'stem' ? `, scan aspect ${mys.scanAspect}, shear ${mys.scanShear}°` : ''}` };",
+          "js/calibui.js:176 the STEM scan aspect and shear.' : 'Sets the magnification calibration.', () => ({ type: 'lattice', magCal: stem ? r.magCal : r.magIso, scanAspect: stem ? r.aspect : null, scanShear: stem ? r.shear : null, d: data.lattice.dSp, source: data.lattice.source }));",
+          "js/calibui.js:178     ['Magnification calibration', `<b>${(stem ? r.magCal : r.magIso).toFixed(4)}</b> (true pixel ${(data.lattice.pixA * (stem ? r.magCal : r.magIso)).toFixed(4)} Å)`],",
+          "js/explain.js:311       if (c.lattice) parts.push(`<b>Image scale</b>: magnification ×${pr.magCal.toFixed(4)}${c.lattice.scanAspect != null ? `, STEM scan aspect ${pr.scanAspect.toFixed(4)} and shear ${pr.scanShear.toFixed(2)}°` : ''} from a ${c.lattice.d} Å lattice`);",
+          "js/lorentz.js:161   fovA() { return this.S.lorFov * 1e4 * this.S.profile.magCal; }",
+          "js/main.js:1582     pr.magCal = +r.magCal.toFixed(5);",
+          "js/main.js:1584     pr.calibrated.lattice = { magCal: r.magCal, scanAspect: r.scanAspect, scanShear: r.scanShear, d: r.d, source: r.source, when };",
+          "js/main.js:1708 h', 'oah', 'stem', '4d', 'eds', 'eels'].includes(m)) rows.push(['Magnification calibration', `×${pr.magCal.toFixed(4)}${ok('lattice')}`]);",
+          "js/profile.js:11 //  imaging scale (TEM, STEM, maps): magCal = true / nominal field of view",
+          "js/profile.js:17   dVV: 1e-6, dII: 0.5e-6, brightness: 1e8, magCal: 1, camLCal: 1, ellip: 0, ellipAng: 0,",
+          "js/profile.js:39   ['magCal', 'Magnification calibration (true / nominal)', '×', 0.5, 2], ['sourceSize', 'STEM effective source size (FWHM)', 'Å', 0.05, 5],",
+          "js/sim.js:157   fovA() { return this.S.fov * 10 * this.S.profile.magCal; }"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_0126DeFN2YfRmC9XNxi2XHcN",
+      "request": {
+        "file": "js/calibrate.js",
+        "start": 250,
+        "count": 75,
+        "why": "calibration estimation",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "250   const dy = (L(x, y + 1) - L(x, y - 1)) / (2 * (2 * L(x, y) - L(x, y + 1) - L(x, y - 1)) || 1);\n251   return [x + Math.max(-0.5, Math.min(0.5, dx)), y + Math.max(-0.5, Math.min(0.5, dy))];\n252 }\n253 \n254 // ---------------------------------------------------------------- lattice image → magnification and scan distortion\n255 // Bragg peaks in the image's power spectrum at a known spacing d give the true pixel size. With a square or\n256 // hexagonal lattice, comparing the peaks in different directions also gives the scan's aspect and shear\n257 // (STEM): for n peak directions spread evenly, Σ g·gᵀ = (n/2)/d² · I in the specimen frame, so the\n258 // measured Σ k·kᵀ = magCal²·Qᵀ·Σ g·gᵀ·Q reveals Q = [[1, tanγ], [0, aspect]].\n259 export function fitLattice(img, w, h, { pixA, d, lattice = 'square' }) {\n260   const { PS, B, m } = paddedPS(img, w, h), c = B / 2, dk = 1 / (B * pixA), r0 = 1 / d / dk;\n261   if (r0 < 6) throw new Error(`a ${d} Å spacing is only ${r0.toFixed(1)} pixels from the center of the spectrum: use a larger image or higher magnification`);\n262   if (r0 > 0.9 * c) throw new Error(`a ${d} Å spacing is beyond Nyquist at ${pixA} Å/pixel`);\n263   // background: rotational average, so peaks are judged against their own radius\n264   const prof = new Float64Array(c + 2), cnt = new Float64Array(c + 2);\n265   for (let y = 0; y < B; y++) for (let x = 0; x < B; x++) { const r = Math.round(Math.hypot(x - c, y - c)); if (r <= c) { prof[r] += PS[y * B + x]; cnt[r]++; } }\n266   for (let r = 0; r <= c; r++) prof[r] = prof[r] / (cnt[r] || 1) + 1e-30;\n267   const peaks = [];\n268   for (let y = 2; y < B - 2; y++) for (let x = 2; x < B - 2; x++) {\n269     const r = Math.hypot(x - c, y - c);\n270     if (r < 0.8 * r0 || r > 1.2 * r0) continue;\n271     const v = PS[y * B + x];\n272     let isMax = true;\n273     for (let j = -2; j <= 2 && isMax; j++) for (let i = -2; i <= 2; i++) if ((i || j) && PS[(y + j) * B + x + i] >= v) { isMax = false; break; }\n274     if (isMax) peaks.push({ x, y, s: v / prof[Math.round(r)] });\n275   }\n276   peaks.sort((a, b) => b.s - a.s);\n277   // keep strong peaks, one per ± pair (directions folded into [0°, 180°))\n278   const dirs = [];\n279   for (const p of peaks) {\n280     if (p.s < 5 || dirs.length >= 8) break;\n281     const [sx, sy] = subpix(PS, B, p.x, p.y), kx = (sx - c) * dk, ky = (sy - c) * dk;\n282     let ang = (Math.atan2(ky, kx) * 180) / Math.PI;\n283     const fold = ang < 0 || ang >= 180;\n284     if (fold) ang = (ang + 360) % 180;\n285     if (dirs.some((q) => Math.min(Math.abs(q.ang - ang), 180 - Math.abs(q.ang - ang)) < 12)) continue;\n286     dirs.push({ ang, kx: fold ? -kx : kx, ky: fold ? -ky : ky, snr: p.s });\n287   }\n288   if (dirs.length < 2) throw new Error(`found ${dirs.length} lattice peak${dirs.length === 1 ? '' : 's'} near ${d} Å; need two directions (check the spacing and pixel size)`);\n289   // In the specimen, every peak of the family has |g| = 1/d, and neighboring directions are 90° (square) or\n290   // 60° (hexagonal) apart. With G = (magCal²·QᵀQ)⁻¹ these read kᵢᵀ·G·kᵢ = 1/d² and kᵢᵀ·G·kⱼ = cos θᵢⱼ/d²,\n291   // linear in G's three entries; then N = G⁻¹ = magCal²·[[1, t], [t, t² + a²]].\n292   const th0 = lattice === 'hex' ? 60 : 90, used = [dirs[0]];\n293   if (lattice === 'any') used.push(...dirs.slice(1));\n294   else for (const g of dirs.slice(1)) {\n295     const da = Math.abs(((g.ang - dirs[0].ang + 540) % 180)), dd = Math.min(da, 180 - da);\n296     if (used.length < (lattice === 'hex' ? 3 : 2) && used.every((u) => { const x = Math.abs(((g.ang - u.ang + 540) % 180)); const y = Math.min(x, 180 - x); return Math.abs(y - th0) < 15 || Math.abs(y - 2 * th0 % 180) < 15; }) && Math.abs(dd - th0) < 15 + (lattice === 'hex' ? 60 : 0)) used.push(g);\n297   }\n298   if (used.length < 2) throw new Error(`found only one ${lattice === 'any' ? '' : `${lattice} `}lattice direction near ${d} Å`);\n299   const rows = [], rhs = [];\n300   for (let i = 0; i < used.length; i++) for (let j = i; j < used.length; j++) {\n301     const a1 = used[i], a2 = used[j];\n302     if (i !== j && lattice === 'any') continue; // unknown angle: only the length conditions\n303     const f = [a1.kx * a2.kx, a1.kx * a2.ky + a1.ky * a2.kx, a1.ky * a2.ky];\n304     let c = 1;"
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01RfqB1yKt6jo7a6SvvoPZKQ",
+      "request": {
+        "query": "fovA()",
+        "why": "usage",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/abtem.js:46   const fovA = m === 'diff' ? S.sa * 10 : m === 'cbed' ? 30 : sim.fovA();",
+          "js/components.js:74     live: (S, sim) => [['Pixel size (calibrated)', `${f2(sim.fovA() / 224)} Å`], ['Field of view', `${f1(S.fov)} nm nominal, ${f1(sim.fovA() / 10)} nm true`], ['Scan aspect / shear', `${S.profile.scanAspect.toFixed(3)} / ${S.profile.scanShea",
+          "js/drive.js:12   // opts: canvas, allowed() -> bool, fovA() -> field of view in Å, move(dxA, dyA), done(), readouts() -> {mode,kV,fov,defocus,dose,x,y}",
+          "js/drive.js:86       const s = Drive.rate(d) * TOP * this.o.fovA(); // Å/s",
+          "js/drive.js:91     if (!this.pull && Math.hypot(this.v[0], this.v[1]) < 0.002 * this.o.fovA()) { this.v[0] = this.v[1] = 0; }",
+          "js/footprint.js:227     field_A: lor ? S.lorFov * 1e4 : sim.fovA(),",
+          "js/holography.js:77     const sim = this.sim, S = sim.S, n = 256, c = 224, dx = sim.fovA() / c, L = n * dx;",
+          "js/holography.js:169     const sim = this.sim, S = sim.S, n = 128, c = 112, dx = sim.fovA() / c, N = S.nFocal;",
+          "js/holography.js:351   scaleBar(ctx, dst, sim.fovA(), dpr);",
+          "js/holography.js:413   scaleBar(ctx, dst, sim.fovA(), dpr);",
+          "js/lorentz.js:161   fovA() { return this.S.lorFov * 1e4 * this.S.profile.magCal; }",
+          "js/lorentz.js:165     const S = this.S, sim = this.sim, dx = this.fovA() / n, sp = MAGSPECS[S.magSpec];",
+          "js/lorentz.js:377   scaleBarUm(ctx, dst, sim.lor.fovA(), dpr);",
+          "js/lorentz.js:437   scaleBarUm(ctx, dst, sim.lor.fovA(), dpr);",
+          "js/main.js:1862     fovA: () => sim.fovA(),",
+          "js/main.js:1901     const sc = (S.mode === 'cbed' ? (S.cbedKind === 'lacbed' ? 440 : 60) : sim.fovA()) / w;",
+          "js/panel.js:173       const f = sim.fovA() * 0.05 * sens.stage;",
+          "js/panel.js:197       const f = sim.fovA() * 0.01;",
+          "js/render2d.js:256   scaleBar(ctx, dst, sim.fovA(), dpr);",
+          "js/render2d.js:257   if (!real(S)) specimenLabels(ctx, sim.spec, S, dst, sim.fovA(), dpr);",
+          "js/render2d.js:364   scaleBar(ctx, dst, sim.fovA(), dpr);",
+          "js/render2d.js:365   if (!real(S)) specimenLabels(ctx, sim.spec, S, dst, sim.fovA(), dpr);"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_0191hsEG6S2mB5dwkJTzityY",
+      "request": {
+        "file": "js/profile.js",
+        "start": 5,
+        "count": 20,
+        "why": "comment",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "5 \n6 export const PROFILE_FORMAT = 'tem-view-profile/1';\n7 \n8 // Presets are generic instrument classes, not specific commercial models.\n9 // Parameters per modality (all used by the simulation):\n10 //  optics (TEM, holography, in-line): dE, Cc, CsUnc, corrector, dVV, dII, convTEM\n11 //  imaging scale (TEM, STEM, maps): magCal = true / nominal field of view\n12 //  STEM: sourceSize (effective source at the specimen, Å FWHM), scanAspect (y/x pixel size), scanShear (°)\n13 //  diffraction, STEM detectors, 4D-STEM, CBED, Ronchigram: camLCal = true / nominal camera length;\n14 //    ellip / ellipAng: elliptical distortion of the projector lenses (fractional, °)\n15 //  EDS: edsFWHM (eV at Mn Kα)        holography: holoMu0 (fringe contrast as the overlap → 0), holoCoh (nm)\n16 const COMMON = {\n17   dVV: 1e-6, dII: 0.5e-6, brightness: 1e8, magCal: 1, camLCal: 1, ellip: 0, ellipAng: 0,\n18   sourceSize: 0.7, scanAspect: 1, scanShear: 0, edsFWHM: 128, holoMu0: 0.8, holoCoh: 25,\n19 };\n20 export const PRESETS = {\n21   generic200: {\n22     ...COMMON, name: 'Generic 200 kV, Schottky FEG, aberration corrector',\n23     gun: 'Schottky FEG', dE: 0.7, Cc: 1.2, CsUnc: 1.2, corrector: true, convTEM: 0.08,\n24   },"
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_01BTujUs6GSHfAiCivJUJ53N",
+      "request": {
+        "file": "js/calibrate.js",
+        "start": 304,
+        "count": 25,
+        "why": "result",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "304     let c = 1;\n305     if (i !== j) { const x = Math.abs(((a2.ang - a1.ang + 540) % 180)), y = Math.min(x, 180 - x); c = Math.cos((Math.round(y / th0) * th0 * Math.PI) / 180); }\n306     rows.push(f); rhs.push(c / (d * d));\n307   }\n308   let magCal, sh = 0, aspect = 1;\n309   if (rows.length >= 3) {\n310     const M = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], v = [0, 0, 0];\n311     rows.forEach((f, r) => { for (let i = 0; i < 3; i++) { v[i] += f[i] * rhs[r]; for (let j = 0; j < 3; j++) M[i][j] += f[i] * f[j]; } });\n312     const [g11, g12, g22] = solve3(M, v), det = g11 * g22 - g12 * g12;\n313     const n11 = g22 / det, n12 = -g12 / det, n22 = g11 / det;\n314     magCal = Math.sqrt(n11); sh = n12 / n11; aspect = Math.sqrt(Math.max(1e-6, n22 / n11 - sh * sh));\n315   } else magCal = (used.reduce((a, g) => a + Math.hypot(g.kx, g.ky), 0) / used.length) * d;\n316   dirs.used = used.length;\n317   const meanK = dirs.reduce((a, g) => a + Math.hypot(g.kx, g.ky), 0) / dirs.length;\n318   return {\n319     B, m, dk, r0, dirs, magCal, aspect, shear: (Math.atan(sh) * 180) / Math.PI,\n320     // isotropic estimate (TEM): mean peak radius against 1/d\n321     magIso: meanK * d, spread: Math.max(...dirs.map((g) => Math.hypot(g.kx, g.ky))) / Math.min(...dirs.map((g) => Math.hypot(g.kx, g.ky))) - 1,\n322     ps: logDisplay(PS, B, Math.min(c, Math.round(1.6 * r0))),\n323   };\n324 }\n325 function logDisplay(PS, B, R) { // central crop of the log power spectrum, for display\n326   const n = 2 * R, out = new Float32Array(n * n), c = B / 2;\n327   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) out[y * n + x] = Math.log(PS[(c - R + y) * B + c - R + x] + 1e-30);\n328   return { arr: out, n };"
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_01Gz69hb7XALKWub2KoRpqC4",
+      "request": {
+        "query": "magIso",
+        "why": "usage",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/calibrate.js:321     magIso: meanK * d, spread: Math.max(...dirs.map((g) => Math.hypot(g.kx, g.ky))) / Math.min(...dirs.map((g) => Math.hypot(g.kx, g.ky))) - 1,",
+          "js/calibui.js:176 ar.' : 'Sets the magnification calibration.', () => ({ type: 'lattice', magCal: stem ? r.magCal : r.magIso, scanAspect: stem ? r.aspect : null, scanShear: stem ? r.shear : null, d: data.lattice.dSp, source: data.lattice.source }));",
+          "js/calibui.js:178     ['Magnification calibration', `<b>${(stem ? r.magCal : r.magIso).toFixed(4)}</b> (true pixel ${(data.lattice.pixA * (stem ? r.magCal : r.magIso)).toFixed(4)} Å)`],"
+        ]
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_013t8MZzNiuwa1nywxRPmRGJ",
+      "request": {
+        "file": "js/calibui.js",
+        "start": 158,
+        "count": 22,
+        "why": "usage",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "158   if (d?.lattice) $('#cLat').value = d.lattice;\n159   $('#cKind').value = d?.kind ?? (S.mode === 'tem' ? 'tem' : 'stem');\n160   wireFile('image', () => {\n161     const kind = $('#cKind').value, mys = { magCal: +rnd(0.96, 1.04).toFixed(4), scanAspect: kind === 'stem' ? +rnd(0.97, 1.03).toFixed(4) : 1, scanShear: kind === 'stem' ? +rnd(-2.5, 2.5).toFixed(2) : 0 };\n162     const sim = scratchSim({ mode: kind, spec: 'sto', fov: 8, cx: -70, cy: 0, tiltX: 0, tiltY: 0, holder: 'room', tempSet: 293, corrector: true, csCor: 5, alpha: 22, objAp: 'none', ab: { A1: 0, A1a: 0, B2: 0, B2a: 0, A2: 0, A2a: 0, A3: 0, A3a: 0 }, df: kind === 'tem' ? -4 : 0 }, mys);\n163     let img;\n164     if (kind === 'tem') { sim.computeTEM(); img = sim.tem; } else { sim.computeSTEM(); img = sim.stemImg; }\n165     data.lattice = { data: noisy(img.img, 300), w: img.c, h: img.c, pixA: +(80 / img.c).toFixed(4), dSp: 2.761, lattice: 'square', kind, name: `simulated ${kind.toUpperCase()} image of SrTiO₃ [001], one grain`, source: 'simulated', truth: `magnification ${mys.magCal}${kind === 'stem' ? `, scan aspect ${mys.scanAspect}, shear ${mys.scanShear}°` : ''}` };\n166   });\n167   $('#cFit').addEventListener('click', () => run(() => {\n168     d.pixA = val('cPix'); d.dSp = val('cD'); d.lattice = $('#cLat').value; d.kind = $('#cKind').value;\n169     if (!(d.pixA > 0 && d.dSp > 0)) throw new Error('enter the nominal pixel size and the known spacing');\n170     res.lattice = { ...fitLattice(d.data, d.w, d.h, { pixA: d.pixA, d: d.dSp, lattice: d.lattice }), kind: d.kind };\n171   }, showLattice));\n172   if (res.lattice) showLattice();\n173 }\n174 function showLattice() {\n175   const r = res.lattice, stem = r.kind === 'stem';\n176   const ap = applyRow(stem ? 'Sets the magnification calibration and the STEM scan aspect and shear.' : 'Sets the magnification calibration.', () => ({ type: 'lattice', magCal: stem ? r.magCal : r.magIso, scanAspect: stem ? r.aspect : null, scanShear: stem ? r.shear : null, d: data.lattice.dSp, source: data.lattice.source }));\n177   $('#cOut').innerHTML = `<div class=\"cres\"><canvas id=\"cA\"></canvas><div>${table([\n178     ['Magnification calibration', `<b>${(stem ? r.magCal : r.magIso).toFixed(4)}</b> (true pixel ${(data.lattice.pixA * (stem ? r.magCal : r.magIso)).toFixed(4)} Å)`],\n179     ...(stem ? [['Scan aspect (y / x)', r.aspect.toFixed(4)], ['Scan shear', `${r.shear.toFixed(2)}°`]] : [['Anisotropy of the peaks', `${(r.spread * 100).toFixed(1)} %`]]),"
+      }
+    },
+    {
+      "round": 4,
+      "tool_id": "toolu_01G59s9TEdig9iUpPU4RgbA7",
+      "request": {
+        "edits": [
+          {
+            "file": "js/sim.js",
+            "old": "return this.S.fov * 10 * this.S.profile.magCal;",
+            "new": "return (this.S.fov * 10) / this.S.profile.magCal;"
+          },
+          {
+            "file": "js/lorentz.js",
+            "old": "return this.S.lorFov * 1e4 * this.S.profile.magCal;",
+            "new": "return (this.S.lorFov * 1e4) / this.S.profile.magCal;"
+          },
+          {
+            "file": "js/calibrate.js",
+            "old": "magCal = Math.sqrt(n11); sh",
+            "new": "magCal = 1 / Math.sqrt(n11); sh"
+          },
+          {
+            "file": "js/calibrate.js",
+            "old": "} else magCal = (used.reduce((a, g) => a + Math.hypot(g.kx, g.ky), 0) / used.length) * d;",
+            "new": "} else magCal = 1 / ((used.reduce((a, g) => a + Math.hypot(g.kx, g.ky), 0) / used.length) * d);"
+          },
+          {
+            "file": "js/calibrate.js",
+            "old": "magIso: meanK * d,",
+            "new": "magIso: 1 / (meanK * d),"
+          },
+          {
+            "file": "js/calibui.js",
+            "old": "(true pixel ${(data.lattice.pixA * (stem ? r.magCal : r.magIso)).toFixed(4)} Å)",
+            "new": "(true pixel ${(data.lattice.pixA / (stem ? r.magCal : r.magIso)).toFixed(4)} Å)"
+          },
+          {
+            "file": "js/profile.js",
+            "old": "magCal = true / nominal field of view",
+            "new": "magCal = true / nominal magnification (field of view = nominal / magCal)"
+          }
+        ],
+        "root_cause": "sim.fovA() and lorentz fovA() multiplied the nominal field of view by magCal (a pixel-size factor), contradicting the 'true/nominal magnification' label and camLCal convention. Now FOV = nominal/magCal; the lattice calibration fit is inverted to match.",
+        "why": "Make magCal scale image features proportional to magCal.",
+        "action": "apply_fix"
+      },
+      "result": {
+        "metric": 0.002007255706957922,
+        "within_tolerance": true,
+        "independent": {
+          "after": "PASS",
+          "checks": {
+            "witness": {
+              "metric": 0.001461265152016944,
+              "passed": true
+            },
+            "control": {
+              "metric": -0.0014838320171111086,
+              "passed": true
+            }
+          }
+        },
+        "controls": {
+          "b0daa69e": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "4d863e45": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "640f304d": {
+            "passed": 9,
+            "indices": [
+              3,
+              4,
+              5,
+              9,
+              10,
+              11,
+              15,
+              16,
+              17
+            ]
+          },
+          "7be8b253": {
+            "passed": 9,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "86dc2a69": {
+            "passed": 8,
+            "indices": [
+              0,
+              1,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "00b9e378": {
+            "passed": 4,
+            "indices": [
+              8,
+              9,
+              10,
+              11
+            ]
+          },
+          "2f1ff8f1": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "a7dd62b7": {
+            "passed": 22,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              21,
+              22
+            ]
+          },
+          "e44e630d": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "3c1ad1b1": {
+            "passed": 7,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          }
+        },
+        "passed": true,
+        "diff": "--- a/js/sim.js\n+++ b/js/sim.js\n@@ -154,7 +154,7 @@\n   convTEM() { return this.S.profile.convTEM * 1e-3; } // rad\n   infoLimit() { return P.infoLimit(this.lam, this.focalSpread()); } // Å\n   // true field of view, Å: the nominal value times the instrument's magnification calibration\n-  fovA() { return this.S.fov * 10 * this.S.profile.magCal; }\n+  fovA() { return (this.S.fov * 10) / this.S.profile.magCal; }\n   camLTrue() { return this.S.camL * this.S.profile.camLCal; } // mm\n   // ------------------------------------------------------------ specimen temperature (holder.js)\n   temp() { return specimenT(this.S.holder, this.S.tempSet, this.clock || 0) + (this.biasSt?.dT ?? 0); } // K, at the specimen (with the bias current's Joule heating)\n--- a/js/lorentz.js\n+++ b/js/lorentz.js\n@@ -158,7 +158,7 @@\n export class Lorentz {\n   constructor(sim) { this.sim = sim; this.stale = true; this.disp = null; }\n   get S() { return this.sim.S; }\n-  fovA() { return this.S.lorFov * 1e4 * this.S.profile.magCal; }\n+  fovA() { return (this.S.lorFov * 1e4) / this.S.profile.magCal; }\n \n   // the specimen's exit wave: amplitude and phase (magnetic + electrostatic), and the true induction\n   wave(n) {\n--- a/js/calibrate.js\n+++ b/js/calibrate.js\n@@ -311,14 +311,14 @@\n     rows.forEach((f, r) => { for (let i = 0; i < 3; i++) { v[i] += f[i] * rhs[r]; for (let j = 0; j < 3; j++) M[i][j] += f[i] * f[j]; } });\n     const [g11, g12, g22] = solve3(M, v), det = g11 * g22 - g12 * g12;\n     const n11 = g22 / det, n12 = -g12 / det, n22 = g11 / det;\n-    magCal = Math.sqrt(n11); sh = n12 / n11; aspect = Math.sqrt(Math.max(1e-6, n22 / n11 - sh * sh));\n-  } else magCal = (used.reduce((a, g) => a + Math.hypot(g.kx, g.ky), 0) / used.length) * d;\n+    magCal = 1 / Math.sqrt(n11); sh = n12 / n11; aspect = Math.sqrt(Math.max(1e-6, n22 / n11 - sh * sh));\n+  } else magCal = 1 / ((used.reduce((a, g) => a + Math.hypot(g.kx, g.ky), 0) / used.length) * d);\n   dirs.used = used.length;\n   const meanK = dirs.reduce((a, g) => a + Math.hypot(g.kx, g.ky), 0) / dirs.length;\n   return {\n     B, m, dk, r0, dirs, magCal, aspect, shear: (Math.atan(sh) * 180) / Math.PI,\n     // isotropic estimate (TEM): mean peak radius against 1/d\n-    magIso: meanK * d, spread: Math.max(...dirs.map((g) => Math.hypot(g.kx, g.ky))) / Math.min(...dirs.map((g) => Math.hypot(g.kx, g.ky))) - 1,\n+    magIso: 1 / (meanK * d), spread: Math.max(...dirs.map((g) => Math.hypot(g.kx, g.ky))) / Math.min(...dirs.map((g) => Math.hypot(g.kx, g.ky))) - 1,\n     ps: logDisplay(PS, B, Math.min(c, Math.round(1.6 * r0))),\n   };\n }\n--- a/js/calibui.js\n+++ b/js/calibui.js\n@@ -175,7 +175,7 @@\n   const r = res.lattice, stem = r.kind === 'stem';\n   const ap = applyRow(stem ? 'Sets the magnification calibration and the STEM scan aspect and shear.' : 'Sets the magnification calibration.', () => ({ type: 'lattice', magCal: stem ? r.magCal : r.magIso, scanAspect: stem ? r.aspect : null, scanShear: stem ? r.shear : null, d: data.lattice.dSp, source: data.lattice.source }));\n   $('#cOut').innerHTML = `<div class=\"cres\"><canvas id=\"cA\"></canvas><div>${table([\n-    ['Magnification calibration', `<b>${(stem ? r.magCal : r.magIso).toFixed(4)}</b> (true pixel ${(data.lattice.pixA * (stem ? r.magCal : r.magIso)).toFixed(4)} Å)`],\n+    ['Magnification calibration', `<b>${(stem ? r.magCal : r.magIso).toFixed(4)}</b> (true pixel ${(data.lattice.pixA / (stem ? r.magCal : r.magIso)).toFixed(4)} Å)`],\n     ...(stem ? [['Scan aspect (y / x)', r.aspect.toFixed(4)], ['Scan shear', `${r.shear.toFixed(2)}°`]] : [['Anisotropy of the peaks', `${(r.spread * 100).toFixed(1)} %`]]),\n     ['Peaks used', `${r.dirs.used} of ${r.dirs.length} directions`]])}</div></div>${ap.html}`;\n   const q = fitCanvas($('#cA')), ps = r.ps, [lo, hi] = range(ps.arr, 0.3, 0.999);\n--- a/js/profile.js\n+++ b/js/profile.js\n@@ -8,7 +8,7 @@\n // Presets are generic instrument classes, not specific commercial models.\n // Parameters per modality (all used by the simulation):\n //  optics (TEM, holography, in-line): dE, Cc, CsUnc, corrector, dVV, dII, convTEM\n-//  imaging scale (TEM, STEM, maps): magCal = true / nominal field of view\n+//  imaging scale (TEM, STEM, maps): magCal = true / nominal magnification (field of view = nominal / magCal)\n //  STEM: sourceSize (effective source at the specimen, Å FWHM), scanAspect (y/x pixel size), scanShear (°)\n //  diffraction, STEM detectors, 4D-STEM, CBED, Ronchigram: camLCal = true / nominal camera length;\n //    ellip / ellipAng: elliptical distortion of the projector lenses (fractional, °)\n"
+      }
+    }
+  ],
+  "attempts": 1,
+  "lock": "7d9b31e489feb00d406f4453fb0ce056af168b2960e3fcba0de32088d66a2746",
+  "finished": true,
+  "sha256": "344bf1bc67a475ab251ee50ebf1a124542c15ee78295d8d822376611712bae29"
+}

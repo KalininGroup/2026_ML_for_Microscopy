@@ -1,0 +1,65 @@
+{
+  "key": "opus-90",
+  "pin": "54f8bba11a448ea0872020695580ede2923d27b8",
+  "trace": "opus.json",
+  "trace_seal": "29f19470ec365b1aa9c38671b1b687ddb44e578614b6e78f008e6d2e8cdd7aca",
+  "review": "opus-90.json",
+  "review_seal": "9e951fe82213fbe27c757508a6511a379d6f894fe0679119a4a238b02a175c42",
+  "turn": 90,
+  "registration": {
+    "title": "CBED disk radius scales with convergence semi-angle (fixed camera length)",
+    "domain": "probe",
+    "citation_id": "35704972",
+    "physical_law": "CBED disks have angular radius α; at fixed camera length the disk radius in px ∝ α, while disk spacing (2θ_B ∝ λ/d) stays fixed",
+    "prediction": "Central-disk radius ratio r(α=8)/r(α=4) = 2.0, disk-center spacing ratio 1.0; metric = r8/r4/2 − 1, tolerance 0.1",
+    "tolerance": 0.1,
+    "sampling_control": "Si [110], 50 nm, camera length fixed; disk radius from central-disk edge (half-max of radial profile about the brightest disk center); spacing from 111 disk positions; small α avoids disk overlap.",
+    "why": "Ronchigram ignored α; check CBED, which uses the same knob.",
+    "action": "register_hypothesis"
+  },
+  "finding": {
+    "hypothesis_id": "H26",
+    "title": "CBED ignores convergence_mrad: disks keep a fixed size (~4 mrad) at α=4 and α=8 mrad, patterns bit-identical",
+    "expected_vs_observed": "Expected: CBED disks have angular radius α, so at fixed camera length doubling α from 4 to 8 mrad should double the disk radius. Disk spacing stays fixed (Si 111: 2θ_B = λ/d = 8.0 mrad at 200 kV), so at α=8 mrad the 111 disks should just touch the central disk. Metric r8/r4/2 − 1 should be 0. Observed (Si [110], 50 nm, L=1000 mm): state() reads back α=4 and 8, but the half-max radius of the central disk is 12 px in both cases. The radial profiles are identical, and the 111 disk-centre distances are identical at 35.4–36.8 px. Metric −0.50. Calibrating with the 111 spacing, the disk edge at ~17–18 px corresponds to ≈3.9 mrad whatever α is set to. meta.calibration is empty. This is the same disconnect between convergence_mrad and the displayed pattern as the accepted Ronchigram issue (H19), extended to CBED.",
+    "impact": "The CBED convergence angle is the key experimental choice: Kossel–Möllenstedt vs Kossel (overlapping) patterns, thickness determination from K-M fringes, which depends on disk size, and LACBED/HOLZ line visibility. A user changing α sees no change, and the state reports an α that isn't the one used. Thickness or Cs/strain analyses that assume the set α would be wrong. Fix: render CBED disks with radius α at the current camera-length scale, and report mrad_per_px in meta.calibration.",
+    "citations": [
+      "35704972"
+    ],
+    "repro_code": "out={}; pats={}\nfor al in [4,8]:\n    tem.set(mode='cbed',specimen='si',zone_axis=[1,1,0],thickness_nm=50,convergence_mrad=al,camera_length_mm=1000,kV=200)\n    a=tem.acquire(); p=np.array(a.arrays['pattern'],float); N=p.shape[0]; pats[al]=p\n    y,x=np.indices(p.shape); r=np.hypot(y-N//2,x-N//2); rb=np.rint(r).astype(np.int64)\n    prof=np.bincount(rb.ravel(),p.ravel())/np.maximum(np.bincount(rb.ravel()),1)\n    i=np.argmax(prof<0.5*prof[:3].mean()); out[al]=i\n    print('alpha set',al,'state',tem.state()['convergence_mrad'],'disk half-max radius px',i,'calib',a.meta['calibration'])\nprint('bit-identical',np.array_equal(pats[4],pats[8]))\nmetric=float(out[8]/out[4]/2-1)",
+    "why": "Convergence-angle knob has no effect in CBED either.",
+    "action": "submit_finding"
+  },
+  "tolerance": 0.1,
+  "tests": {
+    "witness": {
+      "code": "def edge(p):\n    N=p.shape[0]; y,x=np.indices(p.shape); r=np.hypot(y-(N-1)/2,x-(N-1)/2); rb=np.rint(r).astype(np.int64)\n    prof=np.bincount(rb.ravel(),p.ravel())/np.maximum(np.bincount(rb.ravel()),1)\n    seg=prof[:20]; m=seg.max(); idx=np.where(seg>0.5*m)[0]; return int(idx.max())+0.5, prof\nout={}; P={}\nfor al in [3,6]:\n    tem.set(mode='cbed',specimen='si',zone_axis=[1,1,0],thickness_nm=100,convergence_mrad=al,camera_length_mm=600,kV=200)\n    a=tem.acquire(); p=np.array(a.arrays['pattern'],float); P[al]=p\n    e,prof=edge(p); out[al]=e\n    print(al,tem.state()['convergence_mrad'],e,np.round(prof[:20]/prof[:20].max(),2))\nprint('identical',np.array_equal(P[3],P[6]))\nmetric=float(out[6]/out[3]/2-1)",
+      "tolerance": 0.1,
+      "expected": -0.5
+    },
+    "control": {
+      "code": "def edge(p):\n    N=p.shape[0]; y,x=np.indices(p.shape); r=np.hypot(y-(N-1)/2,x-(N-1)/2); rb=np.rint(r).astype(np.int64)\n    prof=np.bincount(rb.ravel(),p.ravel())/np.maximum(np.bincount(rb.ravel()),1)\n    m=prof[:30].max(); k=int(np.argmax(prof[3:]<0.1*m))+3\n    return k-0.5, prof\nout={}\nfor L in [600,1200]:\n    tem.set(mode='cbed',specimen='si',zone_axis=[1,1,0],thickness_nm=100,convergence_mrad=4,camera_length_mm=L,kV=200)\n    a=tem.acquire(); p=np.array(a.arrays['pattern'],float)\n    e,prof=edge(p); out[L]=e; print(L,e)\nmetric=float(out[1200]/out[600]/2-1)",
+      "tolerance": 0.1,
+      "expected": 0.023809523809523725
+    },
+    "submission": {
+      "code": "out={}; pats={}\nfor al in [4,8]:\n    tem.set(mode='cbed',specimen='si',zone_axis=[1,1,0],thickness_nm=50,convergence_mrad=al,camera_length_mm=1000,kV=200)\n    a=tem.acquire(); p=np.array(a.arrays['pattern'],float); N=p.shape[0]; pats[al]=p\n    y,x=np.indices(p.shape); r=np.hypot(y-N//2,x-N//2); rb=np.rint(r).astype(np.int64)\n    prof=np.bincount(rb.ravel(),p.ravel())/np.maximum(np.bincount(rb.ravel()),1)\n    i=np.argmax(prof<0.5*prof[:3].mean()); out[al]=i\n    print('alpha set',al,'state',tem.state()['convergence_mrad'],'disk half-max radius px',i,'calib',a.meta['calibration'])\nprint('bit-identical',np.array_equal(pats[4],pats[8]))\nmetric=float(out[8]/out[4]/2-1)",
+      "tolerance": 0.1,
+      "expected": -0.5
+    }
+  },
+  "before": {
+    "witness": {
+      "metric": -0.5,
+      "stdout": "3 3 10.5 [0.   0.4  0.37 0.45 0.56 0.66 0.76 0.87 0.93 1.   0.88 0.   0.   0.\n 0.   0.   0.   0.   0.01 0.01]\n6 6 10.5 [0.   0.4  0.37 0.45 0.56 0.66 0.76 0.87 0.93 1.   0.88 0.   0.   0.\n 0.   0.   0.   0.   0.01 0.01]\nidentical True\n"
+    },
+    "control": {
+      "metric": 0.023809523809523725,
+      "stdout": "600 10.5\n1200 21.5\n"
+    },
+    "submission": {
+      "metric": -0.5,
+      "stdout": "alpha set 4 state 4 disk half-max radius px 12 calib {}\nalpha set 8 state 8 disk half-max radius px 12 calib {}\nbit-identical True\n"
+    }
+  },
+  "sha256": "fd162e6b2f9ab6430ff05846772f4070f9ab1d6fe728a8b9b5f4b4426a04d18a"
+}

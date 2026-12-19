@@ -1,0 +1,17 @@
+import sys, time, json
+sys.path.insert(0, "repo/kit")
+import numpy as np, temview_kit as tk
+m = tk.connect()
+m.set(kV=200)
+info = m.challenge("corrector-ronch", seed=3)
+print(json.dumps(info)[:600])
+t=time.time(); a = m.acquire(); print("acq", time.time()-t)
+print(a.arrays.keys(), {k: v.shape for k, v in a.arrays.items()})
+print(json.dumps(a.meta, default=str)[:1500])
+print(m.reveal())
+print(m.state())
+img = a.image; print(img.dtype, img.min(), img.max(), img.mean())
+a2 = m.acquire(); print("repeat identical:", np.array_equal(a2.image, img))
+np.save("p11/ronch_seed3.npy", img)
+json.dump(m.reveal(), open("p11/ronch_seed3_reveal.json","w"))
+print(m.score())

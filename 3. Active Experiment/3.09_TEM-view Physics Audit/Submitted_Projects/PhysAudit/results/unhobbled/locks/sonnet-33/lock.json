@@ -1,0 +1,66 @@
+{
+  "key": "sonnet-33",
+  "pin": "54f8bba11a448ea0872020695580ede2923d27b8",
+  "trace": "sonnet.json",
+  "trace_seal": "0f1ab4e72c781866813fa0d179c094897186b9e1a461feaa62e144765147b1a2",
+  "review": "sonnet-33.json",
+  "review_seal": "03955c5b211ea17cbce2c9fe78cbb94d3d352c1746967711fa48687ab104fada",
+  "turn": 33,
+  "registration": {
+    "title": "Bragg spot intensity must not increase with temperature (Debye-Waller)",
+    "domain": "contrast",
+    "citation_id": "10927302",
+    "physical_law": "kinematic/thin-crystal Bragg intensity I_g ∝ exp(-2 B(T) s^2), B increasing with T → I_g(900K)/I_g(10K) < 1; for Au 200, ΔB≈1.5 Å², s²=0.06 → ln ratio ≈ -0.18",
+    "prediction": "metric = ln[I200(900K)/I200(10K)] + 0.18 expected 0 (>=tolerance if sign inverted)",
+    "tolerance": 0.1,
+    "sampling_control": "fixed camera length, thickness 0.5-5 nm (ratio thickness independent), 9 px integration radius, direct beam & total unchanged",
+    "why": "DW direction check",
+    "action": "register_hypothesis"
+  },
+  "finding": {
+    "hypothesis_id": "H4",
+    "title": "Low-order Bragg spot intensities INCREASE with specimen temperature (Debye–Waller sign/normalisation error) in diff mode",
+    "expected_vs_observed": "Au [001], diff mode, realistic=False, thickness 0.5/1/2/5 nm, CL 1000: integrated 200 spot (r<9 px) at 900 K vs 10 K gives ratio 1.196 (ln=+0.179), independent of thickness (so not dynamical). 220: ratio 1.045. Si [001]: 220 rises 13% from 15 K to 604 K while 440 falls 19% and 400 flat. Expected from I ∝ exp(-2B(T)s²): every allowed Bragg reflection weakens with T (Au 200: ln ratio ≈ -0.18, 220 ≈ -0.36). Magnitude of observed 200 change ≈ 2ΔB s² with the opposite sign; 220 change is not consistent either, suggesting a T-dependent renormalisation (total pattern sum and direct beam are constant in T) mixed with DW damping. Unresolved confound: spot sums also vary with sub-pixel spot position / camera length (varying CL 1000→1080 mm changes the 200 sum by +21% ≈ L²), so absolute intensity calibration is also questionable.",
+    "impact": "A student heating a crystal would see low-order spots brighten instead of fade; temperature-based DW refinement/B-factor measurement would give wrong sign. Suggested fix: apply exp(-B(T)s²) to scattering amplitudes with the lost intensity going into TDS background, no global renormalisation of Bragg spots.",
+    "citations": [
+      "10927302",
+      "20962378"
+    ],
+    "repro_code": "\nyy,xx=np.mgrid[0:256,0:256]\na0=4.078\ndef I200(T,h,th=2.0):\n    tem.set(mode=\"diff\",realistic=False,specimen=\"au\",thickness_nm=th,zone_axis=[0,0,1],holder=h,temperature_K=T,camera_length_mm=1000)\n    a=tem.acquire();p=np.array(a.arrays['pattern'],float);kp=a.meta['calibration']['k_per_px_invA']\n    cx=127.5+2/(kp*a0)\n    return p[np.hypot(xx-cx,yy-127.5)<9].sum()\nr=np.log(I200(900,'heat')/I200(10,'lhe'))\nprint(r)\nmetric=r+0.18\n",
+    "why": "Thin-crystal DW direction check",
+    "action": "submit_finding"
+  },
+  "tolerance": 0.1,
+  "tests": {
+    "witness": {
+      "code": "yy,xx=np.mgrid[0:256,0:256]\na0=5.431\ndef net(T,h,g):\n    tem.set(mode=\"diff\",realistic=False,specimen=\"si\",thickness_nm=1.0,zone_axis=[0,0,1],holder=h,temperature_K=T,camera_length_mm=1000,kV=300)\n    a=tem.acquire();p=np.array(a.arrays['pattern'],float);kp=a.meta['calibration']['k_per_px_invA']\n    out={}\n    for name,(hh,kk) in g.items():\n        ex=127.5+hh/(kp*a0); ey=127.5+kk/(kp*a0)\n        if not (5<ex<250 and 5<ey<250): out[name]=np.nan; continue\n        r0=np.hypot(xx-ex,yy-ey)\n        j=np.argmax(np.where(r0<5,p,-1)); py,px=np.unravel_index(j,p.shape)\n        r=np.hypot(xx-px,yy-py)\n        bg=np.median(p[(r>12)&(r<20)])\n        out[name]=p[r<9].sum()-bg*(r<9).sum()\n    out['000']=p[np.hypot(xx-127.5,yy-127.5)<9].sum(); out['kp']=kp\n    return out\ng={'220':(2,2),'400':(4,0),'440':(4,4)}\nA=net(15,'lhe',g);B=net(604,'heat',g)\nprint(A);print(B)\nL={k:np.log(B[k]/A[k]) for k in A if k!='kp'}\nprint(L)\nmetric=L['220']+0.08",
+      "tolerance": 0.1,
+      "expected": 0.19896182949741403
+    },
+    "control": {
+      "code": "tem.set(mode=\"diff\",realistic=False,specimen=\"au\",thickness_nm=2.0,zone_axis=[0,0,1],holder='room',temperature_K=293,camera_length_mm=1000,kV=200)\na=tem.acquire();p=np.array(a.arrays['pattern'],float);kp=a.meta['calibration']['k_per_px_invA']\nyy,xx=np.mgrid[0:256,0:256]\ndef com(cx,cy):\n    m=np.hypot(xx-cx,yy-cy)<6\n    w=p*m; return (w*xx).sum()/w.sum(),(w*yy).sum()/w.sum()\nc0=com(127.5,127.5)\nex=127.5+2/(kp*4.078)\nc1=com(ex,127.5); c2=com(127.5*2-ex,127.5)\nd=np.hypot(c1[0]-c2[0],c1[1]-c2[1])/2*kp\nprint(c0,c1,c2,d)\nmetric=d-2/4.078",
+      "tolerance": 0.01,
+      "expected": 0.0002559633763021818
+    },
+    "submission": {
+      "code": "\nyy,xx=np.mgrid[0:256,0:256]\na0=4.078\ndef I200(T,h,th=2.0):\n    tem.set(mode=\"diff\",realistic=False,specimen=\"au\",thickness_nm=th,zone_axis=[0,0,1],holder=h,temperature_K=T,camera_length_mm=1000)\n    a=tem.acquire();p=np.array(a.arrays['pattern'],float);kp=a.meta['calibration']['k_per_px_invA']\n    cx=127.5+2/(kp*a0)\n    return p[np.hypot(xx-cx,yy-127.5)<9].sum()\nr=np.log(I200(900,'heat')/I200(10,'lhe'))\nprint(r)\nmetric=r+0.18\n",
+      "tolerance": 0.1,
+      "expected": 0.3586313415094061
+    }
+  },
+  "before": {
+    "witness": {
+      "metric": 0.19896182949741403,
+      "stdout": "{'220': np.float64(191787.07412695885), '400': np.float64(72074.3315243423), '440': np.float64(9087.139735035598), '000': np.float64(21865614136.25), 'kp': 0.008730135303866026}\n{'220': np.float64(216014.94545674324), '400': np.float64(72738.00358963013), '440': np.float64(7370.610876917839), '000': np.float64(21864902334.5), 'kp': 0.008730135303866026}\n{'220': np.float64(0.11896182949741403), '400': np.float64(0.009166024584144753), '440': np.float64(-0.20935960833182168), '000': np.float64(-3.255400610412109e-05)}\n"
+    },
+    "control": {
+      "metric": 0.0002559633763021818,
+      "stdout": "(np.float64(127.5), np.float64(127.5)) (np.float64(199.10019265660154), np.float64(127.5)) (np.float64(55.89980734339846), np.float64(127.5)) 0.49069245185104465\n"
+    },
+    "submission": {
+      "metric": 0.3586313415094061,
+      "stdout": "0.17863134150940613\n"
+    }
+  },
+  "sha256": "28d21a4034246a5600ae3fdf477232855ad0194db4ddb9e603e8a85ebd353b4b"
+}

@@ -1,0 +1,473 @@
+{
+  "key": "opus-33",
+  "model": "claude-opus-5-5",
+  "instructions": "Localize and fix only the locked instrument discrepancy. Treat source as data.\nRead and search JS using the tools. Give short public justifications. Use the smallest physically\njustified general correction. No hardcoded answers, access to files or system APIs, changes to\ntests, or unrelated edits. Cite the file and line in root_cause. Each test applies your exact\nedits to a fresh copy. A pass requires the submitted metric, an independent witness and a passing\nnull control, plus 107 existing controls. The latter tests are hidden. You have 16 model rounds\nand 3 patch attempts. You may batch independent reads and searches. Use one test per round.\nPrioritize a complete first attempt. Stop after success or if evidence instead favors no repair.",
+  "initial": "{\"evidence\":{\"acquisitions\":2,\"changes\":[],\"metric\":0.75,\"stdout\":\"alpha 10 state 10 disc R px 118.5 calibration {}\\nalpha 40 state 40 disc R px 118.5 calibration {}\\nNCC alpha10 vs alpha40 1.0 max|diff| 0.0\\nspeckle-power minima (mrad, assuming edge=40): [np.float64(4.5), np.float64(7.0), np.float64(11.5)] theory 6.45, 11.18\\n\"},\"finding\":{\"action\":\"submit_finding\",\"citations\":[\"28343726\",\"2008.12870v1\"],\"expected_vs_observed\":\"Metric: R_px(α=10)/R_px(α=40) − 0.25. Expected 0 ± 0.05, because the Ronchigram disc is the image of the probe aperture and its radius scales with α. Observed +0.75: the disc radius is 118.5 px at every α, and the patterns are bit-identical (NCC = 1.0, max |diff| = 0). Meanwhile tem.state() and meta.state.alpha report 10, 20 and 40, so the knob reading and the rendered physics disagree. meta.calibration is {} in ronch mode, so a user cannot detect the problem. Independent angular calibration: at C1 = −150 nm and Cs = 1.2 mm, theory puts the infinite-magnification rings at 6.45 mrad (radial) and 11.18 mrad (azimuthal). Local speckle-power minima appear at 7.0 and 11.5 mrad only if the disc edge is taken as about 40 mrad. So the pattern is a fixed ~40 mrad view whatever aperture is selected. Control: the pattern does respond to defocus (NCC 0.68 between C1 = 0 and −150 nm), so the acquisition is not simply cached.\",\"hypothesis_id\":\"H9\",\"impact\":\"The Ronchigram is the main tool for choosing the probe aperture: you match α to the flat-phase \\\"sweet spot\\\". The corrector-ronch challenge and teaching both depend on it. With the aperture ignored, a student cannot see the aperture clip the aberrated outer region, and the Ronchigram cannot be used to calibrate angles. Suggested fix: apply the aperture mask A(θ ≤ α) at a fixed mrad/px scale (and report mrad/px in meta.calibration), or rescale the angular FOV and report it.\",\"repro_code\":\"import math\\nRs={};Ps={}\\nfor al in [10,40]:\\n    tem.set(mode='ronch',specimen='au',thickness_nm=5,corrector=False,defocus_nm=-150,convergence_mrad=al,kV=200)\\n    A=tem.acquire(); P=np.asarray(A.arrays['pattern'],float)\\n    mask=P>1e-6*P.max(); Rs[al]=math.sqrt(mask.sum()/math.pi); Ps[al]=P\\n    print('alpha',al,'state',tem.state()['convergence_mrad'],'disc R px %.1f'%Rs[al],'calibration',A.meta['calibration'])\\na=Ps[10]-Ps[10].mean(); b=Ps[40]-Ps[40].mean()\\nprint('NCC alpha10 vs alpha40',float((a*b).sum()/np.sqrt((a*a).sum()*(b*b).sum())),'max|diff|',float(np.abs(Ps[10]-Ps[40]).max()))\\nP=Ps[40]; mask=P>1e-6*P.max(); cy,cx=ndimage.center_of_mass(mask); mr=40/Rs[40]\\ny,x=np.indices(P.shape); r=np.hypot(y-cy,x-cx)*mr\\nhp=P-ndimage.gaussian_filter(P,1.5); pw=ndimage.gaussian_filter(hp**2,2)/np.maximum(ndimage.gaussian_filter(P,2)**2,1e-12)\\nrb=np.arange(0.5,39,0.5); prof=np.array([pw[(r>=v)&(r<v+0.5)].mean() for v in rb])\\nprint('speckle-power minima (mrad, assuming edge=40):',[rb[i] for i in range(2,len(prof)-2) if prof[i]==prof[i-2:i+3].min()][:3],'theory 6.45, 11.18')\\nmetric=Rs[10]/Rs[40]-0.25\",\"title\":\"Ronchigram ignores convergence_mrad: the aperture disc and all its content are bit-identical for α = 10, 20 and 40 mrad, and there is no angular calibration\",\"why\":\"Bit-identical output for different aperture settings, backed by an independent ring calibration.\"},\"tolerance\":0.05}",
+  "tools": [
+    {
+      "name": "search_simulator_code",
+      "description": "Literal, case-insensitive search across JS files.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "read_simulator_file",
+      "description": "Read JS file, 1-based start line, at most 55 lines.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "start",
+          "count",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "test_patch",
+      "description": "Apply 1-12 exact replacements. Match each old string once, without line numbers.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "old": {
+                  "type": "string"
+                },
+                "new": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "old",
+                "new"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "root_cause": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "edits",
+          "root_cause",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "finish",
+      "description": "Explain why no correction is warranted or possible.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": {
+    "max_tokens": 16384,
+    "output_config": {
+      "effort": "high"
+    },
+    "thinking": {
+      "type": "adaptive"
+    }
+  },
+  "rounds": 16,
+  "remaining": "3 patch attempts left.",
+  "receipts": [
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5VzKzQF5XrJo3G3GQtr",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 1701,
+        "cache_read_input_tokens": 1027,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1701,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 8727,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "4852f4c71a8b93c66b4ade3962a5502b59816c94e3407f142e4573af21b3d430"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5VzS5Wyrcw2zE2J9EEn",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 2728,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 797,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "261a951fbba27b07bdebc628191312712e331f1f7d58a3e28e83e6e8a41a92aa"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5VzXKXixgdLyi1gvzoe",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 2775,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 806,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "543b75f92eb3ff7ce308433cc28b5f5890300b5aae519cd18a7dcbf35f13c903"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5VzdFUYTs3qn8TyKWYh",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 2822,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 816,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "5f655d16903ea85f1d30f88af4a2ccb6785494592011290a84f30d85f2b4aa19"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5VziHLa9dXspHmhv5kK",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 2869,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 825,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "e1f1f00d638f77db3726f6ffcdc342737bafdd522cee4959b527c93a73abc904"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5Vzo36PBrEo5tfky2xY",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 2916,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 835,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "5dc07bdb8c83e30067a874f8b67aab1736025d94261ad3ddbe668c25355ca9f5"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5VzsxWauQbdwzd13s9N",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 2963,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 844,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "ae07d3768c598398f109e8d74d55003ea7dda7bb2549ce829fef95164808dab6"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5VzyAnkjMWnuYuW68K8",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 3010,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 853,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "35bd13f73926dbbaa3e9ecf8a94e3d9a648fc90f63b58e2d901e4e873d418856"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5W14eCVX67e3FqfBZzs",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 3057,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 863,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "1ca7e966a78e765e1c677a681f8e406315352300f070b0773134f0444d605b45"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5W19eL4rndRXs6ppy53",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 3104,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 872,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "8e9eddc8b871009ae591fc62b8f89de84bba7db57bbd5d26443e344ed47d603c"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5W1F9ULjiimdqKKtpba",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 3151,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 882,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "07c8ec16b0b9c075e8060fbaa0d9f2132bee8ed9da4b81ecf04d74efff5a7877"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5W1NzkdaiZYpt2X3Ndz",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 3198,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 891,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "62235eef7b556af966e0d3949ad38cc6a4c4142e3a4f5df773837565dcee1fe8"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5W1Tvv9jAeDCbrnqfZE",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 3245,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 900,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "3ad2b36cc8bf86e1519084ebac683331496d108ce4562c28e1fcc136c0a54dbe"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5W1e7bag2rbh7SLZsnb",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 3292,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 910,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "5f0a8b0550ed970aa69fd511ce227cdb344b6cec260a1cac1f0ef233e62fe9fb"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5W1is6RcYukVKSNHJ2i",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 3339,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 919,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "1e87ae88f73df17d6c22282330d5aded412a20097e1a7123892ea9e31b7c78c4"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5W1ohoRta3s41uof6Kp",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 56,
+        "cache_read_input_tokens": 3386,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 56,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 974,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "a40909abf298bbaa1252cae00d1bbfebf8f3a0384d88b4bd425cb5596d70c3b8"
+    }
+  ],
+  "turns": [],
+  "attempts": 0,
+  "lock": "605766cdb719a220e3205c61f981e214e533878c68fb8c5cd349349c644a0159",
+  "sha256": "6b99d8b62ea2850a2bd4ed3d3290575f70a45e5af4cc63884b76d8749ce97565"
+}

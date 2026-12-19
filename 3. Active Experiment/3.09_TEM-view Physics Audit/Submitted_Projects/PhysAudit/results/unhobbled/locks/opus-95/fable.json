@@ -1,0 +1,654 @@
+{
+  "schema": "unhobbled-repair-v3",
+  "transport": "native_tools",
+  "key": "opus-95",
+  "model": "claude-fable-5-2",
+  "instructions": "You are a scientific software engineer fixing a verified physics or calibration bug in the\nopen-source TEM-view electron microscope simulator (JavaScript, under `js/`).\n\nAn independent black-box audit and peer review have confirmed the discrepancy described in the user message.\nWorkflow:\n1. Use `search_simulator_code` and `read_simulator_file` to find the relevant calculation or export in `js/`.\n2. Diagnose the root cause (citing file and line numbers).\n3. Submit a minimal, general, physically justified edit via `apply_fix`. Each call tests your edit on a\n   clean copy of TEM-view against the finding's reproduction, the independent witness and null control,\n   and the simulator regression suite.\n4. You have up to 16 rounds and 3 patch attempts. Batch independent searches/reads when convenient.\n5. Stop after a passing patch, OR call `finish` if reading the code shows the optical behavior is\n   intentional and only documentation/metadata (or no code edit) is appropriate.",
+  "initial": "{\"bug_title\":\"4D-STEM knob/state mismatch: convergence_mrad set in 4d mode goes to a hidden alpha4d, while state() keeps reporting 22 mrad\",\"expected_vs_observed\":\"Expected: after tem.set(mode='4d', convergence_mrad=8), state()['convergence_mrad'] should read back the semi-angle actually used, which is 8 mrad. The datacube's BF disk confirms this: 3.5 px × 2.177 mrad/px = 7.6 mrad, and 16.3 mrad when set to 16. Observed: state()['convergence_mrad'] = 22 in both cases, still the STEM-mode value. The value actually used lives only in an internal field alpha4d (8 or 16), visible in the exported meta state string but not in the public state. Metric = 22 − 7.62 = +14.4 mrad. After switching to stem mode the state still says 22. This contrasts with ronch and CBED, where state echoes the setting but the data ignore it (accepted findings H19 and H26). In 4d the data follow the setting and the state doesn't.\",\"impact\":\"Scripts and logs that record state() report the wrong probe semi-angle for every 4D-STEM dataset. Any downstream analysis that takes α from state (virtual-detector design, ptychography, DPC/CoM calibration, dose per mrad²) is off by a factor of ~3 at the default 4D α (12 vs 22 mrad). Users can't see the mismatch without measuring the BF disk. Fix: have state() report the mode-specific α (alpha4d in 4d mode), or unify convergence_mrad across stem, 4d, cbed and ronch, and put the probe semi-angle in the 4D meta.calibration.\",\"measured_before_metric\":14.380383915793049,\"reproduction_script\":\"def bf(al):\\n    tem.set(mode='4d',specimen='au',convergence_mrad=al,kV=200)\\n    a=tem.acquire(); d=np.array(a.arrays['datacube'],float).mean(axis=(0,1)); cal=a.meta['calibration']\\n    cy,cx=ndimage.center_of_mass(d); y,x=np.indices(d.shape); r=np.hypot(y-cy,x-cx); rb=np.rint(r*2).astype(np.int64)\\n    prof=np.bincount(rb.ravel(),d.ravel())/np.maximum(np.bincount(rb.ravel()),1)\\n    ok=np.bincount(rb.ravel())>0; rr=(np.arange(len(prof))/2)[ok]; pf=prof[ok]\\n    rad=rr[np.argmax(pf<0.5*pf[:3].mean())]*cal['detector_mrad_per_px']\\n    ms=str(a.meta['state']); j=ms.find('alpha4d')\\n    return tem.state()['convergence_mrad'],rad,ms[j:j+14]\\ns8,m8,h=bf(8)\\nprint('set 8: state',s8,'hidden',h,'measured BF semi-angle',round(m8,2))\\nmetric=float(s8-m8)\",\"reproduction_stdout\":\"set 8: state 22 hidden alpha4d': 8, ' measured BF semi-angle 7.62\\n\",\"tolerance\":1.0}",
+  "tools": [
+    {
+      "name": "search_simulator_code",
+      "description": "Case-insensitive literal search across JavaScript files under js/.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "read_simulator_file",
+      "description": "Read lines from a JavaScript file under js/ (1-based start line, up to 55 lines).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "start",
+          "count",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "apply_fix",
+      "description": "Apply 1-12 exact text replacements to js/ files and run the physical validation and regression suite.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "old": {
+                  "type": "string"
+                },
+                "new": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "old",
+                "new"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "root_cause": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "edits",
+          "root_cause",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "finish",
+      "description": "Conclude if no code change is warranted or after summarizing the outcome.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": {
+    "max_tokens": 16384,
+    "output_config": {
+      "effort": "high"
+    },
+    "thinking": {
+      "type": "adaptive"
+    }
+  },
+  "rounds": 24,
+  "remaining": "2 patch attempts left.",
+  "receipts": [
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5h3fdTbLkGbdAivg3H6",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 1187,
+        "cache_read_input_tokens": 1149,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1187,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 272,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 23012,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01UDudTpVXjENhAAX2GfMs17",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "alpha4d",
+            "why": "Find where the 4D semi-angle is stored and used"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_015EpywPnyyVcYiNnknPwTap",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "convergence_mrad",
+            "why": "Find where the public state/set maps convergence_mrad"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_017JH4f3VB36xgeWuT2arcL2",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "detector_mrad_per_px",
+            "why": "Find the 4D meta calibration export"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "fe1131d487c0c603de130c444669b434f21e747c7fc1cc37e12f15510c9dde21"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5h3utDCyvxqzfmvFT19",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2807,
+        "cache_read_input_tokens": 2336,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2807,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 550,
+        "output_tokens_details": {
+          "thinking_tokens": 29
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 50554,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01VUzXiqoRKNLHEn29j9c2fL",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/scripting.js",
+            "start": 50,
+            "count": 55,
+            "why": "See how set() maps convergence_mrad and mode ordering"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_018QKKeDG2GACZK1ojMqKb6c",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/scripting.js",
+            "start": 105,
+            "count": 40,
+            "why": "See how state() reports convergence_mrad"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_0119bSa4JUQmZXw5sDBB8Q3M",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 170,
+            "count": 20,
+            "why": "Mode-specific alpha helper in the simulator"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01Mp4mfMGbcxxYQ1eCDqmckA",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/export.js",
+            "start": 30,
+            "count": 40,
+            "why": "4D meta calibration export"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "49920431b536a4289a2c1ef46e1fc48751dbacc73f6b19b0956c0d3fa3582405"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5h4L3WnSMsRU1frkZG1",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 9582,
+        "cache_read_input_tokens": 5143,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 9582,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1305,
+        "output_tokens_details": {
+          "thinking_tokens": 567
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 149065,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01C7hbBUL3NdhpygARWf7CxW",
+          "name": "apply_fix",
+          "input": {
+            "edits": [
+              {
+                "file": "js/scripting.js",
+                "old": "convergence_mrad: S.alpha, detector: S.detPreset,",
+                "new": "convergence_mrad: S.mode === '4d' ? S.alpha4d : S.alpha, detector: S.detPreset,"
+              },
+              {
+                "file": "js/export.js",
+                "old": "Object.assign(cal, { scan_step_A: f.step, detector_mrad_per_px: f.mradPx,",
+                "new": "Object.assign(cal, { convergence_mrad: S.alpha4d, scan_step_A: f.step, detector_mrad_per_px: f.mradPx,"
+              }
+            ],
+            "root_cause": "stateSummary() in js/scripting.js:124 always reports convergence_mrad from S.alpha (the STEM/EDS/EELS probe semi-angle). In 4d mode the 'alpha' set op is routed to the separate field S.alpha4d (js/ops.js:243, js/main.js:1398), and that is what the simulation uses (js/sim.js:180 and :651). So set(mode='4d', convergence_mrad=8) changes the datacube's BF disk to 8 mrad while state() keeps echoing the untouched S.alpha = 22. Every other readout (js/connect.js:21, js/acquire.js:65, js/components.js:47, js/footprint.js:228, js/panel.js:137) already uses `S.mode === '4d' ? S.alpha4d : S.alpha`; stateSummary was the one that did not. The 4D export (js/export.js:54) also carried no probe semi-angle in meta.calibration.",
+            "why": "Make state() read back the semi-angle that actually forms the 4D probe, using the same mode-specific expression as the other readouts, and record that angle in the 4D datacube's calibration metadata. The physics is untouched; stem/eds/eels still report S.alpha, and cbed/ronch readback is left alone because those are separate findings (H19, H26) where the data, not the state, are at fault."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "767a5c6d1ba2ad267ea3d41ecbb5b2c3fe4d3fcd87172f4dbd84efe6bc994758"
+    }
+  ],
+  "turns": [
+    {
+      "round": 1,
+      "tool_id": "toolu_01UDudTpVXjENhAAX2GfMs17",
+      "request": {
+        "query": "alpha4d",
+        "why": "Find where the 4D semi-angle is stored and used",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/abtem.js:65   if (m === '4d') detector.max_angle_mrad = Math.max(2.5 * S.alpha4d, 40);",
+          "js/acquire.js:65 urn `${base}, ${m === 'stem' ? `${S.detIn}–${S.detOut} mrad detector` : S.vdet}, α ${m === '4d' ? S.alpha4d : S.alpha} mrad, field ${S.fov.toFixed(1)} nm`;",
+          "js/calibui.js:233     <div class=\"cgrid\">${num('cAlpha', 'Convergence semi-angle α (mrad)', d?.alpha ?? S.alpha4d)}${num('cNom', 'Nominal mrad per pixel', (d?.nom ?? nom).toFixed(4))}</div>",
+          "js/calibui.js:237     const cl = +rnd(0.94, 1.06).toFixed(4), n = 160, a = S.alpha4d, nomS = +(a / 40).toFixed(4), r = a / (nomS / cl), img = new Float32Array(n * n), cx = 80 + rnd(-4, 4), cy = 80 + rnd(-4, 4);",
+          "js/components.js:47     live: (S) => [['Convergence α', `${S.mode === '4d' ? S.alpha4d : S.alpha} mrad`], ['TEM illumination', '0.08 mrad']],",
+          "js/components.js:56     live: (S, sim) => [['α now', `${S.mode === '4d' ? S.alpha4d : S.alpha} mrad`], ['Optimum α for this Cₛ', `${Math.round(1.27 * Math.pow(lamOf(S) / Math.max(1, Math.abs(sim.CsA())), 0.25) * 1000)} mrad`]],",
+          "js/connect.js:21     convergence_mrad: S.mode === '4d' ? S.alpha4d : S.alpha, camera_length_mm: S.camL, objective_aperture: S.objAp,",
+          "js/explain.js:219   const a = (S.mode === '4d' ? S.alpha4d : S.alpha) * 1e-3;",
+          "js/explain.js:424   const o = optics(S, sim), a = (S.mode === '4d' ? S.alpha4d : S.alpha) * 1e-3;",
+          "js/footprint.js:228     dose: S.dose, current_pA: S.eelsCurrent, lambda_A: sim.lam, alpha_mrad: S.mode === '4d' ? S.alpha4d : S.alpha,",
+          "js/main.js:656   { slider: 'alpha', label: 'Convergence semi-angle', dyn: () => ({ key: S.mode === '4d' ? 'alpha4d' : 'alpha' }), min: 3, max: 40, step: 0.5, fmt: (v) => `${v} mrad`, modes: 'stem 4d eds eels', ends: ['parallel-ish', '', 'wide cone'] },",
+          "js/main.js:1093  ['tiltX', 'tiltY'].includes(key) ? 'tilt' : ['detIn', 'detOut'].includes(key) ? 'det' : ['alpha', 'alpha4d'].includes(key) ? 'alpha' : ['eelsWin', 'eelsWidth'].includes(key) ? 'eelsWin' : key);",
+          "js/main.js:1398       else if (op.k === 'alpha') { const k = S.mode === '4d' ? 'alpha4d' : 'alpha'; set(k, +clamp(op.v, 3, 40).toFixed(1), 'alpha'); op.v = S[k]; }",
+          "js/ops.js:26   const a = S.alpha4d, mp = sim.fd?.mradPx ?? (P.wavelength(S.kV) * 1000) / (64 * 0.18);",
+          "js/ops.js:125   if (key === 'alpha4d') resetVdet(S, sim);",
+          "js/ops.js:243       else if (op.k === 'alpha') { const k = S.mode === '4d' ? 'alpha4d' : 'alpha'; set(k, +clamp(op.v, 3, 40).toFixed(1), 'alpha'); op.v = S[k]; }",
+          "js/panel.js:137  === 'eds' || m === 'eels' ? ['Convergence', `${S.alpha} mrad`] : m === '4d' ? ['Convergence', `${S.alpha4d} mrad`]",
+          "js/panel.js:213     else if (m === '4d') step('alpha4d', 0.5, 3, 40, 'Convergence', 'mrad', 1, 'alpha');",
+          "js/render2d.js:936       const r = S.alpha4d * 1.1 * mp, d = r * Math.SQRT1_2;",
+          "js/scene3d.js:708     const key = [S.mode, S.spec, S.kV, S.objAp, S.camL, S.sa, S.alpha, S.alpha4d, S.df, S.eelsWin, S.camera, S.ronchAp, S.alphaCB, S.alphaLA, S.cbedKind].join('|');",
+          "js/sim.js:180     return ({ '4d': S.alpha4d, ronch: S.ronchAp, cbed: S.cbedKind === 'lacbed' ? S.alphaLA : S.alphaCB }[S.mode] ?? S.alpha) * 1e-3;",
+          "js/sim.js:651     const kAp = (S.alpha4d * 1e-3) / lam, df = this.dfA(), Cs = this.CsA(), ab = this.abA();"
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "tool_id": "toolu_015EpywPnyyVcYiNnknPwTap",
+      "request": {
+        "query": "convergence_mrad",
+        "why": "Find where the public state/set maps convergence_mrad",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/connect.js:21     convergence_mrad: S.mode === '4d' ? S.alpha4d : S.alpha, camera_length_mm: S.camL, objective_aperture: S.objAp,",
+          "js/ide.js:203  kV, defocus_nm, fov_nm, dose, thickness_nm, corrector, holder, temperature_K, realistic, detector, convergence_mrad, camera_length_mm, tilt_x_deg, tilt_y_deg, eels_range, beam</td></tr>",
+          "js/scripting.js:33   detector: 'bf, abf, adf, haadf (STEM)', convergence_mrad: 'probe semi-angle', camera_length_mm: 'diffraction camera length',",
+          "js/scripting.js:64   if (a.convergence_mrad !== undefined) ops.push({ op: 'set', k: 'alpha', v: +a.convergence_mrad });",
+          "js/scripting.js:124     convergence_mrad: S.alpha, detector: S.detPreset, detector_mrad: [S.detIn, S.detOut], camera_length_mm: S.camL, tilt_deg: [S.tiltX, S.tiltY],"
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "tool_id": "toolu_017JH4f3VB36xgeWuT2arcL2",
+      "request": {
+        "query": "detector_mrad_per_px",
+        "why": "Find the 4D meta calibration export",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/export.js:54     Object.assign(cal, { scan_step_A: f.step, detector_mrad_per_px: f.mradPx, detector_mrad_per_px_nominal: f.mradPx * S.profile.camLCal, positions_recorded: f.done });"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01VUzXiqoRKNLHEn29j9c2fL",
+      "request": {
+        "file": "js/scripting.js",
+        "start": 50,
+        "count": 55,
+        "why": "See how set() maps convergence_mrad and mode ordering",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "50   eels_current_pA: 'probe current', eels_exposure_s: 'exposure per readout', eels_probe: '[i, j] spectrum-image pixel (0–127), or None for the whole field',\n51 };\n52 \n53 export function settingsToOps(a) {\n54   const bad = Object.keys(a).filter((k) => !(k in SETTINGS));\n55   if (bad.length) throw new Error(`unknown setting ${bad.join(', ')}. Settings: ${Object.keys(SETTINGS).join(', ')}`);\n56   const ops = [];\n57   if (a.specimen !== undefined) { if (!SPECS.includes(a.specimen) && !(a.specimen === 'xyz' && P.SPECIMENS.xyz)) throw new Error(`specimen must be one of ${SPECS.join(', ')}${P.SPECIMENS.xyz ? ', xyz' : ' (or xyz after load_xyz)'}`); ops.push({ op: 'spec', v: a.specimen }); }\n58   if (a.mode !== undefined) { if (!MODES.includes(a.mode)) throw new Error(`mode must be one of ${MODES.join(', ')}`); ops.push({ op: 'mode', v: a.mode }); }\n59   if (a.kV !== undefined) { if (![80, 200, 300].includes(+a.kV)) throw new Error('kV must be 80, 200 or 300'); ops.push({ op: 'chip', k: 'kV', v: +a.kV }); }\n60   if (a.corrector !== undefined) ops.push({ op: 'chip', k: 'corrector', v: !!a.corrector });\n61   if (a.holder !== undefined) ops.push({ op: 'chip', k: 'holder', v: a.holder });\n62   if (a.temperature_K !== undefined) ops.push({ op: 'temp', v: +a.temperature_K });\n63   if (a.realistic !== undefined) ops.push({ op: 'set', k: 'clarity', v: a.realistic ? 'real' : 'edu' });\n64   if (a.convergence_mrad !== undefined) ops.push({ op: 'set', k: 'alpha', v: +a.convergence_mrad });\n65   if (a.detector !== undefined) ops.push({ op: 'chip', k: 'detPreset', v: a.detector });\n66   if (a.camera_length_mm !== undefined) ops.push({ op: 'set', k: 'camL', v: +a.camera_length_mm });\n67   if (a.eels_range !== undefined) ops.push({ op: 'chip', k: 'eelsRange', v: a.eels_range });\n68   if (a.thickness_nm !== undefined) ops.push({ op: 'set', k: 'thick', v: +a.thickness_nm });\n69   if (a.fov_nm !== undefined) ops.push({ op: 'set', k: 'fov', v: +a.fov_nm });\n70   if (a.dose !== undefined) ops.push({ op: 'set', k: 'dose', v: +a.dose });\n71   if (a.tilt_x_deg !== undefined) ops.push({ op: 'set', k: 'tiltX', v: +a.tilt_x_deg });\n72   if (a.tilt_y_deg !== undefined) ops.push({ op: 'set', k: 'tiltY', v: +a.tilt_y_deg });\n73   if (a.defocus_nm !== undefined) ops.push({ op: 'set', k: 'df', v: +a.defocus_nm });\n74   if (a.beam !== undefined) ops.push({ op: 'beam', v: !a.beam });\n75   if (a.magnetic_specimen !== undefined) { if (!['vortex', 'landau', 'fege'].includes(a.magnetic_specimen)) throw new Error('magnetic_specimen must be vortex, landau or fege'); ops.push({ op: 'chip', k: 'magSpec', v: a.magnetic_specimen }); }\n76   if (a.lorentz_view !== undefined) { if (!['fresnel', 'foucault', 'tie', 'phase'].includes(a.lorentz_view)) throw new Error('lorentz_view must be fresnel, foucault, tie or phase'); ops.push({ op: 'set', k: 'lorView', v: a.lorentz_view }); }\n77   if (a.dpc_view !== undefined) { if (!['color', 'x', 'y', 'sum'].includes(a.dpc_view)) throw new Error('dpc_view must be color, x, y or sum'); ops.push({ op: 'set', k: 'lstemView', v: a.dpc_view }); }\n78   if (a.foucault !== undefined) { if (!['+x', '-x', '+y', '-y'].includes(a.foucault)) throw new Error('foucault must be +x, -x, +y or -y'); ops.push({ op: 'set', k: 'lorFouc', v: a.foucault }); }\n79   if (a.lorentz_defocus_um !== undefined) ops.push({ op: 'set', k: 'lorDf', v: +a.lorentz_defocus_um });\n80   if (a.lorentz_fov_um !== undefined) ops.push({ op: 'set', k: 'lorFov', v: +a.lorentz_fov_um });\n81   if (a.film_thickness_nm !== undefined) ops.push({ op: 'set', k: 'lorThick', v: +a.film_thickness_nm });\n82   if (a.field_mT !== undefined) ops.push({ op: 'set', k: 'lorField', v: +a.field_mT });\n83   if (a.divergence_urad !== undefined) ops.push({ op: 'set', k: 'lorDiv', v: +a.divergence_urad });\n84   if (a.probe_urad !== undefined) ops.push({ op: 'set', k: 'lorAlpha', v: +a.probe_urad });\n85   // 3D ED\n86   const edMap = { ed_method: 'edMethod', ed_speed_deg_s: 'edSpeed', ed_fps: 'edFps', ed_step_deg: 'edStep', ed_exposure_s: 'edExp', ed_dose_rate: 'edDoseRate', ed_axis_deg: 'edAxis', ed_merge: 'edMerge' };\n87   for (const [k, key] of Object.entries(edMap)) if (a[k] !== undefined) ops.push({ op: 'set', k: key, v: typeof a[k] === 'string' ? a[k] : +a[k] });\n88   // the liquid cell (liquid.js)\n89   if (a.cell !== undefined) ops.push({ op: 'chip', k: 'envCell', v: String(a.cell) });\n90   if (a.liquid_class !== undefined) ops.push({ op: 'chip', k: 'lcClass', v: String(a.liquid_class) });\n91   for (const [k, key] of [['liquid_gap_nm', 'lcGap'], ['liquid_pressure_bar', 'lcDP'], ['liquid_dose_rate', 'lcRate']]) if (a[k] !== undefined) ops.push({ op: 'set', k: key, v: +a[k] });\n92   if (a.liquid_depth !== undefined) ops.push({ op: 'set', k: 'lcDepth', v: String(a.liquid_depth) });\n93   // the environment's windows (environment.js)\n94   if (a.windows !== undefined) ops.push({ op: 'chip', k: 'envWin', v: String(a.windows) });\n95   if (a.window_thickness !== undefined) ops.push({ op: 'set', k: 'envWinT', v: +a.window_thickness });\n96   // single-particle cryo-EM\n97   const spaMap = { spa_sample: 'spaSample', spa_particles: 'spaN', spa_dose: 'spaDose', spa_defocus_um: 'spaDf', spa_zernike: 'spaZpp', spa_preferred: 'spaPref', spa_alignment_error_deg: 'spaAngErr', spa_binning: 'spaBin', spa_view: 'spaView' };\n98   for (const [k, key] of Object.entries(spaMap)) if (a[k] !== undefined) ops.push({ op: 'set', k: key, v: typeof a[k] === 'string' || typeof a[k] === 'boolean' ? a[k] : +a[k] });\n99   // tomography\n100   const tomoMap = { tomo_object: 'tomoPhantom', tomo_volume: 'tomoN', tomo_signal: 'tomoSignal', tomo_scheme: 'tomoScheme', tomo_max_tilt_deg: 'tomoMax', tomo_step_deg: 'tomoStep', tomo_dose: 'tomoDose', tomo_jitter_px: 'tomoJitter', tomo_align: 'tomoAlign', tomo_method: 'tomoRecon', tomo_filter: 'tomoFilter', tomo_iterations: 'tomoIter', tomo_view: 'tomoView', tomo_slice: 'tomoDepth', tomo_yaw_deg: 'tomoYaw', tomo_pitch_deg: 'tomoPitch', tomo_render: 'tomoRender' };\n101   for (const [k, key] of Object.entries(tomoMap)) if (a[k] !== undefined) ops.push({ op: 'set', k: key, v: typeof a[k] === 'string' || typeof a[k] === 'boolean' ? a[k] : +a[k] });\n102   if (a.ed_range_deg !== undefined) { const [s0, s1] = a.ed_range_deg; ops.push({ op: 'set', k: 'edStart', v: +s0 }, { op: 'set', k: 'edEnd', v: +s1 }); }\n103   if (a.zone_axis !== undefined) { const z = a.zone_axis; if (z !== null && !(Array.isArray(z) && z.length === 3 && z.every((v) => Number.isInteger(+v)) && z.some((v) => +v !== 0))) throw new Error('zone_axis must be [u, v, w] (integers, not all zero) or None'); ops.push({ op: 'set', k: 'zone', v: z }); }\n104   // precession (modifier ped): φ > 0 switches it on"
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_018QKKeDG2GACZK1ojMqKb6c",
+      "request": {
+        "file": "js/scripting.js",
+        "start": 105,
+        "count": 40,
+        "why": "See how state() reports convergence_mrad",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "105   if (a.precession_mrad !== undefined) { const v = +a.precession_mrad; if (!(v >= 0 && v <= 60)) throw new Error('precession_mrad must be 0–60'); ops.push({ op: 'set', k: 'pedOn', v: v > 0 }); if (v > 0) ops.push({ op: 'set', k: 'pedPhi', v }); }\n106   if (a.precession_steps !== undefined) ops.push({ op: 'set', k: 'pedSteps', v: +a.precession_steps });\n107   if (a.descan_error_pct !== undefined) ops.push({ op: 'set', k: 'pedDescan', v: +a.descan_error_pct });\n108   // the EELS spectrometer\n109   const eelsSet = { eels_offset_eV: 'eelsOffset', eels_beta_mrad: 'eelsBeta', eels_current_pA: 'eelsCurrent', eels_exposure_s: 'eelsExp', si_scan: 'siN', si_dwell_ms: 'siDwell', si_current_pA: 'siCurrent', si_view: 'siView' };\n110   for (const [k, key] of Object.entries(eelsSet)) if (a[k] !== undefined) ops.push({ op: 'set', k: key, v: typeof a[k] === 'string' ? a[k] : +a[k] });\n111   if (a.eels_dispersion !== undefined) { if (![0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1].includes(+a.eels_dispersion)) throw new Error('eels_dispersion must be 0.01, 0.025, 0.05, 0.1, 0.25, 0.5 or 1'); ops.push({ op: 'set', k: 'eelsDisp', v: +a.eels_dispersion }); }\n112   if (a.eels_window_eV !== undefined) { const [c, w] = a.eels_window_eV; ops.push({ op: 'set', k: 'eelsWin', v: +c }); if (w !== undefined) ops.push({ op: 'set', k: 'eelsWidth', v: +w }); }\n113   if (a.eels_source !== undefined) { if (!['profile', 'schottky', 'cfeg', 'mono'].includes(a.eels_source)) throw new Error('eels_source must be profile, schottky, cfeg or mono'); ops.push({ op: 'set', k: 'eelsSource', v: a.eels_source }); }\n114   if (a.eels_detector !== undefined) { if (!['ccd', 'direct'].includes(a.eels_detector)) throw new Error('eels_detector must be ccd or direct'); ops.push({ op: 'set', k: 'eelsDet', v: a.eels_detector }); }\n115   if (a.dual_eels !== undefined) ops.push({ op: 'set', k: 'dualEels', v: !!a.dual_eels });\n116   if (a.eels_probe !== undefined) ops.push({ op: 'set', k: 'eelsPx', v: a.eels_probe });\n117   return ops;\n118 }\n119 \n120 export function stateSummary(S, sim) {\n121   return {\n122     mode: S.mode, specimen: S.spec, specimen_name: sim.spec.name, kV: S.kV, defocus_nm: S.df, fov_nm: S.fov, dose: S.dose, thickness_nm: S.thick,\n123     corrector: S.corrector, Cs_um: +(sim.CsA() / 1e4).toFixed(2), aberrations: { ...S.ab }, holder: S.holder, temperature_K: +sim.temp().toFixed(1),\n124     convergence_mrad: S.alpha, detector: S.detPreset, detector_mrad: [S.detIn, S.detOut], camera_length_mm: S.camL, tilt_deg: [S.tiltX, S.tiltY],\n125     clarity: S.clarity, beam: S.paused ? 'blanked' : 'on', wavelength_pm: +(sim.lam * 100).toFixed(4),\n126     scherzer_defocus_nm: +(P.scherzerDefocus(sim.CsA(), sim.lam) / 10).toFixed(1), ...stagePos(S),\n127   };\n128 }\n129 \n130 const plain = (html) => String(html).replace(/<kbd>(.*?)<\\/kbd>/g, '$1').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/\\s+/g, ' ').trim();\n131 \n132 export class ScriptCore {\n133   // host: { name, S, sim, run(op) → description or result, busy() → reason | null, refresh(), scenarioApi }\n134   constructor(host) { this.h = host; this.ch = null; }\n135   get S() { return this.h.S; }\n136   get sim() { return this.h.sim; }\n137   guard() { const b = this.h.busy?.(); if (b) throw new Error(b); }\n138   // advance the simulation so the detectors show the current settings\n139   settle(steps) {\n140     const S = this.S, n = steps ?? (S.mode === '4d' ? 400 : S.mode === 'ilh' ? 600 : 12);\n141     if (S.mode === '4d') { this.sim.update(0); this.sim.syncCompute?.(); } // a worker scan is finished on this thread\n142     // 4D-STEM: until the scan is complete (a precessed scan takes ~12× longer), unless steps are given\n143     const full = S.mode === '4d' && steps == null, N = full ? 20000 : n;\n144     // series techniques: record the whole series (and reconstruct a tomogram) unless steps are given"
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_0119bSa4JUQmZXw5sDBB8Q3M",
+      "request": {
+        "file": "js/sim.js",
+        "start": 170,
+        "count": 20,
+        "why": "Mode-specific alpha helper in the simulator",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "170   // holder drift, Å/s: each holder's steady drift plus a kick (inserting, cooling, a temperature step) that settles\n171   driftSpeed() {\n172     const H = HOLDERS[this.S.holder] ?? HOLDERS.room, t = (this.clock || 0) - (this.kickT || 0);\n173     return H.base + (this.kick || 0) * Math.exp(-t / H.tau) + (this.rampDrift || 0); // + thermal drift while a temperature ramp runs (insitu.js)\n174   }\n175   // a disturbance adds to whatever drift is left; a new holder (replace) starts settling from scratch\n176   kickDrift(v, replace = false) { this.kick = (replace ? 0 : this.driftSpeed() - (HOLDERS[this.S.holder]?.base ?? 0)) + v; this.kickT = this.clock || 0; }\n177   driftDir() { return [Math.cos(0.6), Math.sin(0.6)]; }\n178   alpha() {\n179     const S = this.S;\n180     return ({ '4d': S.alpha4d, ronch: S.ronchAp, cbed: S.cbedKind === 'lacbed' ? S.alphaLA : S.alphaCB }[S.mode] ?? S.alpha) * 1e-3;\n181   }\n182   // residual axial aberrations from the corrector, in Å (A1, B2, A2 in nm; A3 in µm)\n183   abA() {\n184     const a = this.S.ab, m = this.S.mis;\n185     if (!m) return { A1: a.A1 * 10, A1a: a.A1a, B2: a.B2 * 10, B2a: a.B2a, A2: a.A2 * 10, A2a: a.A2a, A3: a.A3 * 1e4, A3a: a.A3a };\n186     // n-fold aberrations add as vectors at n·angle\n187     const add = (mag, ang, n, v, sc) => { const x = mag * Math.cos((n * ang * Math.PI) / 180) + (v?.[0] ?? 0), y = mag * Math.sin((n * ang * Math.PI) / 180) + (v?.[1] ?? 0); return [Math.hypot(x, y) * sc, ((Math.atan2(y, x) * 180) / Math.PI / n + 360) % (360 / n)]; };\n188     const [A1, A1a] = add(a.A1, a.A1a, 2, m.A1, 10), [B2, B2a] = add(a.B2, a.B2a, 1, m.B2, 10), [A2, A2a] = add(a.A2, a.A2a, 3, m.A2, 10), [A3, A3a] = add(a.A3, a.A3a, 4, m.A3, 1e4);\n189     return { A1, A1a, B2, B2a, A2, A2a, A3, A3a };"
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01Mp4mfMGbcxxYQ1eCDqmckA",
+      "request": {
+        "file": "js/export.js",
+        "start": 30,
+        "count": 40,
+        "why": "4D meta calibration export",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "30     // the reconstruction (z, y, x), the tilt series recorded so far (tilt, v, x) and its angles\n31     const T = sim.tomo, N = T.ph.N, n = T.ser.proj.length, stack = new Float32Array(N * N * n);\n32     T.ser.proj.forEach((p, i) => stack.set(p, i * N * N));\n33     if (n) arrays.tilt_series = A(stack, [n, N, N], 'projections (Σ Z^1.7 per pixel, HAADF); axes: tilt, v, x (tilt axis along x)');\n34     arrays.tilt_angles = A(Float32Array.from(T.angles.slice(0, n)), [n], 'degrees');\n35     if (sim.tomoVolume()) arrays.reconstruction = A(sim.tomoVolume(), [N, N, N], 'reconstructed density; axes: z (beam), y, x');\n36     Object.assign(cal, { voxel_A: T.ph.vox, volume_px: N, max_tilt_deg: S.tomoMax, scheme: S.tomoScheme, signal: S.tomoSignal, method: T.rec?.method ?? null, iterations: T.rec?.iter ?? 0, total_dose: T.o.dose,\n37       elongation_predicted: T.pred, ...(T.stats ? { correlation: T.stats.corr, elongation_measured: T.stats.meas ?? null } : {}), object: T.ph.name });\n38   } else if (m === 'ed3d' && sim.ed && !sim.ed.none) {\n39     // the frame on the detector and the unmerged reflections recorded so far (h, k, l, I, σ, d)\n40     const e = sim.ed, img = sim.edFrame(e.det.W), acc = new Map(), upTo = Math.max(1, Math.ceil(e.collected));\n41     e.series.frames.forEach((fr, f) => { if (f < upTo) for (const o of fr) { const a = acc.get(o.i) ?? [0, 0]; a[0] += o.n; a[1] += o.n + o.b; acc.set(o.i, a); } });\n42     const rows = [...acc].map(([i, [n, v]]) => { const R = e.refl[i]; return [R.h, R.k, R.l, n, Math.sqrt(v), 1 / R.g]; });\n43     arrays.frame = A(img.arr, [img.W, img.W], 'counts');\n44     arrays.reflections = A(Float32Array.from(rows.flat()), [rows.length, 6], 'columns: h, k, l, I (counts), sigma, d (Å)');\n45     const p = e.series.plan;\n46     Object.assign(cal, { wavelength_A: sim.lam, camera_length_mm: e.det.L, pixel_mm: e.det.pix, detector_px: e.det.W, rotation_axis_deg: S.edAxis, start_deg: e.o.start, end_deg: e.o.end,\n47       wedge_deg: p.wedge, frames: p.frames, frames_recorded: Math.min(p.frames, upTo), method: S.edMethod, dose_per_frame: p.dosePerFrame, total_dose: p.totalDose,\n48       completeness: e.stats.completeness, merge: S.edMerge, d_limit_A: e.stats.dLimit, crystal: e.name });\n49   } else if (m === '4d' && sim.fd) {\n50     const f = sim.fd;\n51     arrays.datacube = A(f.data, [f.N, f.N, f.n4, f.n4], 'counts (a.u.); axes: scan y, scan x, ky, kx');\n52     arrays.virtual_image = A(f.vimg, [f.N, f.N], `virtual ${S.vdet}`);\n53     arrays.com_x = A(f.comX, [f.N, f.N], 'mrad'); arrays.com_y = A(f.comY, [f.N, f.N], 'mrad');\n54     Object.assign(cal, { scan_step_A: f.step, detector_mrad_per_px: f.mradPx, detector_mrad_per_px_nominal: f.mradPx * S.profile.camLCal, positions_recorded: f.done });\n55     if (f.ped) Object.assign(cal, { precession_mrad: f.ped.phi, precession_azimuths: f.ped.steps, descan_error_pct: f.ped.descan });\n56     if (f.ori && f.oriDone) { // orientation and phase maps (template matching)\n57       arrays.orientation_deg = A(f.ori, [f.N, f.N], `in-plane ω, 0–${f.oriPeriod}°`); arrays.correlation_index = A(f.oriQ, [f.N, f.N], 'Q');\n58       arrays.reliability = A(f.oriR, [f.N, f.N], '1 − Q2/Q1'); arrays.phase = A(Float32Array.from(f.phase), [f.N, f.N], '0 vacuum, 1 amorphous, 2 crystal');\n59       Object.assign(cal, { orientation_period_deg: f.oriPeriod, orientation_template: sim.orientationTemplate()?.name ?? null });\n60     }\n61   } else if (m === 'diff' && sim.diffDisp) {\n62     arrays.pattern = A(sim.diffDisp.arr, [sim.diffDisp.W, sim.diffDisp.W], 'intensity');\n63     Object.assign(cal, { k_per_px_invA: sim.diffDisp.kPerPx, camera_length_mm_nominal: S.camL, camera_length_mm_true: sim.camLTrue(), ellipticity: S.profile.ellip, ellipticity_axis_deg: S.profile.ellipAng });\n64   } else if ((m === 'cbed' || m === 'ronch') && sim[m === 'cbed' ? 'cbed' : 'ronch'].disp) {\n65     const d = sim[m === 'cbed' ? 'cbed' : 'ronch'].disp;\n66     arrays.pattern = A(d.arr, [d.W, d.W], 'intensity');\n67   } else if (m === 'eds' && sim.eds && !(S.siView === 'si' && sim.siAcq?.rows)) {\n68     arrays.spectrum = A(sim.acc?.total ? sim.acc.spec : sim.eds.spec, [sim.eds.nb], 'counts');\n69     cal.energy_keV_per_bin = sim.eds.dE;"
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_01C7hbBUL3NdhpygARWf7CxW",
+      "request": {
+        "edits": [
+          {
+            "file": "js/scripting.js",
+            "old": "convergence_mrad: S.alpha, detector: S.detPreset,",
+            "new": "convergence_mrad: S.mode === '4d' ? S.alpha4d : S.alpha, detector: S.detPreset,"
+          },
+          {
+            "file": "js/export.js",
+            "old": "Object.assign(cal, { scan_step_A: f.step, detector_mrad_per_px: f.mradPx,",
+            "new": "Object.assign(cal, { convergence_mrad: S.alpha4d, scan_step_A: f.step, detector_mrad_per_px: f.mradPx,"
+          }
+        ],
+        "root_cause": "stateSummary() in js/scripting.js:124 always reports convergence_mrad from S.alpha (the STEM/EDS/EELS probe semi-angle). In 4d mode the 'alpha' set op is routed to the separate field S.alpha4d (js/ops.js:243, js/main.js:1398), and that is what the simulation uses (js/sim.js:180 and :651). So set(mode='4d', convergence_mrad=8) changes the datacube's BF disk to 8 mrad while state() keeps echoing the untouched S.alpha = 22. Every other readout (js/connect.js:21, js/acquire.js:65, js/components.js:47, js/footprint.js:228, js/panel.js:137) already uses `S.mode === '4d' ? S.alpha4d : S.alpha`; stateSummary was the one that did not. The 4D export (js/export.js:54) also carried no probe semi-angle in meta.calibration.",
+        "why": "Make state() read back the semi-angle that actually forms the 4D probe, using the same mode-specific expression as the other readouts, and record that angle in the 4D datacube's calibration metadata. The physics is untouched; stem/eds/eels still report S.alpha, and cbed/ronch readback is left alone because those are separate findings (H19, H26) where the data, not the state, are at fault.",
+        "action": "apply_fix"
+      },
+      "result": {
+        "metric": 0.38038391579304864,
+        "within_tolerance": true,
+        "independent": {
+          "after": "PASS",
+          "checks": {
+            "witness": {
+              "metric": -0.23539512815901986,
+              "passed": true
+            },
+            "control": {
+              "metric": -0.20335074887677784,
+              "passed": true
+            }
+          }
+        },
+        "controls": {
+          "b0daa69e": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "4d863e45": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "640f304d": {
+            "passed": 9,
+            "indices": [
+              3,
+              4,
+              5,
+              9,
+              10,
+              11,
+              15,
+              16,
+              17
+            ]
+          },
+          "7be8b253": {
+            "passed": 9,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "86dc2a69": {
+            "passed": 8,
+            "indices": [
+              0,
+              1,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "00b9e378": {
+            "passed": 4,
+            "indices": [
+              8,
+              9,
+              10,
+              11
+            ]
+          },
+          "2f1ff8f1": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "a7dd62b7": {
+            "passed": 22,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              21,
+              22
+            ]
+          },
+          "e44e630d": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "3c1ad1b1": {
+            "passed": 7,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          }
+        },
+        "passed": true,
+        "diff": "--- a/js/scripting.js\n+++ b/js/scripting.js\n@@ -121,7 +121,7 @@\n   return {\n     mode: S.mode, specimen: S.spec, specimen_name: sim.spec.name, kV: S.kV, defocus_nm: S.df, fov_nm: S.fov, dose: S.dose, thickness_nm: S.thick,\n     corrector: S.corrector, Cs_um: +(sim.CsA() / 1e4).toFixed(2), aberrations: { ...S.ab }, holder: S.holder, temperature_K: +sim.temp().toFixed(1),\n-    convergence_mrad: S.alpha, detector: S.detPreset, detector_mrad: [S.detIn, S.detOut], camera_length_mm: S.camL, tilt_deg: [S.tiltX, S.tiltY],\n+    convergence_mrad: S.mode === '4d' ? S.alpha4d : S.alpha, detector: S.detPreset, detector_mrad: [S.detIn, S.detOut], camera_length_mm: S.camL, tilt_deg: [S.tiltX, S.tiltY],\n     clarity: S.clarity, beam: S.paused ? 'blanked' : 'on', wavelength_pm: +(sim.lam * 100).toFixed(4),\n     scherzer_defocus_nm: +(P.scherzerDefocus(sim.CsA(), sim.lam) / 10).toFixed(1), ...stagePos(S),\n   };\n--- a/js/export.js\n+++ b/js/export.js\n@@ -51,7 +51,7 @@\n     arrays.datacube = A(f.data, [f.N, f.N, f.n4, f.n4], 'counts (a.u.); axes: scan y, scan x, ky, kx');\n     arrays.virtual_image = A(f.vimg, [f.N, f.N], `virtual ${S.vdet}`);\n     arrays.com_x = A(f.comX, [f.N, f.N], 'mrad'); arrays.com_y = A(f.comY, [f.N, f.N], 'mrad');\n-    Object.assign(cal, { scan_step_A: f.step, detector_mrad_per_px: f.mradPx, detector_mrad_per_px_nominal: f.mradPx * S.profile.camLCal, positions_recorded: f.done });\n+    Object.assign(cal, { convergence_mrad: S.alpha4d, scan_step_A: f.step, detector_mrad_per_px: f.mradPx, detector_mrad_per_px_nominal: f.mradPx * S.profile.camLCal, positions_recorded: f.done });\n     if (f.ped) Object.assign(cal, { precession_mrad: f.ped.phi, precession_azimuths: f.ped.steps, descan_error_pct: f.ped.descan });\n     if (f.ori && f.oriDone) { // orientation and phase maps (template matching)\n       arrays.orientation_deg = A(f.ori, [f.N, f.N], `in-plane ω, 0–${f.oriPeriod}°`); arrays.correlation_index = A(f.oriQ, [f.N, f.N], 'Q');\n"
+      }
+    }
+  ],
+  "attempts": 1,
+  "lock": "40435be577204229573c080d277f8934131fb4d7626bb20238d13c2e34e93699",
+  "finished": true,
+  "sha256": "4235ff5004141f4b97cb425f795727849dd979920d589fc6ce4238740de0499e"
+}

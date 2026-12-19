@@ -1,0 +1,1191 @@
+{
+  "schema": "unhobbled-repair-v3",
+  "transport": "native_tools",
+  "key": "sonnet-33",
+  "model": "claude-fable-5-2",
+  "instructions": "You are a scientific software engineer fixing a verified physics or calibration bug in the\nopen-source TEM-view electron microscope simulator (JavaScript, under `js/`).\n\nAn independent black-box audit and peer review have confirmed the discrepancy described in the user message.\nWorkflow:\n1. Use `search_simulator_code` and `read_simulator_file` to find the relevant calculation or export in `js/`.\n2. Diagnose the root cause (citing file and line numbers).\n3. Submit a minimal, general, physically justified edit via `apply_fix`. Each call tests your edit on a\n   clean copy of TEM-view against the finding's reproduction, the independent witness and null control,\n   and the simulator regression suite.\n4. You have up to 16 rounds and 3 patch attempts. Batch independent searches/reads when convenient.\n5. Stop after a passing patch, OR call `finish` if reading the code shows the optical behavior is\n   intentional and only documentation/metadata (or no code edit) is appropriate.",
+  "initial": "{\"bug_title\":\"Low-order Bragg spot intensities INCREASE with specimen temperature (Debye–Waller sign/normalisation error) in diff mode\",\"expected_vs_observed\":\"Au [001], diff mode, realistic=False, thickness 0.5/1/2/5 nm, CL 1000: integrated 200 spot (r<9 px) at 900 K vs 10 K gives ratio 1.196 (ln=+0.179), independent of thickness (so not dynamical). 220: ratio 1.045. Si [001]: 220 rises 13% from 15 K to 604 K while 440 falls 19% and 400 flat. Expected from I ∝ exp(-2B(T)s²): every allowed Bragg reflection weakens with T (Au 200: ln ratio ≈ -0.18, 220 ≈ -0.36). Magnitude of observed 200 change ≈ 2ΔB s² with the opposite sign; 220 change is not consistent either, suggesting a T-dependent renormalisation (total pattern sum and direct beam are constant in T) mixed with DW damping. Unresolved confound: spot sums also vary with sub-pixel spot position / camera length (varying CL 1000→1080 mm changes the 200 sum by +21% ≈ L²), so absolute intensity calibration is also questionable.\",\"impact\":\"A student heating a crystal would see low-order spots brighten instead of fade; temperature-based DW refinement/B-factor measurement would give wrong sign. Suggested fix: apply exp(-B(T)s²) to scattering amplitudes with the lost intensity going into TDS background, no global renormalisation of Bragg spots.\",\"measured_before_metric\":0.3586313415094061,\"reproduction_script\":\"\\nyy,xx=np.mgrid[0:256,0:256]\\na0=4.078\\ndef I200(T,h,th=2.0):\\n    tem.set(mode=\\\"diff\\\",realistic=False,specimen=\\\"au\\\",thickness_nm=th,zone_axis=[0,0,1],holder=h,temperature_K=T,camera_length_mm=1000)\\n    a=tem.acquire();p=np.array(a.arrays['pattern'],float);kp=a.meta['calibration']['k_per_px_invA']\\n    cx=127.5+2/(kp*a0)\\n    return p[np.hypot(xx-cx,yy-127.5)<9].sum()\\nr=np.log(I200(900,'heat')/I200(10,'lhe'))\\nprint(r)\\nmetric=r+0.18\\n\",\"reproduction_stdout\":\"0.17863134150940613\\n\",\"tolerance\":0.1}",
+  "tools": [
+    {
+      "name": "search_simulator_code",
+      "description": "Case-insensitive literal search across JavaScript files under js/.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "read_simulator_file",
+      "description": "Read lines from a JavaScript file under js/ (1-based start line, up to 55 lines).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "start",
+          "count",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "apply_fix",
+      "description": "Apply 1-12 exact text replacements to js/ files and run the physical validation and regression suite.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "old": {
+                  "type": "string"
+                },
+                "new": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "old",
+                "new"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "root_cause": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "edits",
+          "root_cause",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "finish",
+      "description": "Conclude if no code change is warranted or after summarizing the outcome.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": {
+    "max_tokens": 16384,
+    "output_config": {
+      "effort": "high"
+    },
+    "thinking": {
+      "type": "adaptive"
+    }
+  },
+  "rounds": 24,
+  "remaining": "2 patch attempts left.",
+  "receipts": [
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5g1CsiAj6VC9tfeBM3S",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 967,
+        "cache_read_input_tokens": 1149,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 967,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 269,
+        "output_tokens_details": {
+          "thinking_tokens": 12
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 20692,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01ECfbeX8v1icAiCTwLTExjv",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "debye",
+            "why": "Locate Debye-Waller factor calculation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01T45ggGybsPpz3B76GJTEK4",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "temperature",
+            "why": "Find where specimen temperature enters diffraction intensities"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_011jS2ijhYNShE45sCccLUpa",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "tds",
+            "why": "Find TDS background / renormalisation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "701b6c7b954cc67eb5e0ff7ab80d94332e0d52f8edbd78e249f7fed5e4ba3829"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5g1RcRj2vzGRTLicx29",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 3733,
+        "cache_read_input_tokens": 2116,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 3733,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 296,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 49610,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01MMQppcHSjW3WgmcQq5sBHA",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "physics.js",
+            "start": 1268,
+            "count": 55,
+            "why": "See thermal vibration model in projected potential"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01G8qaSxS9afHGB6yMtwHvGL",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "u2r",
+            "why": "Find where u2 ratio is used in diffraction"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01A6jgVeg3gyjkrUjQudjvz8",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "thermal()",
+            "why": "Find thermal model consumers"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "fc682978647cb90aaf5d9924c5cefd78963ade1c04480f28e45d5ecafb3a8ed4"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5g1hDYBLKsoDPLyTtcv",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2546,
+        "cache_read_input_tokens": 5849,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2546,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 678,
+        "output_tokens_details": {
+          "thinking_tokens": 95
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 53766,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_016i82XXMdXHWSa4gA5hKcaD",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/physics.js",
+            "start": 1268,
+            "count": 55,
+            "why": "See thermal vibration model in projected potential"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_019g1dG1ZDp7tVL7Ez8LgGwX",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/physics.js",
+            "start": 1323,
+            "count": 40,
+            "why": "See remainder of potential builder"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01GX5uLXoHMWQAdNAvWLwnar",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 155,
+            "count": 20,
+            "why": "thermal() definition"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01Uhvfpb2YSmoU1YaSWVSP14",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/holder.js",
+            "start": 10,
+            "count": 30,
+            "why": "u2(T) model"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_014E2yqjbdL24EcuRkZZTnju",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "'diff'",
+            "why": "Find diff-mode pattern computation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "21c5ecee1f21ac247de0c1283b01336a674be32352b2da4bef12101da595131b"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5g2AgHJ6zLh2UrzfDVe",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 7811,
+        "cache_read_input_tokens": 8395,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 7811,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 206,
+        "output_tokens_details": {
+          "thinking_tokens": 36
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 88045,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01WRQHLv97Dp42YdabsMu8Yk",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "diffDisp",
+            "why": "Find diffraction pattern computation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01UxSxT2xrwtyh3w4UusAb6m",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "renderDiff",
+            "why": "Find diffraction pattern computation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "23397ac801e37b7e8c50753896db2b74545f4615fb55e7d2771bfeedec1afa49"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5g2NzhK1QhvaSRogSPF",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 727,
+        "cache_read_input_tokens": 16206,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 727,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 377,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 25608,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01Ave7w9n6SnTPPoVZvoNj9A",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 540,
+            "count": 55,
+            "why": "Diffraction pattern computation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01Xo9amrsZjrpiPYZqoumYvo",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 595,
+            "count": 40,
+            "why": "Diffraction resampling"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01KTUKAF2ztcPJgMh9LNLotC",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 215,
+            "count": 30,
+            "why": "Maps call with thermal parameters"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "4089f3bd08e1ea948697eeee69c58d6f00df66880c7dc2118490a9732c1724e4"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5g2ghoisP2GkQ7r4FCY",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 4938,
+        "cache_read_input_tokens": 16933,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 4938,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 195,
+        "output_tokens_details": {
+          "thinking_tokens": 27
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 60583,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_017hVQh5UxT36bjnF6VFHbUM",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "this.diff = ",
+            "why": "Find main diffraction calculation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01DFytpk8wpxA1vu7Ru5WMyK",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "precessDiff(",
+            "why": "Find caller in diff computation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "f8b68c0a48108e645a3de6e7eb178ed3c96fa0eec0ca12cf0b5c3dacc15bcf51"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5g2t6fHefRxGNrV7cKx",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 397,
+        "cache_read_input_tokens": 21871,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 397,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 251,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 18401,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01UkHGpwnoqdnABqEmhvQpxp",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 395,
+            "count": 55,
+            "why": "Main diffraction calc"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01QpnN2qQzoE4nQqgRnRQEfJ",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 449,
+            "count": 25,
+            "why": "Main diffraction calc tail"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "abe1e183f64804f2c1b981334803d1320a18053de292bcbcfa4d10a0d787b928"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5g36mAbrB5PSvttkQEE",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2427,
+        "cache_read_input_tokens": 22268,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2427,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 3759,
+        "output_tokens_details": {
+          "thinking_tokens": 2140
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 179100,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_017qQ7khoQFyBZ5x1MFnGAHo",
+          "name": "apply_fix",
+          "input": {
+            "edits": [
+              {
+                "file": "js/physics.js",
+                "old": "  const tds = 0.7 + 0.3 * u2r; // thermal-diffuse share of high-angle scattering grows with ⟨u²⟩",
+                "new": "  // Thermal vibration convolves each atom with a NORMALISED Gaussian: it broadens the atom but must conserve its\n  // integrated projected potential. splat() draws unit-peak Gaussians (area ∝ σ²), so rescale the weight by\n  // σ²(293 K)/σ²(T); the Fourier amplitude is then f·exp(−2π²Δ⟨u²⟩k²), i.e. I ∝ exp(−2ΔB·s²) with no T-dependent gain.\n  const sA0 = Math.max(0.3 / dx, 0.6), wT = (sA0 * sA0) / sA2;\n  const tds = 0.7 + 0.3 * u2r; // thermal-diffuse share of high-angle scattering grows with ⟨u²⟩"
+              },
+              {
+                "file": "js/physics.js",
+                "old": "      splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n      splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n    } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n    else splat(px, py, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);",
+                "new": "      splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN * wT, ZH[e] * Math.pow(N, zExp) * tds / 2 * wT, ZL[e] * hN * wT, hN * wT);\n      splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN * wT, ZH[e] * Math.pow(N, zExp) * tds / 2 * wT, ZL[e] * hN * wT, hN * wT);\n    } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N * wT, ZH[e] * Math.pow(N, zExp) * tds * wT, ZL[e] * N * wT, N * wT);\n    else splat(px, py, sA2, l2, e, VP[e] * N * wT, ZH[e] * Math.pow(N, zExp) * tds * wT, ZL[e] * N * wT, N * wT);"
+              }
+            ],
+            "root_cause": "js/physics.js projectMaps (lines 1281, 1286-1303, 1330-1333): thermal vibration is modelled by widening the atomic Gaussian, σ² = 0.09 + 0.0064·(u2r−1) Å², but splat() draws Gaussians with unit PEAK height (gv = norm·exp(−q/2)), so each atom's integrated projected potential grows ∝ σ²(T). The Fourier amplitude of an atom is therefore 2πσ²·exp(−2π²σ²k²): the correct Debye–Waller damping exp(−2π²Δu²k²) is multiplied by a spurious T-dependent gain σ²(T)/σ²(293 K). In intensity this gain is (0.1028/0.0858)² ≈ 1.43 (ln +0.36) between 15 K and 907 K, which outweighs the DW term for Au 200 (ln −0.16) giving the observed +0.18, and nearly cancels it for 220 (+0.04) — exactly the audit's numbers. computeDiff (js/sim.js:428-459) just takes |FFT(transmission)|², so the error propagates directly to the Bragg spots.",
+            "why": "Conserve each atom's integrated projected potential under thermal broadening (weight × σ²(293 K)/σ²(T)), so the temperature dependence of Bragg amplitudes is the pure Debye–Waller factor. The factor is exactly 1 at room temperature, so room-temperature behaviour is unchanged; blobs and amorphous material (not thermally broadened) are untouched."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "424e9371a885ebd9bb2d209f18dddf94f789c52fc2815d8050fd3824eb69f7c6"
+    }
+  ],
+  "turns": [
+    {
+      "round": 1,
+      "tool_id": "toolu_01ECfbeX8v1icAiCTwLTExjv",
+      "request": {
+        "query": "debye",
+        "why": "Locate Debye-Waller factor calculation",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/components.js:139  holder. Atoms vibrate more (u_rms ∝ √T when hot), which weakens high-order diffraction through the Debye–Waller factor, adds thermal-diffuse scattering, and blurs atomic columns slightly. Lattices expand (or, for graphene and some frameworks, contract). Diffusion speeds up: radi",
+          "js/ed3d.js:43     // kinematical strength |F|² (the scattering factors carry the fall-off with g and the Debye–Waller damping);",
+          "js/ed3d.js:188     out[y * W + xx] = (re[j] * re[j] + im[j] * im[j]) * Math.exp(-0.3 * k2) / sym.length; // a mild Debye–Waller damping",
+          "js/explain.js:206 ? ', almost only zero-point motion' : ''}: this broadens each atom, weakens high-order diffraction (Debye–Waller factor) and ${th.u2r > 1 ? 'strengthens' : 'weakens'} thermal-diffuse scattering into the HAADF detector.${strain}${dmg}${heal}${ice}${decomp} Drift: ${sim.driftSpeed(",
+          "js/holder.js:30 // expansion coefficient falls away (Debye-like), so cooling to 4 K contracts by only ~200·α.",
+          "js/narration.js:81 on. As the temperature rises, the mean-square atomic displacement grows in proportion to it, so the Debye–Waller factor weakens high-order reflections and thermal diffuse scattering into a high-angle detector grows. Lattices expand by about a percent at a thousand kelvin for gold",
+          "js/physics.js:125 // damped by a Debye–Waller factor (B ≈ 0.4 Å²). Adequate for trends, extinction distances and HOLZ visibility.",
+          "js/physics.js:1280   // zero-point ~0.05 Å near 0 K, ~0.15 Å at 1000 K); in diffraction this is the Debye–Waller factor",
+          "js/techniques.js:217     // strain = the set strain plus thermal expansion; Debye–Waller: F·exp(−ΔB·s²), B = 8π²⟨u²⟩ relative to 293 K"
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "tool_id": "toolu_01T45ggGybsPpz3B76GJTEK4",
+      "request": {
+        "query": "temperature",
+        "why": "Find where specimen temperature enters diffraction intensities",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/abtem.js:83       temperature_K: +sim.temp().toFixed(1), u2_ratio: sim.thermal().u2r,",
+          "js/abtem.js:125     same acquisition computed with a full dynamical 3D simulation (frozen phonons at the specimen's temperature). The result comes back as a",
+          "js/bias.js:21 // Joule heating P = I²R raises the specimen temperature by P·R_th. Under liquid (with the liquid cell) the",
+          "js/bias.js:32 // specimen materials: resistivity at 293 K (Ω·m) and its temperature law",
+          "js/bias.js:159   // Joule heating: the specimen's dissipation relaxes the temperature rise towards P·R_th (τ ≈ 0.3 s)",
+          "js/components.js:16 er further, so electrons escape from a virtual source only ~15 nm across. Cold-FEG tips run at room temperature and emit by pure tunneling, trading stability for a narrower energy spread.',",
+          "js/components.js:64  (unless Cc-corrected), higher-order residuals (C5, A5, S5), and instabilities: power-supply noise, temperature drift, magnetic fields, vibration.',",
+          "js/components.js:131     specs: [['Liquid-N₂ holder', 'grid ~90–100 K, heatable to room temperature'], ['Liquid-He holder', 'tip 4.2 K, grid ~8–15 K ± 1–2 K'], ['Drift (settled)', '< 0.5–1 nm/min (N₂); more with He'], ['Hold time', '4–8 h per N₂ fill; He needs continu",
+          "js/components.js:132     metrology: 'Temperature is read by a sensor near the tip and checked against devitrification of ice (it turns crystalline above about −135 °C, and diffraction rings appear). Drift is measured ",
+          "js/components.js:134     live: (S, sim) => [['Holder', HOLDERS[S.holder].name], ['Specimen temperature', `${sim.temp().toFixed(sim.temp() < 20 ? 1 : 0)} K`], ['Drift now', `${sim.driftSpeed().toFixed(2)} Å/s`], ['Critical dose (this specimen)', sim.spec.beamSensitive ? `",
+          "js/components.js:139 e with an embedded metal heater and electron-transparent windows. The heated volume is tiny, so the temperature changes in milliseconds and the specimen drifts far less than in a furnace-type holder. Atoms vibrate more (u_rms ∝ √T when hot), which weakens high-order diffraction t",
+          "js/components.js:140     specs: [['Range', 'room temperature to ~1200–1300 °C'], ['Heating rate', 'up to ~10⁶ °C/s (MEMS)'], ['Temperature accuracy', '~1–5 % (calibrated)'], ['Drift after a step', 'settles in seconds to a minute'",
+          "js/components.js:141     metrology: 'The heater resistance is calibrated against temperature, and checked in the microscope by the melting of known metals (Sn, In, Al), by thermal expansion measured from diffraction or lattice images, or by the plasmon energy s",
+          "js/components.js:142     limits: 'Temperature accuracy and uniformity across the window, membrane bulging and drift after each step, and reactions between the specimen and the membrane at high temperature.',",
+          "js/components.js:143     live: (S, sim) => [['Holder', HOLDERS[S.holder].name], ['Specimen temperature', `${Math.round(sim.temp())} K (${Math.round(sim.temp() - 273.15)} °C)`], ['Vibration u_rms', `${(0.08 * Math.sqrt(sim.thermal().u2r)).toFixed(3)} Å`], ['Thermal strain",
+          "js/connect.js:22     holder_temperature_K: S.tempSet, detector_inner_mrad: S.detIn, detector_outer_mrad: S.detOut,",
+          "js/environment.js:7 //   processes          time evolution (temperature, radiolysis, …): the holder's existing models (holder.js)",
+          "js/environment.js:43 // the gas column now (gas.js; specimenT for the gas temperature): { cell, pathA, col: { N, tau, transmitted, … } } or null",
+          "js/explain.js:194 // what the holder and its temperature are doing to this specimen",
+          "js/explain.js:197 ? ` Thermal expansion strains the lattice by <b>${(th.eps * 100).toFixed(3)} %</b> relative to room temperature${spec.alpha < 0 ? ' (this material shrinks when heated)' : ''}, which moves CBED HOLZ lines.` : '';",
+          "js/explain.js:198 atter, not the factor of several that cooling to 90 K gives)' : T < 170 ? ', several times the room-temperature value: fragments stay trapped instead of diffusing away' : T > 293 ? ', lower than at room temperature: heat speeds the chemistry up' : ''}.` : '';",
+          "js/explain.js:202   const H = { room: ['Room temperature', 'The holder is at the room temperature of the column.'],"
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "tool_id": "toolu_011jS2ijhYNShE45sCccLUpa",
+      "request": {
+        "query": "tds",
+        "why": "Find TDS background / renormalisation",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/physics.js:644     overview({ cx, cy, n, dx, thick, elements, part, tds }) {",
+          "js/physics.js:660           phase[k] += VP[e] * w * ps; zHi[k] += ZH[e] * w * tds; zLo[k] += ZL[e] * w;",
+          "js/physics.js:1282   const tds = 0.7 + 0.3 * u2r; // thermal-diffuse share of high-angle scattering grows with ⟨u²⟩",
+          "js/physics.js:1307 c.overview && n * dx > spec.overviewA) return spec.overview({ cx, cy, n, dx, thick, elements, part, tds });",
+          "js/physics.js:1330       splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);",
+          "js/physics.js:1331       splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);",
+          "js/physics.js:1332 k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);",
+          "js/physics.js:1333     else splat(px, py, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);",
+          "js/physics.js:1339 - x0) / dx - 0.5, (b.y - y0) / dx - 0.5, s2, 0, b.e, VP[b.e] * b.n, ZH[b.e] * Math.pow(b.n, zExp) * tds, ZL[b.e] * b.n, b.n);"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01MMQppcHSjW3WgmcQq5sBHA",
+      "request": {
+        "file": "physics.js",
+        "start": 1268,
+        "count": 55,
+        "why": "See thermal vibration model in projected potential",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "error": "Use a JS file within js/"
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01G8qaSxS9afHGB6yMtwHvGL",
+      "request": {
+        "query": "u2r",
+        "why": "Find where u2 ratio is used in diffraction",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/abtem.js:83       temperature_K: +sim.temp().toFixed(1), u2_ratio: sim.thermal().u2r,",
+          "js/components.js:143 K (${Math.round(sim.temp() - 273.15)} °C)`], ['Vibration u_rms', `${(0.08 * Math.sqrt(sim.thermal().u2r)).toFixed(3)} Å`], ['Thermal strain', `${(sim.thermal().eps * 100).toFixed(3)} %`]],",
+          "js/explain.js:197   const u = (0.08 * Math.sqrt(th.u2r)).toFixed(3), strain = spec.alpha ? ` Thermal expansion strains the lattice by <b>${(th.eps * 100).toFixed(3)} %</b> relative to room temperature${spec.alpha < 0 ? ' (this mate",
+          "js/explain.js:206 tion' : ''}: this broadens each atom, weakens high-order diffraction (Debye–Waller factor) and ${th.u2r > 1 ? 'strengthens' : 'weakens'} thermal-diffuse scattering into the HAADF detector.${strain}${dmg}${heal}${ice}${decomp} Drift: ${sim.driftSpeed().toFixed(2)} Å/s.`];",
+          "js/explain.js:445   rows.push(['Atomic vibration u_rms', `${(0.08 * Math.sqrt(th.u2r)).toFixed(3)} Å${spec.alpha ? `, thermal strain ${(th.eps * 100).toFixed(3)} %` : ''}`]);",
+          "js/holder.js:27 export const u2Ratio = (T) => u2(T) / U_RT2; // relative to room temperature",
+          "js/physics.js:1271 cx, cy, n, dx, thick, tiltX = 0, tiltY = 0, elements = false, noTilt = false, part = null, T = 293, u2r = 1, eps = 0, iceT = thick, iceCryst = false, extra = [] }) {",
+          "js/physics.js:1281   const sA = Math.max(Math.sqrt(0.09 + 0.0064 * (u2r - 1)) / dx, 0.6), sA2 = sA * sA;",
+          "js/physics.js:1282   const tds = 0.7 + 0.3 * u2r; // thermal-diffuse share of high-angle scattering grows with ⟨u²⟩",
+          "js/sim.js:25 import { HOLDERS, specimenT, u2Ratio, thermalStrain, radiolysisFactor, iceSublimation, DEVITRIFY_K } from './holder.js';",
+          "js/sim.js:165     return { T, u2r: Math.round(u2Ratio(T) * 20) / 20, eps: Math.round(thermalStrain(T, this.spec.alpha ?? 0) * 1e4) / 1e4 };",
+          "js/sim.js:226     const key = [S.spec, this.spec.zoneKey ?? '', this.spec.ver ?? 0, JSON.stringify(extra), th.u2r, th.eps, Math.round(ice.t), ice.cryst ? 1 : 0, this.spec.damageVer ?? 0, (S.cx + bx).toFixed(2), (S.cy + by).toFixed(2), S.thick, S.tiltX, S.tiltY, opts.n, opts.dx.toFixed(4), ",
+          "js/sim.js:233         T: th.T, u2r: th.u2r, eps: th.eps, iceT: ice.t, iceCryst: ice.cryst, extra,",
+          "js/sim.js:1618     const th = this.thermal(), tk = `${th.u2r}|${th.eps}`;",
+          "js/techniques.js:219     const sl = spec.phase?.sl ?? 0, key = [spec.zoneKey ?? spec.id, sc, S.kV, th.u2r, sl].join('|');",
+          "js/techniques.js:221     const dw = (g) => Math.exp(-0.4 * (th.u2r - 1) * (g / 2) ** 2);"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01A6jgVeg3gyjkrUjQudjvz8",
+      "request": {
+        "query": "thermal()",
+        "why": "Find thermal model consumers",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/abtem.js:83       temperature_K: +sim.temp().toFixed(1), u2_ratio: sim.thermal().u2r,",
+          "js/components.js:143 .temp())} K (${Math.round(sim.temp() - 273.15)} °C)`], ['Vibration u_rms', `${(0.08 * Math.sqrt(sim.thermal().u2r)).toFixed(3)} Å`], ['Thermal strain', `${(sim.thermal().eps * 100).toFixed(3)} %`]],",
+          "js/explain.js:196   const spec = sim.spec, T = sim.temp(), th = sim.thermal(), fT = (K) => `${K < 20 ? K.toFixed(1) : Math.round(K)} K`;",
+          "js/explain.js:443   const T = sim.temp(), th = sim.thermal();",
+          "js/sim.js:163   thermal() {",
+          "js/sim.js:167   strainPct() { return this.S.strain + this.thermal().eps * 100; } // set strain plus thermal expansion, %",
+          "js/sim.js:220     const th = this.thermal(), ice = this.ice();",
+          "js/sim.js:1618     const th = this.thermal(), tk = `${th.u2r}|${th.eps}`;",
+          "js/techniques.js:218     const sim = this.sim, S = sim.S, spec = sim.spec, th = sim.thermal(), sc = 1 + sim.strainPct() / 100, lam = sim.lam;",
+          "js/techniques.js:479 xed(3)} pm · strain ${sim.strainPct() >= 0 ? '+' : ''}${sim.strainPct().toFixed(2)} %${Math.abs(sim.thermal().eps) > 5e-5 ? ` (incl. thermal ${(sim.thermal().eps * 100).toFixed(2)} %)` : ''} · a = ${((sim.spec.cryst ?? P.CRYST[sim.spec.id]).a * sc).toFixed(4)} Å`, 10 * s.dpr, s.H"
+        ]
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_016i82XXMdXHWSa4gA5hKcaD",
+      "request": {
+        "file": "js/physics.js",
+        "start": 1268,
+        "count": 55,
+        "why": "See thermal vibration model in projected potential",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "1268 // Splat atoms onto an n×n grid (pixel size dx, centered at cx,cy). Tilting a crystal\n1269 // smears each column along the tilt direction by L·tanθ, which is what kills lattice contrast off-axis.\n1270 // part: 'cryst' or 'amorph' projects only that component (used to stack slices in depth)\n1271 export function projectMaps(spec, { cx, cy, n, dx, thick, tiltX = 0, tiltY = 0, elements = false, noTilt = false, part = null, T = 293, u2r = 1, eps = 0, iceT = thick, iceCryst = false, extra = [] }) {\n1272   const N2 = n * n;\n1273   const phase = new Float32Array(N2), zHi = new Float32Array(N2), zLo = new Float32Array(N2);\n1274   const elem = elements ? EL.map(() => new Float32Array(N2)) : null;\n1275   const x0 = cx - (n / 2) * dx, y0 = cy - (n / 2) * dx;\n1276   const tilt = noTilt ? 0 : Math.hypot(tiltX, tiltY);\n1277   const ux = tilt ? tiltX / tilt : 1, uy = tilt ? tiltY / tilt : 0;\n1278   const tanT = Math.tan(tilt);\n1279   // atom width: the projected potential (~0.29 Å) blurred by thermal vibration (u_rms ≈ 0.08 Å at 293 K,\n1280   // zero-point ~0.05 Å near 0 K, ~0.15 Å at 1000 K); in diffraction this is the Debye–Waller factor\n1281   const sA = Math.max(Math.sqrt(0.09 + 0.0064 * (u2r - 1)) / dx, 0.6), sA2 = sA * sA;\n1282   const tds = 0.7 + 0.3 * u2r; // thermal-diffuse share of high-angle scattering grows with ⟨u²⟩\n1283   const sc = 1 + eps; // thermal expansion about the specimen origin\n1284   const sB = Math.max(0.5 / dx, 0.7), sB2 = sB * sB;\n1285 \n1286   function splat(px, py, s2, l2, e, wP, wH, wL, wE) {\n1287     const tot = s2 + l2, k = l2 / tot, norm = Math.sqrt(s2 / tot);\n1288     const R = Math.ceil(3 * Math.sqrt(tot));\n1289     const xa = Math.max(0, Math.floor(px - R)), xb = Math.min(n - 1, Math.ceil(px + R));\n1290     const ya = Math.max(0, Math.floor(py - R)), yb = Math.min(n - 1, Math.ceil(py + R));\n1291     const E = elem ? elem[e] : null;\n1292     for (let y = ya; y <= yb; y++) {\n1293       const dy = y - py;\n1294       for (let x = xa; x <= xb; x++) {\n1295         const ddx = x - px, du = ddx * ux + dy * uy;\n1296         const q = (ddx * ddx + dy * dy - k * du * du) / s2;\n1297         if (q > 16) continue;\n1298         const gv = norm * Math.exp(-0.5 * q), i = y * n + x;\n1299         phase[i] += gv * wP; zHi[i] += gv * wH; zLo[i] += gv * wL;\n1300         if (E) E[i] += gv * wE;\n1301       }\n1302     }\n1303   }\n1304 \n1305   // expansion is about the atom list's origin; a specimen that rotates its own atoms with the tilt (ownTilt)\n1306   // needs no smearing, and zExp is how high-angle scattering grows with the atoms in a column\n1307   if (spec.overview && n * dx > spec.overviewA) return spec.overview({ cx, cy, n, dx, thick, elements, part, tds });\n1308   const A = spec.atoms, pad = 4, ox = A.ox, oy = A.oy, tanA = spec.ownTilt ? 0 : tanT, zExp = spec.zExp ?? 0.85;\n1309   // optional specimen hooks: voidAt(x, y) is the chord (Å) through empty cavities along the beam; shift(i, out)\n1310   // moves an atom column by (out.dx, out.dy) (1) or splits it into two half-columns at ±(dx, dy) (2), which is how\n1311   // octahedral rotations in a lower-symmetry phase look in projection\n1312   const sh = { dx: 0, dy: 0 };\n1313   if (part !== 'amorph') A.query(ox + (x0 - pad - ox) / sc, oy + (y0 - pad - oy) / sc, ox + (x0 + n * dx + pad - ox) / sc, oy + (y0 + n * dx + pad - oy) / sc, (i) => {\n1314     if (A.dead && A.dead[i]) return;\n1315     const L = A.L[i] < 0 ? thick : A.L[i];\n1316     let N = L / spec.period;\n1317     const e = A.e[i];\n1318     const l = (L * tanA) / dx, l2 = (l * l) / 12;\n1319     let ax = ox + A.x[i] * sc, ay = oy + A.y[i] * sc;\n1320     if (spec.voidAt) { const c = spec.voidAt(ax, ay); if (c > 0) { N *= Math.max(0, 1 - c / L); if (N <= 0) return; } }\n1321     if (spec.dmg && A.jitter) { // radiolysis: atoms wander off their sites and lose mass\n1322       const sd = (spec.dmgJitter ?? 7) * spec.dmg;"
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_019g1dG1ZDp7tVL7Ez8LgGwX",
+      "request": {
+        "file": "js/physics.js",
+        "start": 1323,
+        "count": 40,
+        "why": "See remainder of potential builder",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "1323       ax += sd * A.jitter[2 * i]; ay += sd * A.jitter[2 * i + 1];\n1324       N *= 1 - (spec.dmgLoss ? spec.dmgLoss(e) : e !== EI.Zr ? 0.35 : 0) * spec.dmg;\n1325     }\n1326     const k = spec.shift ? spec.shift(i, sh) : 0;\n1327     const px = (ax - x0) / dx - 0.5, py = (ay - y0) / dx - 0.5;\n1328     if (k === 2) {\n1329       const hN = N / 2, ux = sh.dx / dx, uy = sh.dy / dx;\n1330       splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n1331       splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n1332     } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n1333     else splat(px, py, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n1334   });\n1335   // extra compact objects, such as metal nanoparticles a beam-damaged crystal decomposes into: {x, y, r, e, n}\n1336   // with n atoms in the column through the centre\n1337   if (part !== 'amorph' && spec.blobs) for (const b of spec.blobs(x0, y0, x0 + n * dx, y0 + n * dx)) {\n1338     const s2 = Math.max(0.36, (b.r * b.r) / (4 * dx * dx));\n1339     splat((b.x - x0) / dx - 0.5, (b.y - y0) / dx - 0.5, s2, 0, b.e, VP[b.e] * b.n, ZH[b.e] * Math.pow(b.n, zExp) * tds, ZL[b.e] * b.n, b.n);\n1340   }\n1341 \n1342   // amorphous material: seeded per cell so it is stable as the stage moves. spec.amorph(x, y, ctx) returns a\n1343   // material name (thickness from amorphThick or the slider) or a list of [material, thickness Å] pairs.\n1344   if (part === 'cryst') return { phase, zHi, zLo, elem, n, dx, x0, y0 };\n1345   const ctx = { thick, iceT, iceCryst, T, dmg: spec.dmg || 0 };\n1346   for (const cell of spec.amorphCells ?? [2.2]) {\n1347     const i0 = Math.floor(x0 / cell) - 1, i1 = Math.floor((x0 + n * dx) / cell) + 1;\n1348     const j0 = Math.floor(y0 / cell) - 1, j1 = Math.floor((y0 + n * dx) / cell) + 1;\n1349     for (let j = j0; j <= j1; j++)\n1350       for (let i = i0; i <= i1; i++) {\n1351         const rng = mulberry32(hash2(i, j, cell === 2.2 ? 77 : 91));\n1352         const cnt = rng() < 0.45 ? 2 : 1;\n1353         for (let k = 0; k < cnt; k++) {\n1354           let x = (i + rng()) * cell, y = (j + rng()) * cell;\n1355           const r1 = rng(), r2 = rng(), r3 = rng();\n1356           const m = spec.amorph(x, y, ctx);\n1357           if (!m) continue;\n1358           const list = typeof m === 'string' ? [[m, spec.amorphThick ?? thick]] : m;\n1359           for (const [mat, t] of list) {\n1360             const M = MAT[mat];\n1361             if (!M || M.cell !== cell || t <= 0) continue;\n1362             const e = M.pick(r1);"
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_01GX5uLXoHMWQAdNAvWLwnar",
+      "request": {
+        "file": "js/sim.js",
+        "start": 155,
+        "count": 20,
+        "why": "thermal() definition",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "155   infoLimit() { return P.infoLimit(this.lam, this.focalSpread()); } // Å\n156   // true field of view, Å: the nominal value times the instrument's magnification calibration\n157   fovA() { return this.S.fov * 10 * this.S.profile.magCal; }\n158   camLTrue() { return this.S.camL * this.S.profile.camLCal; } // mm\n159   // ------------------------------------------------------------ specimen temperature (holder.js)\n160   temp() { return specimenT(this.S.holder, this.S.tempSet, this.clock || 0) + (this.biasSt?.dT ?? 0); } // K, at the specimen (with the bias current's Joule heating)\n161   isCold() { return this.temp() < 170; } // cold enough to keep ice (and slow radiolysis)\n162   // thermal state used by the maps: vibration amplitude relative to 293 K and thermal strain\n163   thermal() {\n164     const T = this.temp();\n165     return { T, u2r: Math.round(u2Ratio(T) * 20) / 20, eps: Math.round(thermalStrain(T, this.spec.alpha ?? 0) * 1e4) / 1e4 };\n166   }\n167   strainPct() { return this.S.strain + this.thermal().eps * 100; } // set strain plus thermal expansion, %\n168   // vitreous ice left on the grid (Å) and whether it has crystallized\n169   ice() { return { t: Math.max(0, this.S.thick * 10 - (this.iceLoss || 0) * 10), cryst: !!this.devitrified }; }\n170   // holder drift, Å/s: each holder's steady drift plus a kick (inserting, cooling, a temperature step) that settles\n171   driftSpeed() {\n172     const H = HOLDERS[this.S.holder] ?? HOLDERS.room, t = (this.clock || 0) - (this.kickT || 0);\n173     return H.base + (this.kick || 0) * Math.exp(-t / H.tau) + (this.rampDrift || 0); // + thermal drift while a temperature ramp runs (insitu.js)\n174   }"
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_01Uhvfpb2YSmoU1YaSWVSP14",
+      "request": {
+        "file": "js/holder.js",
+        "start": 10,
+        "count": 30,
+        "why": "u2(T) model",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "10   lhe: { name: 'Liquid-helium cryo holder', short: 'Liquid-He cryo', min: 4.2, max: 100, step: 0.1, log: true, jitter: 1.5, base: 0.15, kick: 4, tau: 60, offset: (T) => 5.5 * Math.max(0, 1 - (T - 4.2) / 60) },\n11   // MEMS chip heater: fast and low-drift, with a ~1 % calibration error in the temperature reading\n12   heat: { name: 'MEMS heating holder', short: 'Heating (MEMS)', min: 293, max: 1473, step: 1, jitter: 0.6, base: 0.03, kick: 0, tau: 15, offset: (T) => 0.012 * (T - 293) },\n13 };\n14 \n15 // Specimen temperature (K) for a holder and setpoint at simulation time t (s).\n16 export function specimenT(holder, set, t) {\n17   const H = HOLDERS[holder] ?? HOLDERS.room;\n18   const T0 = Math.min(H.max, Math.max(H.min, set));\n19   const fl = H.jitter * (0.6 * Math.sin(0.13 * t) + 0.4 * Math.sin(0.37 * t + 1.1));\n20   return T0 + (H.offset ? H.offset(T0) : 0) + fl;\n21 }\n22 \n23 // Mean-square atomic displacement (Å²), Einstein model: zero-point motion at 0 K, ∝ T when hot.\n24 // Generic θ_E = 200 K and u_rms = 0.08 Å at room temperature.\n25 const THETA = 200, U_RT2 = 0.0064, U02 = U_RT2 / (1 / Math.tanh(THETA / (2 * 293)));\n26 export const u2 = (T) => U02 / Math.tanh(THETA / (2 * Math.max(1, T)));\n27 export const u2Ratio = (T) => u2(T) / U_RT2; // relative to room temperature\n28 \n29 // Thermal strain relative to 293 K for a room-temperature expansion coefficient α (1/K). Below ~100 K the\n30 // expansion coefficient falls away (Debye-like), so cooling to 4 K contracts by only ~200·α.\n31 const hT = (T, th = 80) => T - th * (1 - Math.exp(-T / th));\n32 export const thermalStrain = (T, alpha) => alpha * (hT(T) - hT(293));\n33 \n34 // Radiolysis: cooling slows the diffusion of radicals and fragments, so the critical dose rises by the\n35 // specimen's cryo-protection factor cp at liquid-nitrogen temperature, and by ~30 % of that again near 10 K.\n36 // Heating speeds the chemistry up instead.\n37 export function radiolysisFactor(T, cp = 3) {\n38   const s1 = 1 / (1 + Math.exp((T - 170) / 22)), s2 = 1 / (1 + Math.exp((T - 35) / 8));\n39   let f = 1 + (cp - 1) * s1 + 0.3 * (cp - 1) * s2;"
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_014E2yqjbdL24EcuRkZZTnju",
+      "request": {
+        "query": "'diff'",
+        "why": "Find diff-mode pattern computation",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/abtem.js:33   const sp = sim.spec, ab = sim.abA(), m = S.mode, probe = !['tem', 'diff'].includes(m);",
+          "js/abtem.js:46   const fovA = m === 'diff' ? S.sa * 10 : m === 'cbed' ? 30 : sim.fovA();",
+          "js/abtem.js:66   if (m === 'diff') detector.max_angle_mrad = 60;",
+          "js/acquire.js:66   if (m === 'diff') return `${base}, camera length ${S.camL} mm, area ${S.sa} nm`;",
+          "js/analyze.js:61     skill: 'lattice-dspacing', registry: true, label: 'd-spacings', modes: ['diff'],",
+          "js/bundle.js:51   if (['tem', 'stem', '4d', 'diff', 'cbed'].includes(S.mode)) {",
+          "js/connect.js:159     return `<tr class=\"${diff ? 'diff' : ''}\"><td>${esc(k)}</td><td>${esc(fmt(a))}</td><td>${b === undefined ? '' : esc(fmt(b))}</td><td>${esc(c.unit)}</td><td>${c.writable ? '' : 'read-only'}</td></tr>`;",
+          "js/explain.js:59     case 'diff': {",
+          "js/explain.js:435   if (!['tem', 'diff', 'oah', 'ilh'].includes(S.mode)) {",
+          "js/explain.js:439   if (S.mode === 'diff') rows.push(['Camera constant λL', `${(o.lam * S.camL).toFixed(1)} Å·mm`]);",
+          "js/export.js:61   } else if (m === 'diff' && sim.diffDisp) {",
+          "js/footprint.js:239 export const MOVIE_MODES = ['tem', 'stem', 'diff', 'cbed', 'ronch', 'oah', 'ltem', 'lstem'];",
+          "js/main.js:710  'sa', label: 'Selected area', min: 2, max: 12, step: 0.2, fmt: (v) => `${v.toFixed(1)} nm`, modes: 'diff' },",
+          "js/main.js:711   { toggles: [['beamStop', 'Beam stop']], modes: 'diff' },",
+          "js/main.js:1706   if (['tem', 'ilh', 'oah', 'diff'].includes(m)) rows.push(['Gun', `${pr.gun}, ΔE ${pr.dE.toFixed(2)} eV${ok('zlp')}`], ['Focal spread / info limit', `${sim.focalSpread().toFixed(0)} Å / ${sim.infoLimit().toF",
+          "js/main.js:1710   if (['diff', 'stem', '4d', 'cbed', 'ronch'].includes(m)) rows.push(['Camera-length calibration', `×${pr.camLCal.toFixed(4)}${ok('rings') || ok('disk')}`]);",
+          "js/main.js:1711   if (m === 'diff') rows.push(['Projector ellipticity', `${(pr.ellip * 100).toFixed(2)} % at ${pr.ellipAng}°${ok('rings')}`]);",
+          "js/main.js:1895     if (S.mode === 'diff' || S.mode === 'ronch') {",
+          "js/main.js:1896       if (S.mode !== 'diff') return;",
+          "js/main.js:1905   const end = () => { if (drag && !['diff', '4d', 'tomo', 'ed3d', 'spa'].includes(S.mode) && (drag.cx !== S.cx || drag.cy !== S.cy)) explainChange('stage'); drag = null; };",
+          "js/main.js:1910     if (S.mode === 'diff') { e.preventDefault(); set('camL', clamp(S.camL * Math.pow(1.0015, -e.deltaY), 80, 2000), 'camL'); return; }",
+          "js/main.js:2074     const live = (S.clarity === 'real' && ['tem', 'stem', 'diff', 'ronch', 'cbed'].includes(S.mode) && !S.paused) || (S.mode === 'tomo' && (S.tomoView === 'series' || !sim.tomoVolume()) && sim.tomo?.ser?.proj.length === sim.tomo?.angles?."
+        ]
+      }
+    },
+    {
+      "round": 4,
+      "tool_id": "toolu_01WRQHLv97Dp42YdabsMu8Yk",
+      "request": {
+        "query": "diffDisp",
+        "why": "Find diffraction pattern computation",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/export.js:61   } else if (m === 'diff' && sim.diffDisp) {",
+          "js/export.js:62     arrays.pattern = A(sim.diffDisp.arr, [sim.diffDisp.W, sim.diffDisp.W], 'intensity');",
+          "js/export.js:63     Object.assign(cal, { k_per_px_invA: sim.diffDisp.kPerPx, camera_length_mm_nominal: S.camL, camera_length_mm_true: sim.camLTrue(), ellipticity: S.profile.ellip, ellipticity_axis_deg: S.profile.ellipAng });",
+          "js/render2d.js:703   const d = sim.diffDisp, dd = sim.diff;",
+          "js/sim.js:629     this.diffDisp = { arr: out, W, kPerPx };",
+          "js/sim.js:1751       else if (this.diffDisp && this._camL !== `${this.camLTrue()}|${this.lam}|${S.profile.ellip}|${S.profile.ellipAng}`) { this.resampleDiff(); this.version++; }",
+          "js/sim.js:1797     if (m === 'diff') this.main = this.diffDisp ? { arr: this.diffDisp.arr, w: this.diffDisp.W, h: this.diffDisp.W } : null;"
+        ]
+      }
+    },
+    {
+      "round": 4,
+      "tool_id": "toolu_01UxSxT2xrwtyh3w4UusAb6m",
+      "request": {
+        "query": "renderDiff",
+        "why": "Find diffraction pattern computation",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": []
+      }
+    },
+    {
+      "round": 5,
+      "tool_id": "toolu_01Ave7w9n6SnTPPoVZvoNj9A",
+      "request": {
+        "file": "js/sim.js",
+        "start": 540,
+        "count": 55,
+        "why": "Diffraction pattern computation",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "540     const S = this.S;\n541     if (!S.pedOn || !['diff', 'cbed', '4d'].includes(S.mode)) return null;\n542     return { phi: S.pedPhi, steps: Math.max(4, S.pedSteps | 0), descan: S.pedDescan };\n543   }\n544   // Precession electron diffraction (Vincent & Midgley 1994): the beam is tilted by φ and rotated on a hollow\n545   // cone, and descanned below the specimen, so each pattern is an average over N azimuths θ of the excitation\n546   // error s(θ) = ½λk² + k·(tilt + φ(cos θ, sin θ)). Each crystal reflection gets its two-beam intensity,\n547   //   I_g = sin²(πt·s_eff) / (ξ_g² s_eff²),   s_eff² = s² + ξ_g⁻²,\n548   // with ξ_g from the structure factors (CBED.lists); the FFT supplies the spot shapes and anything that is not a\n549   // crystal reflection (amorphous rings, defects), weighted kinematically. Averaging over the cone integrates\n550   // through each reflection's rocking curve, which damps the thickness (Pendellösung) oscillation and excites\n551   // reflections far from the Ewald sphere. A descan error leaves each azimuth's pattern shifted by δφ/λ, so\n552   // spots smear into small rings.\n553   precessDiff(re, im, I, n, dk, tEff, tx, ty, ped) {\n554     const S = this.S, spec = this.spec, lam = this.lam, t = spec.fixedT ?? S.thick * 10;\n555     const phi = ped.phi * 1e-3, N = ped.steps, del = ped.descan / 100;\n556     const A = new Float32Array(n * n);\n557     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const i = y * n + x; A[((y + n / 2) % n) * n + ((x + n / 2) % n)] = re[i] * re[i] + im[i] * im[i]; }\n558     const c0 = (n / 2) * n + n / 2, W2 = A[c0] || 1;\n559     // crystal reflections: their extinction distance and FFT peak over each spot's footprint\n560     let xiMap = null, pkMap = null;\n561     const crystal = !spec.poly && !spec.twoD && !!(spec.cryst ?? P.CRYST[spec.id]);\n562     if (crystal) {\n563       const L = this.cbed.lists(), rp = Math.max(2, Math.ceil(2 / (S.sa * 10 * dk)));\n564       xiMap = new Float32Array(n * n); pkMap = new Float32Array(n * n);\n565       for (const r of spec.grainRot) {\n566         const cr = Math.cos(r), sr = Math.sin(r);\n567         for (const z of L.zolz) {\n568           const gx = z.gx * cr - z.gy * sr, gy = z.gx * sr + z.gy * cr, px = Math.round(gx / dk + n / 2), py = Math.round(gy / dk + n / 2);\n569           if (px < rp || py < rp || px >= n - rp || py >= n - rp) continue;\n570           let pk = 0;\n571           for (let v = -rp; v <= rp; v++) for (let u = -rp; u <= rp; u++) if (u * u + v * v <= rp * rp) pk = Math.max(pk, A[(py + v) * n + px + u]);\n572           if (!(pk > 0)) continue;\n573           for (let v = -rp; v <= rp; v++) for (let u = -rp; u <= rp; u++) {\n574             if (u * u + v * v > rp * rp) continue;\n575             const j = (py + v) * n + px + u;\n576             if (!xiMap[j] || z.xi < xiMap[j]) { xiMap[j] = z.xi; pkMap[j] = pk; }\n577           }\n578         }\n579       }\n580     }\n581     const shift = (del * phi) / lam / dk, thr = 1e-12 * W2;\n582     for (let q = 0; q < N; q++) {\n583       const th = (2 * Math.PI * (q + 0.5)) / N, ct = Math.cos(th), st = Math.sin(th), ex = tx + phi * ct, ey = ty + phi * st, sx = shift * ct, sy = shift * st;\n584       for (let y = 0; y < n; y++) {\n585         const ky = (y - n / 2) * dk;\n586         for (let x = 0; x < n; x++) {\n587           const j = y * n + x, a = A[j];\n588           if (a < thr) continue;\n589           const kx = (x - n / 2) * dk, s = 0.5 * lam * (kx * kx + ky * ky) + kx * ex + ky * ey;\n590           let v;\n591           if (xiMap && xiMap[j]) { const xi = xiMap[j], se2 = s * s + 1 / (xi * xi), sn = Math.sin(Math.PI * t * Math.sqrt(se2)); v = ((a / pkMap[j]) * W2 * sn * sn) / (xi * xi * se2); }\n592           else v = j === c0 || !crystal ? a : a * Math.exp(-Math.pow(1.6 * tEff * s, 2));\n593           if (!sx && !sy) { I[j] += v; continue; }\n594           const fx = x + sx, fy = y + sy, x0 = Math.floor(fx), y0 = Math.floor(fy);"
+      }
+    },
+    {
+      "round": 5,
+      "tool_id": "toolu_01Xo9amrsZjrpiPYZqoumYvo",
+      "request": {
+        "file": "js/sim.js",
+        "start": 595,
+        "count": 40,
+        "why": "Diffraction resampling",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "595           if (x0 < 0 || y0 < 0 || x0 >= n - 1 || y0 >= n - 1) continue;\n596           const ax = fx - x0, ay = fy - y0, b = y0 * n + x0;\n597           I[b] += v * (1 - ax) * (1 - ay); I[b + 1] += v * ax * (1 - ay); I[b + n] += v * (1 - ax) * ay; I[b + n + 1] += v * ax * ay;\n598         }\n599       }\n600     }\n601     for (let j = 0; j < n * n; j++) I[j] /= N;\n602     // how much of the diffracted FFT power the crystal reflections account for (the rest: amorphous, defects)\n603     let pin = 0, pall = 0;\n604     if (xiMap) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const j = y * n + x; if (Math.hypot(x - n / 2, y - n / 2) * dk < 0.08) continue; pall += A[j]; if (xiMap[j]) pin += A[j]; }\n605     this.pedInfo = { covered: xiMap ? xiMap.reduce((c, v) => c + (v ? 1 : 0), 0) : 0, powerInReflections: pall ? pin / pall : 0, N, phi: ped.phi };\n606   }\n607 \n608   // Map k-space onto the camera: radius on the detector = λ·L·k.\n609   resampleDiff() {\n610     const d = this.diff, S = this.S;\n611     if (!d) return;\n612     const W = 256, halfMM = 22; // detector half-width, mm\n613     const kPerPx = (2 * halfMM) / (this.camLTrue() * this.lam) / W;\n614     // a biased chip deflects the beam by β: the whole pattern moves by β/λ (bias.js)\n615     const [bx, by] = this.biasBeta().map((b) => b / this.lam);\n616     // projector distortion: the pattern is stretched by (1 + e/2) along ellipAng and squeezed across it\n617     const e = S.profile.ellip, ca = Math.cos((S.profile.ellipAng * Math.PI) / 180), sa = Math.sin((S.profile.ellipAng * Math.PI) / 180);\n618     const out = new Float32Array(W * W);\n619     for (let y = 0; y < W; y++)\n620       for (let x = 0; x < W; x++) {\n621         let kx = (x - W / 2 + 0.5) * kPerPx, ky = (y - W / 2 + 0.5) * kPerPx;\n622         if (e) { const u = (kx * ca + ky * sa) / (1 + e / 2), v = (-kx * sa + ky * ca) / (1 - e / 2); kx = u * ca - v * sa; ky = u * sa + v * ca; }\n623         const fx = (kx - bx) / d.dk + d.n / 2, fy = (ky - by) / d.dk + d.n / 2;\n624         const x0 = Math.floor(fx), y0 = Math.floor(fy);\n625         if (x0 < 0 || y0 < 0 || x0 >= d.n - 1 || y0 >= d.n - 1) continue;\n626         const ax = fx - x0, ay = fy - y0, n = d.n;\n627         out[y * W + x] = (d.I[y0 * n + x0] * (1 - ax) + d.I[y0 * n + x0 + 1] * ax) * (1 - ay) + (d.I[(y0 + 1) * n + x0] * (1 - ax) + d.I[(y0 + 1) * n + x0 + 1] * ax) * ay;\n628       }\n629     this.diffDisp = { arr: out, W, kPerPx };\n630     this.main = { arr: out, w: W, h: W };\n631   }\n632 \n633   // ------------------------------------------------------------ 4D-STEM\n634   start4D() {"
+      }
+    },
+    {
+      "round": 5,
+      "tool_id": "toolu_01KTUKAF2ztcPJgMh9LNLotC",
+      "request": {
+        "file": "js/sim.js",
+        "start": 215,
+        "count": 30,
+        "why": "Maps call with thermal parameters",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "215     this.version++;\n216   }\n217 \n218   maps(opts) {\n219     const S = this.S;\n220     const th = this.thermal(), ice = this.ice();\n221     // a specimen built around the stage position (the megalibrary) builds the particle under the beam first\n222     this.spec.locate?.(S.cx, S.cy, S.tiltX, S.tiltY);\n223     const extra = ENV.slices(S, this.liq); // the environment's layers in the beam path (windows, liquid with its bubbles)\n224     // Brownian offset in a liquid, and the drift accumulated while a movie records (insitu.js)\n225     const bx = (this.liq ? Math.round(this.liq.bx * 2) / 2 : 0) + (this.driftPos?.[0] ?? 0), by = (this.liq ? Math.round(this.liq.by * 2) / 2 : 0) + (this.driftPos?.[1] ?? 0);\n226     const key = [S.spec, this.spec.zoneKey ?? '', this.spec.ver ?? 0, JSON.stringify(extra), th.u2r, th.eps, Math.round(ice.t), ice.cryst ? 1 : 0, this.spec.damageVer ?? 0, (S.cx + bx).toFixed(2), (S.cy + by).toFixed(2), S.thick, S.tiltX, S.tiltY, opts.n, opts.dx.toFixed(4), !!opts.elements, !!opts.noTilt, opts.part ?? ''].join('|');\n227     let m = this.mapCache.get(key);\n228     if (!m) {\n229       const t0 = typeof performance !== 'undefined' ? performance.now() : 0;\n230       m = P.projectMaps(this.spec, {\n231         cx: S.cx + bx, cy: S.cy + by, n: opts.n, dx: opts.dx, thick: S.thick * 10,\n232         tiltX: (S.tiltX * Math.PI) / 180, tiltY: (S.tiltY * Math.PI) / 180, elements: opts.elements, noTilt: opts.noTilt, part: opts.part,\n233         T: th.T, u2r: th.u2r, eps: th.eps, iceT: ice.t, iceCryst: ice.cryst, extra,\n234       });\n235       this._mapsMs = (typeof performance !== 'undefined' ? performance.now() : 0) - t0;\n236       this.mapCache.set(key, m);\n237       if (this.mapCache.size > 8) this.mapCache.delete(this.mapCache.keys().next().value);\n238     }\n239     return m;\n240   }\n241 \n242   // ------------------------------------------------------------ coherent imaging core\n243   // Objective-lens transfer function applied to the exit wave: returns the complex image wave.\n244   // `df` (Å) overrides the current defocus (focal series); `exit` reuses a precomputed exit wave."
+      }
+    },
+    {
+      "round": 6,
+      "tool_id": "toolu_017hVQh5UxT36bjnF6VFHbUM",
+      "request": {
+        "query": "this.diff = ",
+        "why": "Find main diffraction calculation",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/sim.js:470     this.diff = { I, n, dk, prof, kStep, lam };"
+        ]
+      }
+    },
+    {
+      "round": 6,
+      "tool_id": "toolu_01DFytpk8wpxA1vu7Ru5WMyK",
+      "request": {
+        "query": "precessDiff(",
+        "why": "Find caller in diff computation",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/sim.js:447     if (ped) this.precessDiff(re, im, I, n, dk, tEff, tx, ty, ped);",
+          "js/sim.js:553   precessDiff(re, im, I, n, dk, tEff, tx, ty, ped) {"
+        ]
+      }
+    },
+    {
+      "round": 7,
+      "tool_id": "toolu_01UkHGpwnoqdnABqEmhvQpxp",
+      "request": {
+        "file": "js/sim.js",
+        "start": 395,
+        "count": 55,
+        "why": "Main diffraction calc",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "395       let src;\n396       if (type === 'ABF') src = maps.phase;\n397       else {\n398         // collection angles scale as 1/L: a longer true camera length than nominal means smaller angles\n399         const f = clamp((S.detIn / S.profile.camLCal / S.alpha - 1) / 2, 0, 1);\n400         let mh = 0, ml = 0;\n401         for (let i = 0; i < n * n; i++) { if (maps.zHi[i] > mh) mh = maps.zHi[i]; if (maps.zLo[i] > ml) ml = maps.zLo[i]; }\n402         src = new Float32Array(n * n);\n403         for (let i = 0; i < n * n; i++) src[i] = (1 - f) * (maps.zLo[i] / (ml || 1)) + f * (maps.zHi[i] / (mh || 1));\n404       }\n405       const sr = Float64Array.from(src), si = new Float64Array(n * n);\n406       P.fft2(sr, si, n);\n407       for (let i = 0; i < n * n; i++) {\n408         const a1 = sr[i], b1 = si[i], a2 = pre[i], b2 = pim[i];\n409         sr[i] = a1 * a2 - b1 * b2; si[i] = a1 * b2 + b1 * a2;\n410       }\n411       P.fft2(sr, si, n, true);\n412       img = new Float32Array(n * n);\n413       let mx = 0;\n414       for (let i = 0; i < n * n; i++) if (sr[i] > mx) mx = sr[i];\n415       for (let i = 0; i < n * n; i++) img[i] = type === 'ABF' ? 1 - 0.55 * (sr[i] / (mx || 1)) : Math.max(0, sr[i]);\n416     }\n417     // finite effective source size (~0.7 Å FWHM) blurs every real STEM image a little\n418     blur(img, n, S.profile.sourceSize / 2.355 / dx);\n419     this.liquidSTEM(img, n, dx);\n420     this.scanDrift(img, n, dx);\n421     this.scanDistort(img, n);\n422     this.stemImg = { img: cropArr(img, n, c), c, dx, type };\n423     this.gasContrast(this.stemImg.img);\n424     this._stemPass = this.frameNoise;\n425     this.main = { arr: this.stemImg.img, w: c, h: c };\n426   }\n427 \n428   computeDiff() {\n429     const S = this.S, n = 512, dx = 0.25, spec = this.spec, lam = this.lam;\n430     const maps = this.maps({ n, dx, noTilt: true });\n431     const { re, im } = P.transmission(maps.phase, S.kV, 1.0);\n432     const R = (S.sa * 10) / 2, edge = 6;\n433     for (let y = 0; y < n; y++)\n434       for (let x = 0; x < n; x++) {\n435         const r = Math.hypot(x - n / 2 + 0.5, y - n / 2 + 0.5) * dx;\n436         const f = 0.5 + 0.5 * Math.cos(Math.PI * clamp((r - R + edge) / edge, 0, 1));\n437         re[y * n + x] *= f; im[y * n + x] *= f;\n438       }\n439     P.fft2(re, im, n);\n440     const I = new Float32Array(n * n);\n441     // a specimen that rotates its own atoms with the stage (zone-axis crystals) is already projected along the\n442     // tilted beam: its FFT is the tilted reciprocal plane, so only the Ewald curvature remains in s\n443     const tx = spec.ownTilt ? 0 : (S.tiltX * Math.PI) / 180, ty = spec.ownTilt ? 0 : (S.tiltY * Math.PI) / 180;\n444     const tEff = 30 + 0.25 * S.thick * 10;\n445     const dk = 1 / (n * dx);\n446     const ped = this.pedParams();\n447     if (ped) this.precessDiff(re, im, I, n, dk, tEff, tx, ty, ped);\n448     else for (let y = 0; y < n; y++)\n449       for (let x = 0; x < n; x++) {"
+      }
+    },
+    {
+      "round": 7,
+      "tool_id": "toolu_01QpnN2qQzoE4nQqgRnRQEfJ",
+      "request": {
+        "file": "js/sim.js",
+        "start": 449,
+        "count": 25,
+        "why": "Main diffraction calc tail",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "449       for (let x = 0; x < n; x++) {\n450         const i = y * n + x, j = ((y + n / 2) % n) * n + ((x + n / 2) % n);\n451         const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx);\n452         let v = re[i] * re[i] + im[i] * im[i];\n453         if (!spec.poly && !spec.twoD) {\n454           // Excitation error: distance of the reflection from the Ewald sphere.\n455           const s = 0.5 * lam * (kx * kx + ky * ky) + kx * tx + ky * ty;\n456           v *= Math.exp(-Math.pow(1.6 * tEff * s, 2));\n457         }\n458         I[j] = v;\n459       }\n460     this.gasDiffuse(I, n, dk);\n461     // azimuthal average (skip the direct beam)\n462     const nb = 220, prof = new Float32Array(nb), cnt = new Float32Array(nb), kStep = 1.9 / nb;\n463     for (let y = 0; y < n; y++)\n464       for (let x = 0; x < n; x++) {\n465         const k = Math.hypot(x - n / 2, y - n / 2) * dk;\n466         const b = Math.floor(k / kStep);\n467         if (b < nb && k > 0.12) { prof[b] += I[y * n + x]; cnt[b]++; }\n468       }\n469     for (let b = 0; b < nb; b++) prof[b] = cnt[b] ? prof[b] / cnt[b] : 0;\n470     this.diff = { I, n, dk, prof, kStep, lam };\n471     this.resampleDiff();\n472   }\n473 "
+      }
+    },
+    {
+      "round": 8,
+      "tool_id": "toolu_017qQ7khoQFyBZ5x1MFnGAHo",
+      "request": {
+        "edits": [
+          {
+            "file": "js/physics.js",
+            "old": "  const tds = 0.7 + 0.3 * u2r; // thermal-diffuse share of high-angle scattering grows with ⟨u²⟩",
+            "new": "  // Thermal vibration convolves each atom with a NORMALISED Gaussian: it broadens the atom but must conserve its\n  // integrated projected potential. splat() draws unit-peak Gaussians (area ∝ σ²), so rescale the weight by\n  // σ²(293 K)/σ²(T); the Fourier amplitude is then f·exp(−2π²Δ⟨u²⟩k²), i.e. I ∝ exp(−2ΔB·s²) with no T-dependent gain.\n  const sA0 = Math.max(0.3 / dx, 0.6), wT = (sA0 * sA0) / sA2;\n  const tds = 0.7 + 0.3 * u2r; // thermal-diffuse share of high-angle scattering grows with ⟨u²⟩"
+          },
+          {
+            "file": "js/physics.js",
+            "old": "      splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n      splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n    } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n    else splat(px, py, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);",
+            "new": "      splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN * wT, ZH[e] * Math.pow(N, zExp) * tds / 2 * wT, ZL[e] * hN * wT, hN * wT);\n      splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN * wT, ZH[e] * Math.pow(N, zExp) * tds / 2 * wT, ZL[e] * hN * wT, hN * wT);\n    } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N * wT, ZH[e] * Math.pow(N, zExp) * tds * wT, ZL[e] * N * wT, N * wT);\n    else splat(px, py, sA2, l2, e, VP[e] * N * wT, ZH[e] * Math.pow(N, zExp) * tds * wT, ZL[e] * N * wT, N * wT);"
+          }
+        ],
+        "root_cause": "js/physics.js projectMaps (lines 1281, 1286-1303, 1330-1333): thermal vibration is modelled by widening the atomic Gaussian, σ² = 0.09 + 0.0064·(u2r−1) Å², but splat() draws Gaussians with unit PEAK height (gv = norm·exp(−q/2)), so each atom's integrated projected potential grows ∝ σ²(T). The Fourier amplitude of an atom is therefore 2πσ²·exp(−2π²σ²k²): the correct Debye–Waller damping exp(−2π²Δu²k²) is multiplied by a spurious T-dependent gain σ²(T)/σ²(293 K). In intensity this gain is (0.1028/0.0858)² ≈ 1.43 (ln +0.36) between 15 K and 907 K, which outweighs the DW term for Au 200 (ln −0.16) giving the observed +0.18, and nearly cancels it for 220 (+0.04) — exactly the audit's numbers. computeDiff (js/sim.js:428-459) just takes |FFT(transmission)|², so the error propagates directly to the Bragg spots.",
+        "why": "Conserve each atom's integrated projected potential under thermal broadening (weight × σ²(293 K)/σ²(T)), so the temperature dependence of Bragg amplitudes is the pure Debye–Waller factor. The factor is exactly 1 at room temperature, so room-temperature behaviour is unchanged; blobs and amorphous material (not thermally broadened) are untouched.",
+        "action": "apply_fix"
+      },
+      "result": {
+        "metric": 0.008463279287145992,
+        "within_tolerance": true,
+        "independent": {
+          "after": "PASS",
+          "checks": {
+            "witness": {
+              "metric": -0.032660622067541195,
+              "passed": true
+            },
+            "control": {
+              "metric": 0.0002559633763021818,
+              "passed": true
+            }
+          }
+        },
+        "controls": {
+          "b0daa69e": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "4d863e45": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "640f304d": {
+            "passed": 9,
+            "indices": [
+              3,
+              4,
+              5,
+              9,
+              10,
+              11,
+              15,
+              16,
+              17
+            ]
+          },
+          "7be8b253": {
+            "passed": 9,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "86dc2a69": {
+            "passed": 8,
+            "indices": [
+              0,
+              1,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "00b9e378": {
+            "passed": 4,
+            "indices": [
+              8,
+              9,
+              10,
+              11
+            ]
+          },
+          "2f1ff8f1": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "a7dd62b7": {
+            "passed": 22,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              21,
+              22
+            ]
+          },
+          "e44e630d": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "3c1ad1b1": {
+            "passed": 7,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          }
+        },
+        "passed": true,
+        "diff": "--- a/js/physics.js\n+++ b/js/physics.js\n@@ -1279,6 +1279,10 @@\n   // atom width: the projected potential (~0.29 Å) blurred by thermal vibration (u_rms ≈ 0.08 Å at 293 K,\n   // zero-point ~0.05 Å near 0 K, ~0.15 Å at 1000 K); in diffraction this is the Debye–Waller factor\n   const sA = Math.max(Math.sqrt(0.09 + 0.0064 * (u2r - 1)) / dx, 0.6), sA2 = sA * sA;\n+  // Thermal vibration convolves each atom with a NORMALISED Gaussian: it broadens the atom but must conserve its\n+  // integrated projected potential. splat() draws unit-peak Gaussians (area ∝ σ²), so rescale the weight by\n+  // σ²(293 K)/σ²(T); the Fourier amplitude is then f·exp(−2π²Δ⟨u²⟩k²), i.e. I ∝ exp(−2ΔB·s²) with no T-dependent gain.\n+  const sA0 = Math.max(0.3 / dx, 0.6), wT = (sA0 * sA0) / sA2;\n   const tds = 0.7 + 0.3 * u2r; // thermal-diffuse share of high-angle scattering grows with ⟨u²⟩\n   const sc = 1 + eps; // thermal expansion about the specimen origin\n   const sB = Math.max(0.5 / dx, 0.7), sB2 = sB * sB;\n@@ -1327,10 +1331,10 @@\n     const px = (ax - x0) / dx - 0.5, py = (ay - y0) / dx - 0.5;\n     if (k === 2) {\n       const hN = N / 2, ux = sh.dx / dx, uy = sh.dy / dx;\n-      splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n-      splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n-    } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n-    else splat(px, py, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n+      splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN * wT, ZH[e] * Math.pow(N, zExp) * tds / 2 * wT, ZL[e] * hN * wT, hN * wT);\n+      splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN * wT, ZH[e] * Math.pow(N, zExp) * tds / 2 * wT, ZL[e] * hN * wT, hN * wT);\n+    } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N * wT, ZH[e] * Math.pow(N, zExp) * tds * wT, ZL[e] * N * wT, N * wT);\n+    else splat(px, py, sA2, l2, e, VP[e] * N * wT, ZH[e] * Math.pow(N, zExp) * tds * wT, ZL[e] * N * wT, N * wT);\n   });\n   // extra compact objects, such as metal nanoparticles a beam-damaged crystal decomposes into: {x, y, r, e, n}\n   // with n atoms in the column through the centre\n"
+      }
+    }
+  ],
+  "attempts": 1,
+  "lock": "28d21a4034246a5600ae3fdf477232855ad0194db4ddb9e603e8a85ebd353b4b",
+  "finished": true,
+  "sha256": "7ee7e103ac15e664bccc408d2b1b06f15f5ec499568feabb135221febb332174"
+}

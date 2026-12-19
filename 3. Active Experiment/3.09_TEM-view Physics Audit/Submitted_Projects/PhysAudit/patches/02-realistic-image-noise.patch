@@ -1,0 +1,70 @@
+--- a/js/export.js
++++ b/js/export.js
+@@ -7,4 +7,34 @@
+ import * as KIN from './kinetics.js';
+ import * as SPI from './specimage.js';
++
++import { fft2, poisson } from './physics.js';
++
++// Independent unit-gain counting control. Keep the ideal simulator buffers intact.
++function counted(input, scale) {
++  return Float32Array.from(input, v => poisson(Math.max(0, v) * scale) / scale);
++}
++
++// Convert the expected signal into events. Preserve the arbitrary output units.
++function patternScale(input, events) {
++  let total = 0;
++  for (const v of input) total += Math.max(v, 0);
++  return total > 0 ? events / total : 1;
++}
++
++// Same exposure as the recorded image, centered and zero-padded to the FFT grid.
++function recordedFFT(image, c, n) {
++  const re = new Float64Array(n * n), im = new Float64Array(n * n);
++  const mean = image.reduce((a, b) => a + b, 0) / image.length, pad = (n - c) / 2;
++  const w = Float64Array.from({ length: c }, (_, i) => .5 - .5 * Math.cos(2 * Math.PI * i / c));
++  for (let y = 0; y < c; y++) for (let x = 0; x < c; x++)
++    re[(y + pad) * n + x + pad] = (image[y * c + x] - mean) * w[x] * w[y];
++  fft2(re, im, n);
++  const out = new Float32Array(n * n);
++  for (let i = 0; i < out.length; i++) {
++    const x = i % n, y = Math.floor(i / n);
++    out[((y + n / 2) % n) * n + (x + n / 2) % n] = Math.log1p(Math.hypot(re[i], im[i]));
++  }
++  return out;
++}
+ 
+ const A = (data, shape, units) => ({ data, shape, units });
+@@ -127,4 +157,32 @@
+     cal.movie = { mode: M.mode, fps: M.plan.fps, duration_s: M.plan.duration_s, frames_planned: M.plan.frames, frames_kept: M.frames.length, every: M.plan.every, timeline: M.timeline, frame_meta: M.meta };
+   }
++  if (S.clarity === 'real' && S.dose > 0) {
++    // One ideal counter. Pattern-only modes approximate the illuminated area
++    // by the field, assuming all events land in the recorded angular window.
++    if ((m === 'tem' || m === 'stem') && arrays.image && cal.pixel_A) {
++      const scale = S.dose * cal.pixel_A ** 2;
++      arrays.image.data = counted(arrays.image.data, scale);
++      if (m === 'tem') arrays.diffractogram.data = recordedFFT(arrays.image.data, sim.tem.c, sim.tem.n);
++      cal.counting_model = 'unit-gain Poisson, normalized incident intensity';
++      cal.events_per_unit = scale;
++    } else if (['diff', 'cbed', 'ronch'].includes(m) && arrays.pattern) {
++      const scale = patternScale(arrays.pattern.data, S.dose * sim.fovA() ** 2);
++      arrays.pattern.data = counted(arrays.pattern.data, scale);
++      cal.counting_model = 'Poisson, full-field area, unity collection approximation';
++      cal.events_per_unit = scale;
++    } else if (m === '4d' && arrays.datacube && sim.fd.done) {
++      const f = sim.fd, scale = patternScale(f.data, S.dose * f.step ** 2 * f.done);
++      const copy = Object.create(sim);
++      copy.fd = { ...f, data: counted(f.data, scale), vimg: f.vimg.slice(),
++        comX: f.comX.slice(), comY: f.comY.slice(), dpcX: null, dpcY: null };
++      copy.computeVirtual(0);
++      arrays.datacube.data = copy.fd.data;
++      arrays.virtual_image.data = copy.fd.vimg;
++      arrays.com_x.data = copy.fd.comX;
++      arrays.com_y.data = copy.fd.comY;
++      cal.counting_model = 'Poisson, mean dose per scan cell, unity collection approximation';
++      cal.events_per_unit = scale;
++    }
++  }
+   const state = snapshot(S);
+   // the kinetics behind the in situ processes in play, with each parameter's source and label (kinetics.js)

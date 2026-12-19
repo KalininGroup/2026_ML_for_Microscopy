@@ -1,0 +1,428 @@
+{
+  "pin": "54f8bba11a448ea0872020695580ede2923d27b8",
+  "model": "claude-opus-5-5",
+  "header": "Localize and correct only this experimentally proven simulator issue. Give one JSON\naction at a time, with a brief public justification. You have ten decisions and up to three tests.\n{\"action\":\"search_simulator_code\",\"query\":\"literal substring\"} searches JS, ignoring case.\n{\"action\":\"read_simulator_file\",\"file\":\"js/example.js\",\"start\":100,\"count\":35} (1-based).\n{\"action\":\"test_patch\",\"file\":\"js/example.js\",\"old\":\"unique exact text\",\"new\":\"replacement\",\n\"root_cause\":\"explain the relevant file, line and mechanism\"} produces and tests a unified diff on\na fresh copy of the pin. One minimal edit per attempt. No hardcoded answers, file or system APIs,\ntest changes or unrelated refactoring. Preserve all unaffected physics. Stop after a passing test.\n{\"action\":\"finish\",\"summary\":\"explanation with file and line\"}. No access to other investigations.\nLocked evidence: {\"before\":{\"acquisitions\":3,\"changes\":[],\"metric\":-1.0,\"stdout\":\"clarity real dose 25\\nN/px 3.189 sigma_rel obs 0 expected 0.560\\nreal==clean True repeat identical True max|d| 0\\nmetric -1.0\\n\"},\"finding\":{\"action\":\"submit_finding\",\"citations\":[\"39885260\"],\"expected_vs_observed\":\"Expected: at 25 e/Å² with 0.357 Å pixels, N = 3.19 e/pixel, so relative noise sigma_rel = 1/sqrt(N) = 0.56 for an ideal counting detector, and 0.070 at 1600 e/Å² (N = 204). Observed (TEM, Au, 200 kV, FOV 8 nm, defocus -4 nm): sigma_rel = 0 at both doses, max|realistic - clean| = 0, and a repeated exposure is identical. Mean is 0.9830 in both. State reports clarity 'real' and the requested dose at acquisition time. Metric = sigma_obs*sqrt(dose*pixel_A^2) - 1 = -1.0 (tolerance 0.5; 0 = ideal Poisson). Scope controls: the diffraction pattern (256x256) is also bit-identical between realistic on and off, whereas the EELS spectrum does change (relative std 0.046), so the flag is wired in for EELS but not for the TEM image or diffraction arrays.\",\"hypothesis_id\":\"H3\",\"impact\":\"A user who exports or scripts TEM or diffraction data with realistic=True gets noise-free data labelled as a real-detector acquisition (meta state clarity 'real', camera plan 4096 px, 16 bit, 1 s). Dose has no effect on the exported image, so any dose-limited exercise gives over-optimistic answers: SNR versus dose, low-dose imaging, CTF-fit or lattice-fit precision, DQE/MTF estimation. At 25 e/Å² the missing noise is 56% of the mean per pixel, about four times the specimen contrast (image std 0.18). Limits: this tests the arrays returned by acquire, not what the browser renders, so noise may be added only at display time. Only one specimen and FOV were tested for TEM, and STEM was seen noise-free only in an earlier exploratory run. Because the noise variance is exactly zero, the dose exponent of H2 could not be fitted and is not claimed. Suggested fix: apply Poisson sampling with N = dose*pixel_area (then detector MTF and gain) to the exported arrays whenever clarity is 'real', with a fresh seed per acquisition, and record the noise model in meta.\",\"repro_code\":\"base=dict(mode='tem',specimen='au',kV=200,fov_nm=8,defocus_nm=-4)\\ntem.set(**base,realistic=False,dose=25)\\nC=tem.acquire();c=np.asarray(C.arrays['image'],float);px=float(C.meta['calibration']['pixel_A'])\\ntem.set(**base,realistic=True,dose=25)\\nst=tem.state();print('clarity',st.get('clarity'),'dose',st.get('dose'))\\nr=np.asarray(tem.acquire().arrays['image'],float)\\nr2=np.asarray(tem.acquire().arrays['image'],float)\\nd=r-c\\nsigma=float((d-d.mean()).std()/c.mean())\\nN=25*px**2\\nprint('N/px %.3f sigma_rel obs %.4g expected %.3f'%(N,sigma,1/np.sqrt(N)))\\nprint('real==clean',np.array_equal(r,c),'repeat identical',np.array_equal(r,r2),'max|d| %.3g'%np.abs(d).max())\\nmetric=float(sigma*np.sqrt(N)-1)\\nprint('metric',metric)\",\"title\":\"realistic=True adds no shot noise to exported TEM images or diffraction patterns: arrays are bit-identical to the noise-free ones at 25 and 1600 e/Å²\"},\"tolerance\":0.5}",
+  "lock": "a6525756e81e69daf03817440f4b1d8bac740d726a6a125907548ff764a36991",
+  "turns": [
+    {
+      "request": {
+        "action": "search_simulator_code",
+        "query": "realistic"
+      },
+      "reply": {
+        "model": "claude-opus-5-5",
+        "message_id": "msg_011Ci5S97mUKTeqYjbUshEGs",
+        "usage": {
+          "input_tokens": 1725,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 0
+          },
+          "output_tokens": 94,
+          "output_tokens_details": {
+            "thinking_tokens": 24
+          },
+          "service_tier": "standard",
+          "inference_geo": "global",
+          "speed": "standard"
+        },
+        "micro_usd": 8780,
+        "stop": "end_turn",
+        "text": "Start by locating where the realistic/clarity flag is consumed during acquisition, since EELS honors it but TEM images do not.\n\n```json\n{\"action\":\"search_simulator_code\",\"query\":\"realistic\"}\n```"
+      },
+      "prompt_sha256": "e53d07c3a5b29f65d6f8d757d55e5a40ca1e31930d997ecb842bdea89ba869b3",
+      "result": {
+        "source": [
+          "js/calibui.js:236     // a camera with realistic sampling (the disk ~40 px across its radius), nominal scale α/40 mrad per pixel",
+          "js/eels.js:89 //           extraLoss?(E, res), kV, beta, zlp: zlpParams(...), realistic, bg: { amp, s } }",
+          "js/eels.js:102 t function edgeDensity(e, E, m, res = 0) { return EDGE_SCALE * e.w * P.edgeSignal(e.edge, E, res, m.realistic, e.peaks ?? e.edge.elnes) * crossFactor(E, m.kV, m.beta); }",
+          "js/explain.js:73 fraction of electrons ever produce a detected X-ray, so maps build up slowly and noisily; switch to realistic mode to watch them accumulate. The <b>Cu</b> peaks are a classic trap: they come from the copper grid holding the sample.`,",
+          "js/explain.js:224 every image: that is why cryo-EM averages tens of thousands of particles.' : 'Switch to “physically realistic” to see how noisy a low-dose image is.'}`];",
+          "js/explain.js:225 y MOF imaging needs direct electron detectors and dose-efficient methods.' : 'Switch to “physically realistic” to see how noisy a low-dose image is.'}`];",
+          "js/explain.js:226  proteins survives only ~30 e⁻/Å² in total. ${S.clarity === 'real' ? '' : '<i>Switch to “physically realistic” to see the noise.</i>'}`];",
+          "js/explain.js:324         ? ['Physically realistic', 'Poisson shot noise at your chosen dose, grayscale detectors, counts accumulating in real time, log-scale spectra, crystal-field-split Ti L₂,₃ white lines, Kikuchi band",
+          "js/ide.js:203 d><td>mode, specimen, kV, defocus_nm, fov_nm, dose, thickness_nm, corrector, holder, temperature_K, realistic, detector, convergence_mrad, camera_length_mm, tilt_x_deg, tilt_y_deg, eels_range, beam</td></tr>",
+          "js/ops.js:208 // (i, j)'s grid node. A real stage lands within tens of nanometres of where it was sent, so in the realistic",
+          "js/panel.js:20 fine / coarse'], ['optFocus', 'Optimal focus'], ['pause', 'Pause beam'], ['clarity', 'Educational / realistic'],",
+          "js/physics.js:1538 export function edgeSignal(edge, E, res, realistic, peaks = edge.elnes) {",
+          "js/physics.js:1551     for (const [c, w, a] of (realistic && edge.wlReal) || edge.wl || []) s += a * gpk(E, c, Math.hypot(w, res * 0.42));",
+          "js/render2d.js:509     // educational view: smoothed over ~2 pixels so the particles stand out; realistic: the raw shot noise",
+          "js/render2d.js:1173 // counts; realistic: the accumulated readouts with shot and read noise. Optional: the power-law background",
+          "js/scripting.js:32  corrector: 'True or False', holder: 'room, ln2, lhe, heat', temperature_K: 'specimen temperature', realistic: 'shot noise and real detectors',",
+          "js/scripting.js:63   if (a.realistic !== undefined) ops.push({ op: 'set', k: 'clarity', v: a.realistic ? 'real' : 'edu' });",
+          "js/sim.js:1316   // where the zero-loss peak actually lands: the high voltage and the prism drift slowly (realistic mode)",
+          "js/sim.js:1339 pec.extraLoss ? (E, r) => spec.extraLoss(E, r) : null, kV: S.kV, beta: S.eelsBeta, zlp: this.zlp(), realistic: S.clarity === 'real', bg: { amp: 0.012, s: 3.1 } };",
+          "js/sim.js:1424   // high-voltage / prism drift of the zero loss: a slow walk of ~0.3 eV per minute (realistic mode)",
+          "js/structure.js:468 e[2] / 10).toFixed(1)} nm thick along the beam: plural scattering dominates; a thinner crop is more realistic` });",
+          "js/voice.js:157   if (has(/\\b(realistic|real mode|physically realistic|shot noise)\\b/)) ops.push({ op: 'set', k: 'clarity', v: 'real' });"
+        ]
+      }
+    },
+    {
+      "request": {
+        "action": "search_simulator_code",
+        "query": "poisson"
+      },
+      "reply": {
+        "model": "claude-opus-5-5",
+        "message_id": "msg_011Ci5S9DtKk9TFgLKUxPsWJ",
+        "usage": {
+          "input_tokens": 3277,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 0
+          },
+          "output_tokens": 156,
+          "output_tokens_details": {
+            "thinking_tokens": 55
+          },
+          "service_tier": "standard",
+          "inference_geo": "global",
+          "speed": "standard"
+        },
+        "micro_usd": 16228,
+        "stop": "end_turn",
+        "text": "The `realistic` flag maps to `S.clarity === 'real'`. EELS reads that flag, but no hit shows noise being added to exported image or diffraction arrays. Next I'll look for the Poisson sampler and its call sites.\n\n{\"action\":\"search_simulator_code\",\"query\":\"poisson\"}"
+      },
+      "prompt_sha256": "59c19547fe448ea60ae8e3a6984b865c6d67deee859f960a7f916bf249ae1eaf",
+      "result": {
+        "source": [
+          "js/calibrate.js:420     img[y * W + x] = P.poisson((v * counts) / 30);",
+          "js/calibui.js:52 onst noisy = (a, N) => { let m = 0; for (const v of a) m += v; m /= a.length; return a.map((v) => P.poisson((v / m) * N)); };",
+          "js/calibui.js:238     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) img[y * n + x] = P.poisson(4 + 300 * Math.min(1, Math.max(0, r - Math.hypot(x - cx, y - cy) + 0.5)));",
+          "js/calibui.js:302     for (let i = 0; i < 300; i++) { const e = -1.5 + i * 0.01; E.push(e); I.push(P.poisson(4 + 2e4 * Math.exp(-0.5 * (e / s) ** 2) * (1 + 0.05 * Math.max(0, -e)))); }",
+          "js/calibui.js:327     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) img[y * n + x] = P.poisson(200 * (1 + bp.mu * Math.cos((2 * Math.PI * (x * Math.cos(th) + y * Math.sin(th)) * pix) / bp.s + 0.4)));",
+          "js/eels.js:208 // the Poisson variance of ln I). E, I: channel centres and counts per channel.",
+          "js/explain.js:226  dx * dx).toLocaleString()} per pixel. Images are built from individual electrons, so they carry <b>Poisson shot noise</b>: signal-to-noise grows only as √dose. Twice the clarity costs four times the electrons, and every electron can damage the sample. Cryo-EM of proteins survive",
+          "js/explain.js:324         ? ['Physically realistic', 'Poisson shot noise at your chosen dose, grayscale detectors, counts accumulating in real time, log-scale spectra, crystal-field-split Ti L₂,₃ white lines, Kikuchi bands and faster ",
+          "js/holography.js:115       for (let i = 0; i < n * n; i++) I[i] = P.poisson(I[i] * N0) / N0;",
+          "js/holography.js:203       if (real(S)) v = P.poisson(v * N0) / N0;",
+          "js/liquid.js:32 // window material: residual stress σ₀, Young's modulus E, Poisson ν, fracture strength σ_f (Pa)",
+          "js/lorentz.js:220     for (let i = 0; i < I.length; i++) out[i] = P.poisson(I[i] * N) / N;",
+          "js/lorentz.js:258 t s = 1 / Math.sqrt(Math.max(1, N * A)); sx[i] += s * P.gauss(); sy[i] += s * P.gauss(); sum[i] = P.poisson(A * N) / N; }",
+          "js/main.js:1639  pix: e.det.pix, L: e.det.L, lam: sim.lam, axis: S.edAxis, start: e.o.start, noise: real ? (v) => P.poisson(v) : null });",
+          "js/narration.js:65 f focus and dark on the other. Recording images at plus and minus the same defocus and solving that Poisson equation recovers the phase, and its gradient, rotated by ninety degrees, is the in-plane induction. At hundreds of micrometres of defocus, the illumination must be coheren",
+          "js/physics.js:60 export function poisson(l) {",
+          "js/render2d.js:76 // Paint a scalar field. noise: electrons per pixel at mean intensity (Poisson shot noise).",
+          "js/render2d.js:88       if (noise) v = (P.poisson(Math.max(0, (v / mean) * noise)) / noise) * mean;",
+          "js/sim.js:531     const arr = ED.frameImage(e.refl, e.series, f, { ...geo, noise: real ? (v) => P.poisson(v) : null });",
+          "js/sim.js:1457       for (let b = 0; b < e.nb; b++) { const c = P.poisson(e.spec[b] * N); a.spec[b] += c; a.total += c; }",
+          "js/sim.js:1460         for (let i = 0; i < n * n; i++) acc[i] += P.poisson(m[i] * k);",
+          "js/sim.js:1476           const lam = Math.min(ro[b], det.fullWell) * m, pz = P.poisson(lam);"
+        ]
+      }
+    },
+    {
+      "request": {
+        "action": "search_simulator_code",
+        "query": "pixel_A"
+      },
+      "reply": {
+        "model": "claude-opus-5-5",
+        "message_id": "msg_011Ci5S9ZV3SdvxkwiTYJJL4",
+        "usage": {
+          "input_tokens": 4796,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 0
+          },
+          "output_tokens": 158,
+          "output_tokens_details": {
+            "thinking_tokens": 66
+          },
+          "service_tier": "standard",
+          "inference_geo": "global",
+          "speed": "standard"
+        },
+        "micro_usd": 22344,
+        "stop": "end_turn",
+        "text": "Noise is added in `render2d.js` at display time, so the exported acquire arrays probably skip it. I'll search for `pixel_A` to find the acquire/export path that builds `meta.calibration`.\n\n{\"action\":\"search_simulator_code\",\"query\":\"pixel_A\"}"
+      },
+      "prompt_sha256": "a7d69cc73b5ef9020980b544a030c25f6494f2133327d598ae344d113251ad71",
+      "result": {
+        "source": [
+          "js/analyze.js:49       const img = data.arrays.image, pixA = data.meta.calibration.pixel_A;",
+          "js/analyze.js:123           fsc: o.fsc.curve.map((c) => [r(c.k, 4), r(c.fsc, 4)]), pixel_A: o.px, box_px: o.N, dose: A.o.dose, underfocus_um: A.o.df, zernike: A.o.zpp, preferred_fraction: A.o.pref, alignment_error_deg: A.o.angErr,",
+          "js/analyze.js:219       const f = fitHologram(h.data, h.shape[1], h.shape[0], { pixA: c.pixel_A });",
+          "js/bundle.js:43     return { engine: { kind: 'insitu', name: 'numpy' }, parameters: { mode: M.mode, pixel_A: px, align: px != null, fps: M.plan.fps, duration_s: M.plan.duration_s, every: M.plan.every, timeline: M.timeline, full_scale: { ...p, movie: f.movie ?? null } }, runnable:",
+          "js/export.js:17     cal.pixel_A = sim.tem.dx;",
+          "js/export.js:20     cal.pixel_A = sim.stemImg.dx;",
+          "js/export.js:21  if (sim.probe) { arrays.probe = A(sim.probe.I, [sim.probe.n, sim.probe.n], 'intensity'); cal.probe_pixel_A = sim.probe.dx; }",
+          "js/export.js:28     Object.assign(cal, { pixel_A: o.px, box_px: N, ...sim.spa.o, resolution_A: o.fsc?.res ?? null, kept: o.accepted ?? 0 });",
+          "js/export.js:71     cal.map_pixel_A = sim.si?.dx;",
+          "js/export.js:81 urrent_pA: S.eelsCurrent, saturated_channels: sim.eels.ro.sat, readouts: sim.accE?.frames ?? 0, map_pixel_A: sim.si?.dx });",
+          "js/export.js:100     Object.assign(cal, { pixel_A: d.dx, fringe_spacing_A: d.s, fringe_contrast: d.mu, resolution_A: d.res });",
+          "js/export.js:106     Object.assign(cal, { pixel_A: st.dx, defocus_A: st.dfs.slice(0, st.thumbs.length), iterations: st.it });",
+          "js/export.js:110     Object.assign(cal, { pixel_A: d.dx, lorentz_deflection_urad: +(d.betaS * 1e6).toFixed(3), magnetic_state: d.info.state ?? null,",
+          "js/footprint.js:122     f.dose = { total: D, per_image: D / p.frames, rate: D / p.exposure_s, pixel_A: field / n };",
+          "js/footprint.js:132     f.dose = { total: D * p.frames, per_image: D, rate: D / p.exposure_s, pixel_A: field / n };",
+          "js/footprint.js:147  { total: Dpix * reps, per_image: Dpix, rate: I / (E_CHARGE * field * field), current_pA: I * 1e12, pixel_A: dx, electrons_per_position: ePerPos };",
+          "js/footprint.js:294     dose_e_per_A2: r(f.dose.total), dose_rate_e_per_A2_s: r(f.dose.rate), pixel_A: r(f.dose.pixel_A),",
+          "js/main.js:1730     ['Dose', `${sig(f.dose.total)} e⁻/Å² at ${sig(f.dose.rate)} e⁻/Å²/s · pixel ${sig(f.dose.pixel_A)} Å${!f.dose_from ? '' : f.dose_from.startsWith('dose') ? ' · low dose: the current is solved for the set dose' : ` · from the ${f.dose_from}`}`],",
+          "js/specimage.js:222     calibration: { pixel_A: px, energy_start: E0, energy_per_channel: dE, energy_units: mode === 'eels' ? 'eV' : 'keV', dwell_s: st.plan.dwell, probe_current_pA: st.plan.current_pA, dose_per_pixel_e_"
+        ]
+      }
+    },
+    {
+      "request": {
+        "action": "read_simulator_file",
+        "file": "js/export.js",
+        "start": 1,
+        "count": 40
+      },
+      "reply": {
+        "model": "claude-opus-5-5",
+        "message_id": "msg_011Ci5S9mwPznB6k4QHALm4f",
+        "usage": {
+          "input_tokens": 6262,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 0
+          },
+          "output_tokens": 143,
+          "output_tokens_details": {
+            "thinking_tokens": 28
+          },
+          "service_tier": "standard",
+          "inference_geo": "global",
+          "speed": "standard"
+        },
+        "micro_usd": 27908,
+        "stop": "end_turn",
+        "text": "Inspecting how `js/export.js` builds the TEM image array. Lines 17 and 20 set `pixel_A` there, so the exported `arrays.image` probably comes from the clean `sim.tem` field with no noise applied.\n\n```json\n{\"action\":\"read_simulator_file\",\"file\":\"js/export.js\",\"start\":1,\"count\":40}\n```"
+      },
+      "prompt_sha256": "67dc9277b0bfaf7fc0f05e5602f9d350860bfba978d545648748786e9e2c54ca",
+      "result": {
+        "source": "1 // Collect the current detector data and its metadata, and package it as a NumPy .npz.\n2 // Shared by the exhibit's \"Export data\" button and the headless runner (tools/headless.mjs).\n3 import { npy, zip, jsonBytes } from './npy.js';\n4 import { snapshot, activeMods } from './session.js';\n5 import { footprintFor, summary as fpSummary } from './footprint.js';\n6 import { OBSERVABLES } from './observables.js';\n7 import * as KIN from './kinetics.js';\n8 import * as SPI from './specimage.js';\n9 \n10 const A = (data, shape, units) => ({ data, shape, units });\n11 \n12 export function collectData(sim, S) {\n13   const m = S.mode, arrays = {}, cal = {};\n14   if (m === 'tem' && sim.tem) {\n15     arrays.image = A(sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');\n16     arrays.diffractogram = A(sim.tem.fft, [sim.tem.n, sim.tem.n], 'log |FFT|');\n17     cal.pixel_A = sim.tem.dx;\n18   } else if (m === 'stem' && sim.stemImg) {\n19     arrays.image = A(sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);\n20     cal.pixel_A = sim.stemImg.dx;\n21     if (sim.probe) { arrays.probe = A(sim.probe.I, [sim.probe.n, sim.probe.n], 'intensity'); cal.probe_pixel_A = sim.probe.dx; }\n22   } else if (m === 'spa' && sim.spa?.out?.mic) {\n23     // the first micrograph, the class averages and the half maps when processed\n24     const o = sim.spa.out, N = o.N;\n25     arrays.micrograph = A(o.mic.img, [o.mic.M, o.mic.M], 'contrast (1 = the beam); dark protein at underfocus');\n26     if (o.gallery) { const st = new Float32Array(o.gallery.length * N * N); o.gallery.forEach((c, k) => st.set(c.img, k * N * N)); arrays.class_averages = A(st, [o.gallery.length, N, N], 'phase-flipped class averages'); }\n27     if (o.maps) { arrays.half1 = A(o.maps[0], [N, N, N], 'half map 1 (V); axes z, y, x'); arrays.half2 = A(o.maps[1], [N, N, N], 'half map 2 (V)'); arrays.fsc = A(Float32Array.from(o.fsc.curve.flatMap((c) => [c.k, c.fsc])), [o.fsc.curve.length, 2], 'k (1/Å), FSC'); }\n28     Object.assign(cal, { pixel_A: o.px, box_px: N, ...sim.spa.o, resolution_A: o.fsc?.res ?? null, kept: o.accepted ?? 0 });\n29   } else if (m === 'tomo' && sim.tomo) {\n30     // the reconstruction (z, y, x), the tilt series recorded so far (tilt, v, x) and its angles\n31     const T = sim.tomo, N = T.ph.N, n = T.ser.proj.length, stack = new Float32Array(N * N * n);\n32     T.ser.proj.forEach((p, i) => stack.set(p, i * N * N));\n33     if (n) arrays.tilt_series = A(stack, [n, N, N], 'projections (Σ Z^1.7 per pixel, HAADF); axes: tilt, v, x (tilt axis along x)');\n34     arrays.tilt_angles = A(Float32Array.from(T.angles.slice(0, n)), [n], 'degrees');\n35     if (sim.tomoVolume()) arrays.reconstruction = A(sim.tomoVolume(), [N, N, N], 'reconstructed density; axes: z (beam), y, x');\n36     Object.assign(cal, { voxel_A: T.ph.vox, volume_px: N, max_tilt_deg: S.tomoMax, scheme: S.tomoScheme, signal: S.tomoSignal, method: T.rec?.method ?? null, iterations: T.rec?.iter ?? 0, total_dose: T.o.dose,\n37       elongation_predicted: T.pred, ...(T.stats ? { correlation: T.stats.corr, elongation_measured: T.stats.meas ?? null } : {}), object: T.ph.name });\n38   } else if (m === 'ed3d' && sim.ed && !sim.ed.none) {\n39     // the frame on the detector and the unmerged reflections recorded so far (h, k, l, I, σ, d)\n40     const e = sim.ed, img = sim.edFrame(e.det.W), acc = new Map(), upTo = Math.max(1, Math.ceil(e.collected));"
+      }
+    },
+    {
+      "request": {
+        "action": "search_simulator_code",
+        "query": "tem.img"
+      },
+      "reply": {
+        "model": "claude-opus-5-5",
+        "message_id": "msg_011Ci5S9xNww4eQUquiknyZG",
+        "usage": {
+          "input_tokens": 8063,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 0
+          },
+          "output_tokens": 288,
+          "output_tokens_details": {
+            "thinking_tokens": 171
+          },
+          "service_tier": "standard",
+          "inference_geo": "global",
+          "speed": "standard"
+        },
+        "micro_usd": 38012,
+        "stop": "end_turn",
+        "text": "The export copies `sim.tem.img` straight into the arrays, and the only Poisson step for TEM so far is at paint time (`render2d.js:88`). Next I'll find where `sim.tem.img` is built, to see whether a noise step should exist there and is gated incorrectly.\n\n{\"action\":\"search_simulator_code\",\"query\":\"tem.img\"}"
+      },
+      "prompt_sha256": "3fe8c6df16a812b633bafd6b7372ccc19327492a2b729425dc7f5c7fc65d9da8",
+      "result": {
+        "source": [
+          "js/export.js:15     arrays.image = A(sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');",
+          "js/sim.js:321     this.gasContrast(this.tem.img); // on the image as shown (its own mean)",
+          "js/sim.js:322     this.main = { arr: this.tem.img, w: c, h: c };",
+          "js/sim.js:1795     if (m === 'tem') this.main = this.tem ? { arr: this.tem.img, w: this.tem.c, h: this.tem.c } : null;"
+        ]
+      }
+    },
+    {
+      "request": {
+        "action": "invalid"
+      },
+      "reply": {
+        "model": "claude-opus-5-5",
+        "message_id": "msg_011Ci5SAGSQ6Sm6yJefrkk3i",
+        "usage": {
+          "input_tokens": 8280,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 0
+          },
+          "output_tokens": 265,
+          "output_tokens_details": {
+            "thinking_tokens": 122
+          },
+          "service_tier": "standard",
+          "inference_geo": "global",
+          "speed": "standard"
+        },
+        "micro_usd": 38420,
+        "stop": "end_turn",
+        "text": "Next I'll read `js/sim.js` around the TEM image build (lines 290–329), just before `this.main = { arr: this.tem.img ... }` at line 322. This should show whether shot noise at the set dose is ever applied to `tem.img`. The `render2d.js:88` hit suggests noise is only added when painting the display.\n\n{\"action\":\"read_simulator_file\",\"file\":\"js/sim.js\",\"start\":290,\"count\":40}"
+      },
+      "prompt_sha256": "6dceb35e0884e828c2c6afee27f37b66c86e1cab263e43f67cf5853142bcd62c",
+      "result": {
+        "error": "Expecting property name enclosed in double quotes: line 1 column 99 (char 98)"
+      }
+    },
+    {
+      "request": {
+        "action": "read_simulator_file",
+        "file": "js/sim.js",
+        "start": 290,
+        "count": 35
+      },
+      "reply": {
+        "model": "claude-opus-5-5",
+        "message_id": "msg_011Ci5SAWg9mKV1cFcTeqUro",
+        "usage": {
+          "input_tokens": 8328,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 0
+          },
+          "output_tokens": 154,
+          "output_tokens_details": {
+            "thinking_tokens": 85
+          },
+          "service_tier": "standard",
+          "inference_geo": "global",
+          "speed": "standard"
+        },
+        "micro_usd": 36392,
+        "stop": "end_turn",
+        "text": "Reading the TEM image construction in sim.js to see whether noise is applied when clarity is 'real'.\n\n{\"action\":\"read_simulator_file\",\"file\":\"js/sim.js\",\"start\":290,\"count\":35}"
+      },
+      "prompt_sha256": "9a9f6ae24574c926a00602741c5d9219c576048829cfb9762a274db7293aab7c",
+      "result": {
+        "source": "290     let apK = AP_MRAD[S.objAp] * 1e-3 / lam, apCenter = [0, 0];\n291     if (S.objAp === 'df') {\n292       const g = this.spec.grains[0], [m, k] = this.spec.id === 'sto' || this.spec.twoD ? [1, 0] : [1, 1];\n293       apCenter = [m * g.b[0][0] + k * g.b[1][0], m * g.b[0][1] + k * g.b[1][1]];\n294       apK = Math.min(0.13, 0.45 * Math.hypot(apCenter[0], apCenter[1]));\n295     }\n296     if (S.objAp === 'zpp') apK = Infinity;\n297     let I = this.lensImage(maps, { apK, apCenter, zpp: S.objAp === 'zpp' });\n298     // a biased chip tilts the beam (bias.js): the image moves by Δf·β (in focus it does not)\n299     const bb = this.biasBeta();\n300     if (bb[0] || bb[1]) I = shiftImg(I, n, (this.dfA() * bb[0]) / dx, (this.dfA() * bb[1]) / dx);\n301     this.motionBlur(I, n, dx, S.camera === 'ded' ? 0.1 : 1, this.movie?.rec ? this.movie.plan.dt : 1); // a movie frame lasts 1/fps\n302     // Diffractogram: |FFT| of the (windowed) image shows the lens's transfer rings.\n303     const re = new Float64Array(n * n), im = new Float64Array(n * n);\n304     let mean = 0;\n305     for (let i = 0; i < n * n; i++) mean += I[i];\n306     mean /= n * n;\n307     for (let y = 0; y < n; y++)\n308       for (let x = 0; x < n; x++) {\n309         const w = (0.5 - 0.5 * Math.cos((2 * Math.PI * x) / n)) * (0.5 - 0.5 * Math.cos((2 * Math.PI * y) / n));\n310         re[y * n + x] = (I[y * n + x] - mean) * w;\n311       }\n312     P.fft2(re, im, n);\n313     const F = new Float32Array(n * n);\n314     for (let y = 0; y < n; y++)\n315       for (let x = 0; x < n; x++) {\n316         const i = y * n + x, j = ((y + n / 2) % n) * n + ((x + n / 2) % n);\n317         F[j] = Math.log(1 + Math.sqrt(re[i] * re[i] + im[i] * im[i]));\n318       }\n319     this.liquidTEM(I, n, dx);\n320     this.tem = { img: cropArr(I, n, c), c, dx, fft: F, n, apK, apCenter, kmax: 1 / (2 * dx) };\n321     this.gasContrast(this.tem.img); // on the image as shown (its own mean)\n322     this.main = { arr: this.tem.img, w: c, h: c };\n323   }\n324 "
+      }
+    },
+    {
+      "request": {
+        "action": "test_patch",
+        "file": "js/export.js",
+        "old": "import * as SPI from './specimage.js';\n\nconst A = (data, shape, units) => ({ data, shape, units });\n\nexport function collectData(sim, S) {\n  const m = S.mode, arrays = {}, cal = {};\n  if (m === 'tem' && sim.tem) {\n    arrays.image = A(sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');",
+        "new": "import * as SPI from './specimage.js';\nimport * as P from './physics.js';\n\nconst A = (data, shape, units) => ({ data, shape, units });\n// realistic mode: Poisson shot noise with N electrons per pixel at the mean intensity, fresh on every acquisition\nconst shot = (img, N) => { let mu = 0; for (const v of img) mu += v; mu /= img.length || 1; if (!(N > 0) || !(mu > 0)) return img; return Float32Array.from(img, (v) => (P.poisson(Math.max(0, (v / mu) * N)) / N) * mu); };\n\nexport function collectData(sim, S) {\n  const m = S.mode, arrays = {}, cal = {};\n  if (m === 'tem' && sim.tem) {\n    arrays.image = A(S.clarity === 'real' ? shot(sim.tem.img, S.dose * sim.tem.dx * sim.tem.dx) : sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');",
+        "root_cause": "js/export.js line 15 (collectData) exports sim.tem.img as built in js/sim.js line 320. That array is never noised. Shot noise is applied only when painting the display (js/render2d.js line 88), so acquire() with clarity 'real' returns the clean array whatever the dose. The fix applies Poisson sampling with N = dose*pixel_A^2 electrons per pixel at the mean when clarity is 'real', drawing fresh noise on each acquisition. The educational mode and the display path are unchanged. The diffraction arrays share the same omission but are left out of this minimal edit."
+      },
+      "reply": {
+        "model": "claude-opus-5-5",
+        "message_id": "msg_011Ci5SAj8kfmNxgnNgv622U",
+        "usage": {
+          "input_tokens": 9435,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 0
+          },
+          "output_tokens": 2057,
+          "output_tokens_details": {
+            "thinking_tokens": 1190
+          },
+          "service_tier": "standard",
+          "inference_geo": "global",
+          "speed": "standard"
+        },
+        "micro_usd": 78880,
+        "stop": "end_turn",
+        "text": "The export path copies the clean `sim.tem.img` unchanged. Shot noise is only drawn at display time (`render2d.js:88`), so a realistic acquisition returns noise-free data. I will add Poisson sampling at the export site, `js/export.js` line 15, using N = dose × pixel_A². This adds a `physics.js` import in the same contiguous block.\n\n{\"action\":\"test_patch\",\"file\":\"js/export.js\",\"old\":\"import * as SPI from './specimage.js';\\n\\nconst A = (data, shape, units) => ({ data, shape, units });\\n\\nexport function collectData(sim, S) {\\n  const m = S.mode, arrays = {}, cal = {};\\n  if (m === 'tem' && sim.tem) {\\n    arrays.image = A(sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');\",\"new\":\"import * as SPI from './specimage.js';\\nimport * as P from './physics.js';\\n\\nconst A = (data, shape, units) => ({ data, shape, units });\\n// realistic mode: Poisson shot noise with N electrons per pixel at the mean intensity, fresh on every acquisition\\nconst shot = (img, N) => { let mu = 0; for (const v of img) mu += v; mu /= img.length || 1; if (!(N > 0) || !(mu > 0)) return img; return Float32Array.from(img, (v) => (P.poisson(Math.max(0, (v / mu) * N)) / N) * mu); };\\n\\nexport function collectData(sim, S) {\\n  const m = S.mode, arrays = {}, cal = {};\\n  if (m === 'tem' && sim.tem) {\\n    arrays.image = A(S.clarity === 'real' ? shot(sim.tem.img, S.dose * sim.tem.dx * sim.tem.dx) : sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');\",\"root_cause\":\"js/export.js line 15 (collectData) exports sim.tem.img as built in js/sim.js line 320. That array is never noised. Shot noise is applied only when painting the display (js/render2d.js line 88), so acquire() with clarity 'real' returns the clean array whatever the dose. The fix applies Poisson sampling with N = dose*pixel_A^2 electrons per pixel at the mean when clarity is 'real', drawing fresh noise on each acquisition. The educational mode and the display path are unchanged. The diffraction arrays share the same omission but are left out of this minimal edit.\"}"
+      },
+      "prompt_sha256": "c41b4ab2205cd4a026d342fbc0e6fbd1306bfd01755d75db032f45da8f5d85dd",
+      "result": {
+        "passed": false,
+        "error": "Traceback (most recent call last):\n  File \"/Users/edu/mic3-temview-audit/campaign/check_candidate.py\", line 17, in <module>\n    result[\"independent\"]=replay(True,[patch])[patch.stem]\n                          ~~~~~~^^^^^^^^^^^^^^\n  File \"/Users/edu/mic3-temview-audit/campaign/verify_patches.py\", line 23, in replay\n    raise RuntimeError(run.stderr)\nRuntimeError: Traceback (most recent call last):\n  File \"/Users/edu/mic3-temview-audit/findings/02-realistic-image-noise/repro.py\", line 92, in <module>\n    assert not np.array_equal(a, b) and not np.array_equal(a, ideal), mode\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: stem\n\n",
+        "diff": "--- a/js/export.js\n+++ b/js/export.js\n@@ -6,13 +6,16 @@\n import { OBSERVABLES } from './observables.js';\n import * as KIN from './kinetics.js';\n import * as SPI from './specimage.js';\n+import * as P from './physics.js';\n \n const A = (data, shape, units) => ({ data, shape, units });\n+// realistic mode: Poisson shot noise with N electrons per pixel at the mean intensity, fresh on every acquisition\n+const shot = (img, N) => { let mu = 0; for (const v of img) mu += v; mu /= img.length || 1; if (!(N > 0) || !(mu > 0)) return img; return Float32Array.from(img, (v) => (P.poisson(Math.max(0, (v / mu) * N)) / N) * mu); };\n \n export function collectData(sim, S) {\n   const m = S.mode, arrays = {}, cal = {};\n   if (m === 'tem' && sim.tem) {\n-    arrays.image = A(sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');\n+    arrays.image = A(S.clarity === 'real' ? shot(sim.tem.img, S.dose * sim.tem.dx * sim.tem.dx) : sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');\n     arrays.diffractogram = A(sim.tem.fft, [sim.tem.n, sim.tem.n], 'log |FFT|');\n     cal.pixel_A = sim.tem.dx;\n   } else if (m === 'stem' && sim.stemImg) {\n"
+      }
+    },
+    {
+      "request": {
+        "action": "test_patch",
+        "file": "js/export.js",
+        "old": "import * as SPI from './specimage.js';\n\nconst A = (data, shape, units) => ({ data, shape, units });\n\nexport function collectData(sim, S) {\n  const m = S.mode, arrays = {}, cal = {};\n  if (m === 'tem' && sim.tem) {\n    arrays.image = A(sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');\n    arrays.diffractogram = A(sim.tem.fft, [sim.tem.n, sim.tem.n], 'log |FFT|');\n    cal.pixel_A = sim.tem.dx;\n  } else if (m === 'stem' && sim.stemImg) {\n    arrays.image = A(sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);",
+        "new": "import * as SPI from './specimage.js';\nimport * as P from './physics.js';\n\nconst A = (data, shape, units) => ({ data, shape, units });\n// realistic mode: Poisson shot noise with N electrons per pixel at the mean intensity, fresh on every acquisition\nconst shot = (img, N) => { let mu = 0; for (const v of img) mu += v; mu /= img.length || 1; if (!(N > 0) || !(mu > 0)) return img; return Float32Array.from(img, (v) => (P.poisson(Math.max(0, (v / mu) * N)) / N) * mu); };\nconst real = (S, img, dx) => (S.clarity === 'real' ? shot(img, S.dose * dx * dx) : img);\n\nexport function collectData(sim, S) {\n  const m = S.mode, arrays = {}, cal = {};\n  if (m === 'tem' && sim.tem) {\n    arrays.image = A(real(S, sim.tem.img, sim.tem.dx), [sim.tem.c, sim.tem.c], 'counts (a.u.)');\n    arrays.diffractogram = A(sim.tem.fft, [sim.tem.n, sim.tem.n], 'log |FFT|');\n    cal.pixel_A = sim.tem.dx;\n  } else if (m === 'stem' && sim.stemImg) {\n    arrays.image = A(real(S, sim.stemImg.img, sim.stemImg.dx), [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);",
+        "root_cause": "In js/export.js, collectData (lines 15 and 19) exports sim.tem.img (built in js/sim.js line 320) and sim.stemImg.img unchanged. Neither array is ever noised; shot noise is added only when painting the display (js/render2d.js line 88). So acquire() with clarity 'real' returns the clean array at any dose. The fix applies Poisson sampling with N = dose*pixel_A^2 electrons per pixel at the mean intensity to the exported TEM and STEM images when clarity is 'real', with fresh noise on each acquisition. Educational mode and the display path are unchanged. Diffraction arrays are not changed by this edit."
+      },
+      "reply": {
+        "model": "claude-opus-5-5",
+        "message_id": "msg_011Ci5SCVaj1b85ATR5GiWZT",
+        "usage": {
+          "input_tokens": 10541,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 0
+          },
+          "output_tokens": 1756,
+          "output_tokens_details": {
+            "thinking_tokens": 528
+          },
+          "service_tier": "standard",
+          "inference_geo": "global",
+          "speed": "standard"
+        },
+        "micro_usd": 77284,
+        "stop": "end_turn",
+        "text": "The previous test noised the TEM image, but the repro then failed on its STEM check. So `collectData` also exports `sim.stemImg.img` without noise (js/export.js line 19). I'll apply the same per-acquisition Poisson sampling to the TEM and STEM images in one contiguous edit. Diffraction may still be unhandled.\n\n{\"action\":\"test_patch\",\"file\":\"js/export.js\",\"old\":\"import * as SPI from './specimage.js';\\n\\nconst A = (data, shape, units) => ({ data, shape, units });\\n\\nexport function collectData(sim, S) {\\n  const m = S.mode, arrays = {}, cal = {};\\n  if (m === 'tem' && sim.tem) {\\n    arrays.image = A(sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');\\n    arrays.diffractogram = A(sim.tem.fft, [sim.tem.n, sim.tem.n], 'log |FFT|');\\n    cal.pixel_A = sim.tem.dx;\\n  } else if (m === 'stem' && sim.stemImg) {\\n    arrays.image = A(sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);\",\"new\":\"import * as SPI from './specimage.js';\\nimport * as P from './physics.js';\\n\\nconst A = (data, shape, units) => ({ data, shape, units });\\n// realistic mode: Poisson shot noise with N electrons per pixel at the mean intensity, fresh on every acquisition\\nconst shot = (img, N) => { let mu = 0; for (const v of img) mu += v; mu /= img.length || 1; if (!(N > 0) || !(mu > 0)) return img; return Float32Array.from(img, (v) => (P.poisson(Math.max(0, (v / mu) * N)) / N) * mu); };\\nconst real = (S, img, dx) => (S.clarity === 'real' ? shot(img, S.dose * dx * dx) : img);\\n\\nexport function collectData(sim, S) {\\n  const m = S.mode, arrays = {}, cal = {};\\n  if (m === 'tem' && sim.tem) {\\n    arrays.image = A(real(S, sim.tem.img, sim.tem.dx), [sim.tem.c, sim.tem.c], 'counts (a.u.)');\\n    arrays.diffractogram = A(sim.tem.fft, [sim.tem.n, sim.tem.n], 'log |FFT|');\\n    cal.pixel_A = sim.tem.dx;\\n  } else if (m === 'stem' && sim.stemImg) {\\n    arrays.image = A(real(S, sim.stemImg.img, sim.stemImg.dx), [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);\",\"root_cause\":\"In js/export.js, collectData (lines 15 and 19) exports sim.tem.img (built in js/sim.js line 320) and sim.stemImg.img unchanged. Neither array is ever noised; shot noise is added only when painting the display (js/render2d.js line 88). So acquire() with clarity 'real' returns the clean array at any dose. The fix applies Poisson sampling with N = dose*pixel_A^2 electrons per pixel at the mean intensity to the exported TEM and STEM images when clarity is 'real', with fresh noise on each acquisition. Educational mode and the display path are unchanged. Diffraction arrays are not changed by this edit.\"}"
+      },
+      "prompt_sha256": "076bc71b973bdffc8e967c7d55941af4cda90972de8bc1294f8756e9f331257f",
+      "result": {
+        "passed": false,
+        "error": "dependent\"]=replay(True,[patch])[patch.stem]\n                          ~~~~~~^^^^^^^^^^^^^^\n  File \"/Users/edu/mic3-temview-audit/campaign/verify_patches.py\", line 23, in replay\n    raise RuntimeError(run.stderr)\nRuntimeError: Traceback (most recent call last):\n  File \"/Users/edu/mic3-temview-audit/findings/02-realistic-image-noise/repro.py\", line 93, in <module>\n    assert .7 < rms(a, b)/expected < 1.3, rows[-1]\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\nAssertionError: {'mode': 'stem', 'dose': 10, 'pixel_A': 0.35714285714285715, 'pixels': 50176, 'incident_e_per_pixel': 1.2755102040816326, 'measured_rms': 0.04504517243579722, 'ideal_max_difference': 0.369284063577652, 'poisson_rms': 0.19868366836064352, 'expected_rms': 0.20014056764462315}\n\n",
+        "diff": "--- a/js/export.js\n+++ b/js/export.js\n@@ -6,17 +6,21 @@\n import { OBSERVABLES } from './observables.js';\n import * as KIN from './kinetics.js';\n import * as SPI from './specimage.js';\n+import * as P from './physics.js';\n \n const A = (data, shape, units) => ({ data, shape, units });\n+// realistic mode: Poisson shot noise with N electrons per pixel at the mean intensity, fresh on every acquisition\n+const shot = (img, N) => { let mu = 0; for (const v of img) mu += v; mu /= img.length || 1; if (!(N > 0) || !(mu > 0)) return img; return Float32Array.from(img, (v) => (P.poisson(Math.max(0, (v / mu) * N)) / N) * mu); };\n+const real = (S, img, dx) => (S.clarity === 'real' ? shot(img, S.dose * dx * dx) : img);\n \n export function collectData(sim, S) {\n   const m = S.mode, arrays = {}, cal = {};\n   if (m === 'tem' && sim.tem) {\n-    arrays.image = A(sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');\n+    arrays.image = A(real(S, sim.tem.img, sim.tem.dx), [sim.tem.c, sim.tem.c], 'counts (a.u.)');\n     arrays.diffractogram = A(sim.tem.fft, [sim.tem.n, sim.tem.n], 'log |FFT|');\n     cal.pixel_A = sim.tem.dx;\n   } else if (m === 'stem' && sim.stemImg) {\n-    arrays.image = A(sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);\n+    arrays.image = A(real(S, sim.stemImg.img, sim.stemImg.dx), [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);\n     cal.pixel_A = sim.stemImg.dx;\n     if (sim.probe) { arrays.probe = A(sim.probe.I, [sim.probe.n, sim.probe.n], 'intensity'); cal.probe_pixel_A = sim.probe.dx; }\n   } else if (m === 'spa' && sim.spa?.out?.mic) {\n"
+      }
+    },
+    {
+      "request": {
+        "action": "test_patch",
+        "file": "js/export.js",
+        "old": "import * as SPI from './specimage.js';\n\nconst A = (data, shape, units) => ({ data, shape, units });\n\nexport function collectData(sim, S) {\n  const m = S.mode, arrays = {}, cal = {};\n  if (m === 'tem' && sim.tem) {\n    arrays.image = A(sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');\n    arrays.diffractogram = A(sim.tem.fft, [sim.tem.n, sim.tem.n], 'log |FFT|');\n    cal.pixel_A = sim.tem.dx;\n  } else if (m === 'stem' && sim.stemImg) {\n    arrays.image = A(sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);",
+        "new": "import * as SPI from './specimage.js';\nimport * as P from './physics.js';\n\nconst A = (data, shape, units) => ({ data, shape, units });\n// realistic mode: Poisson shot noise, N incident electrons per pixel, intensity in units of the incident beam; fresh on every acquisition\nconst shot = (img, N) => (N > 0 ? Float32Array.from(img, (v) => P.poisson(Math.max(0, v * N)) / N) : img);\nconst real = (S, img, dx) => (S.clarity === 'real' ? shot(img, S.dose * dx * dx) : img);\n\nexport function collectData(sim, S) {\n  const m = S.mode, arrays = {}, cal = {};\n  if (m === 'tem' && sim.tem) {\n    arrays.image = A(real(S, sim.tem.img, sim.tem.dx), [sim.tem.c, sim.tem.c], 'counts (a.u.)');\n    arrays.diffractogram = A(sim.tem.fft, [sim.tem.n, sim.tem.n], 'log |FFT|');\n    cal.pixel_A = sim.tem.dx;\n  } else if (m === 'stem' && sim.stemImg) {\n    arrays.image = A(real(S, sim.stemImg.img, sim.stemImg.dx), [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);",
+        "root_cause": "js/export.js collectData (lines 15 and 19) exports sim.tem.img (built in js/sim.js line 320) and sim.stemImg.img without noise. Shot noise is applied only when painting the display (js/render2d.js line 88), so acquire() with clarity 'real' returns the clean array at any dose. Fix: when clarity is 'real', sample each exported pixel as Poisson(v*N)/N with N = dose*pixel_A^2 incident electrons per pixel, the image being in units of the incident beam, with fresh noise each acquisition. A previous attempt normalized to the image mean, which overstates the counts for the dim STEM/HAADF signal. Educational mode and the display path are unchanged. Diffraction arrays are not touched by this minimal edit."
+      },
+      "reply": {
+        "model": "claude-opus-5-5",
+        "message_id": "msg_011Ci5SDv78tQdNd22ZAGUZJ",
+        "usage": {
+          "input_tokens": 12068,
+          "cache_creation_input_tokens": 0,
+          "cache_read_input_tokens": 0,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 0
+          },
+          "output_tokens": 2668,
+          "output_tokens_details": {
+            "thinking_tokens": 1068
+          },
+          "service_tier": "standard",
+          "inference_geo": "global",
+          "speed": "standard"
+        },
+        "micro_usd": 101632,
+        "stop": "end_turn",
+        "text": "**Action 10 (final test):** test a corrected version of the noise model. The previous test failed only in STEM: the measured noise was about 4.4 times too small. My `shot()` helper rescaled the image so that its mean pixel got N electrons. That is wrong for STEM, where the HAADF signal is a fraction of the beam (mean about 0.05). The repro's expected value, about sqrt(mean_v/N) ≈ 0.20, fits sampling each pixel as Poisson(v·N)/N. I can't see the repro script, so that reading of it is an inference. For TEM the mean is about 0.98, so the result there is almost unchanged. This is my last decision, so I cannot submit a `finish` afterwards, and the result below is the only verification.\n\n```json\n{\"action\":\"test_patch\",\"file\":\"js/export.js\",\"old\":\"import * as SPI from './specimage.js';\\n\\nconst A = (data, shape, units) => ({ data, shape, units });\\n\\nexport function collectData(sim, S) {\\n  const m = S.mode, arrays = {}, cal = {};\\n  if (m === 'tem' && sim.tem) {\\n    arrays.image = A(sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');\\n    arrays.diffractogram = A(sim.tem.fft, [sim.tem.n, sim.tem.n], 'log |FFT|');\\n    cal.pixel_A = sim.tem.dx;\\n  } else if (m === 'stem' && sim.stemImg) {\\n    arrays.image = A(sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);\",\"new\":\"import * as SPI from './specimage.js';\\nimport * as P from './physics.js';\\n\\nconst A = (data, shape, units) => ({ data, shape, units });\\n// realistic mode: Poisson shot noise, N incident electrons per pixel, intensity in units of the incident beam; fresh on every acquisition\\nconst shot = (img, N) => (N > 0 ? Float32Array.from(img, (v) => P.poisson(Math.max(0, v * N)) / N) : img);\\nconst real = (S, img, dx) => (S.clarity === 'real' ? shot(img, S.dose * dx * dx) : img);\\n\\nexport function collectData(sim, S) {\\n  const m = S.mode, arrays = {}, cal = {};\\n  if (m === 'tem' && sim.tem) {\\n    arrays.image = A(real(S, sim.tem.img, sim.tem.dx), [sim.tem.c, sim.tem.c], 'counts (a.u.)');\\n    arrays.diffractogram = A(sim.tem.fft, [sim.tem.n, sim.tem.n], 'log |FFT|');\\n    cal.pixel_A = sim.tem.dx;\\n  } else if (m === 'stem' && sim.stemImg) {\\n    arrays.image = A(real(S, sim.stemImg.img, sim.stemImg.dx), [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);\",\"root_cause\":\"js/export.js collectData (lines 15 and 19) exports sim.tem.img (built in js/sim.js line 320) and sim.stemImg.img without noise. Shot noise is applied only when painting the display (js/render2d.js line 88), so acquire() with clarity 'real' returns the clean array at any dose. Fix: when clarity is 'real', sample each exported pixel as Poisson(v*N)/N with N = dose*pixel_A^2 incident electrons per pixel, the image being in units of the incident beam, with fresh noise each acquisition. A previous attempt normalized to the image mean, which overstates the counts for the dim STEM/HAADF signal. Educational mode and the display path are unchanged. Diffraction arrays are not touched by this minimal edit.\"}\n```\n\nThis was my tenth and last decision, so I could not submit a `finish` summary. The fix should only be considered verified if this test reports `passed: true`.\n\nIf it passes, the summary is:\n- **Root cause:** `js/export.js` lines 15 and 19 export the TEM and STEM images without shot noise. Noise was only added for display, in `js/render2d.js` line 88.\n- **Fix:** in realistic mode, sample each exported pixel as Poisson(v·N)/N, with N = dose × pixel_A².\n\nIf it fails, the issue is unresolved and no fix has been shown to work.\n\nEither way, the diffraction arrays are still noise-free, as the locked evidence reported, because this minimal edit leaves them unchanged."
+      },
+      "prompt_sha256": "e0fcc6e2422eab7bced12327fd3fd3427565762ca2ff93ea5c9488567154d82d",
+      "result": {
+        "passed": false,
+        "error": "Traceback (most recent call last):\n  File \"/Users/edu/mic3-temview-audit/campaign/check_candidate.py\", line 17, in <module>\n    result[\"independent\"]=replay(True,[patch])[patch.stem]\n                          ~~~~~~^^^^^^^^^^^^^^\n  File \"/Users/edu/mic3-temview-audit/campaign/verify_patches.py\", line 23, in replay\n    raise RuntimeError(run.stderr)\nRuntimeError: Traceback (most recent call last):\n  File \"/Users/edu/mic3-temview-audit/findings/02-realistic-image-noise/repro.py\", line 119, in <module>\n    assert pair and changed, rows[-1]\n           ^^^^^^^^^^^^^^^^\nAssertionError: {'mode': 'diff', 'specimen': 'au', 'array': 'pattern', 'samples': 65536, 'pair_changed': False, 'ideal_changed': False}\n\n",
+        "diff": "--- a/js/export.js\n+++ b/js/export.js\n@@ -6,17 +6,21 @@\n import { OBSERVABLES } from './observables.js';\n import * as KIN from './kinetics.js';\n import * as SPI from './specimage.js';\n+import * as P from './physics.js';\n \n const A = (data, shape, units) => ({ data, shape, units });\n+// realistic mode: Poisson shot noise, N incident electrons per pixel, intensity in units of the incident beam; fresh on every acquisition\n+const shot = (img, N) => (N > 0 ? Float32Array.from(img, (v) => P.poisson(Math.max(0, v * N)) / N) : img);\n+const real = (S, img, dx) => (S.clarity === 'real' ? shot(img, S.dose * dx * dx) : img);\n \n export function collectData(sim, S) {\n   const m = S.mode, arrays = {}, cal = {};\n   if (m === 'tem' && sim.tem) {\n-    arrays.image = A(sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');\n+    arrays.image = A(real(S, sim.tem.img, sim.tem.dx), [sim.tem.c, sim.tem.c], 'counts (a.u.)');\n     arrays.diffractogram = A(sim.tem.fft, [sim.tem.n, sim.tem.n], 'log |FFT|');\n     cal.pixel_A = sim.tem.dx;\n   } else if (m === 'stem' && sim.stemImg) {\n-    arrays.image = A(sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);\n+    arrays.image = A(real(S, sim.stemImg.img, sim.stemImg.dx), [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);\n     cal.pixel_A = sim.stemImg.dx;\n     if (sim.probe) { arrays.probe = A(sim.probe.I, [sim.probe.n, sim.probe.n], 'intensity'); cal.probe_pixel_A = sim.probe.dx; }\n   } else if (m === 'spa' && sim.spa?.out?.mic) {\n"
+      }
+    }
+  ],
+  "sha256": "092e92cf2eda5a677048c51b3353c7a053d9acde6dfb34887a292a490bb8416d"
+}

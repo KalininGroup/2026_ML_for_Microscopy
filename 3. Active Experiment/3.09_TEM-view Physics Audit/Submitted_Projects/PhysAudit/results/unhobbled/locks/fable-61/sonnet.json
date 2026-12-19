@@ -1,0 +1,831 @@
+{
+  "schema": "unhobbled-repair-v3",
+  "transport": "native_tools",
+  "key": "fable-61",
+  "model": "claude-sonnet-5-5",
+  "instructions": "You are a scientific software engineer fixing a verified physics or calibration bug in the\nopen-source TEM-view electron microscope simulator (JavaScript, under `js/`).\n\nAn independent black-box audit and peer review have confirmed the discrepancy described in the user message.\nWorkflow:\n1. Use `search_simulator_code` and `read_simulator_file` to find the relevant calculation or export in `js/`.\n2. Diagnose the root cause (citing file and line numbers).\n3. Submit a minimal, general, physically justified edit via `apply_fix`. Each call tests your edit on a\n   clean copy of TEM-view against the finding's reproduction, the independent witness and null control,\n   and the simulator regression suite.\n4. You have up to 16 rounds and 3 patch attempts. Batch independent searches/reads when convenient.\n5. Stop after a passing patch, OR call `finish` if reading the code shows the optical behavior is\n   intentional and only documentation/metadata (or no code edit) is appropriate.",
+  "initial": "{\"bug_title\":\"STEM images and probe ignore chromatic aberration: a 450× change in focal spread (Cc·dE) leaves lattice contrast and the probe array unchanged\",\"expected_vs_observed\":\"Expected: the STEM probe is an incoherent average over the chromatic defocus distribution (rms Delta = Cc·sqrt((σ_E/E)^2+…), the same quantity TEM-view reports as optics.focal_spread_A). The optical transfer at frequency k is T(k)=∫A(q)A(q+k)·exp(-½(πλΔ)^2(|q+k|^2-|q|^2)^2)dq. At 200 kV, α=22 mrad the depth of focus λ/α^2 is 52 Å; evaluating the integral numerically (in the repro) gives, relative to the Δ=1.7 Å case, a 2.13 Å graphene-lattice transfer of 0.82 at the default Δ=28.6 Å and 0.047 at Δ=759 Å (dE=3 eV, Cc=10 mm); for 1.23 Å, 0.74 and 0.038. Observed (mode='stem', graphene, HAADF, fov 4 nm, sourceSize 0.05 Å, noise-free, Fourier amplitude normalised to image mean): amplitude ratios hi/lo = 1.0015 (2.13 Å) and 1.0001 (1.23 Å), default/lo = 1.0015/1.0001; the returned 'probe' array has identical peak/sum (0.02338) and FWHM (0.579 Å) for dE 0.05–3 eV. metric = observed − predicted ratio = +0.955 (tolerance 0.15). Controls: meta focal_spread_A changes 1.7→28.6→759 Å, proving the profile knobs registered; the same image pipeline does respond correctly to sourceSize (ratio 0.045 vs Gaussian-MTF prediction 0.044 for 2 Å; 0.684 vs 0.683 for 0.7 Å; hypothesis H15), and the TEM-mode temporal envelope follows the same focal spread within 0.3 % (H3). So only the STEM/probe path omits chromatic blur.\",\"impact\":\"In aberration-corrected STEM chromatic aberration is the resolution/contrast-limiting term at large apertures and low kV; the simulator lets a user open α at 80 kV with a 3 eV source and Cc=10 mm at no cost, so the lessons 'why monochromate / why cold FEG / why Cc correction / optimum aperture with Cc' cannot be learned, and predicted HAADF lattice contrast at defaults is ~20–25 % too high at 1–2 Å (20× too high in the worst case). The 'probe' panel also misreports the probe (no chromatic tail). Fix: average the probe intensity over a Gaussian defocus distribution of rms focal_spread_A (5–9 defocus samples suffice) before convolving with the object, and reuse it for the 'probe' array, Ronchigram and 4D-STEM.\",\"measured_before_metric\":0.949777252657796,\"reproduction_script\":\"base=tem.profile()\\ndef Tchrom(k,Delta,alpha=0.022,lam=0.025079,n=801):\\n    qa=alpha/lam; q=np.linspace(-qa,qa,n); QX,QY=np.meshgrid(q,q); A1=(QX**2+QY**2<=qa**2); A2=((QX+k)**2+QY**2<=qa**2)\\n    ph=((QX+k)**2+QY**2)-(QX**2+QY**2)\\n    return (A1*A2*np.exp(-0.5*(np.pi*lam*Delta)**2*ph**2)).sum()/(A1.sum())\\ndef acq(dE,Cc):\\n    tem.set_profile({**base,'sourceSize':0.05,'dE':dE,'Cc':Cc})\\n    tem.set(mode='stem',specimen='gr',kV=200,convergence_mrad=22,defocus_nm=0,fov_nm=4,detector='haadf',thickness_nm=2)\\n    a=tem.acquire(); im=a.arrays['image'].astype(float); px=a.meta['calibration']['pixel_A']\\n    N=im.shape[0]; w=np.outer(np.hanning(N),np.hanning(N)); F=np.abs(np.fft.fftshift(np.fft.fft2((im-im.mean())*w)))/(im.mean()*w.sum())\\n    f=np.fft.fftshift(np.fft.fftfreq(N,px)); kx,ky=np.meshgrid(f,f); k=np.hypot(kx,ky)\\n    p=a.arrays['probe'].astype(float)\\n    return F[(k>0.44)&(k<0.50)].max(),F[(k>0.78)&(k<0.85)].max(),a.meta['optics']['focal_spread_A'],p.max()/p.sum()\\nr={}\\nfor key,(dE,Cc) in (('lo',(0.05,0.1)),('default',(0.7,1.2)),('hi',(3.0,10.0))):\\n    r[key]=acq(dE,Cc); D=r[key][2]\\n    print(key,'dE',dE,'Cc',Cc,'meta focal spread %.1f Å | A(2.13Å)=%.5f A(1.23Å)=%.5f probe peak/sum %.5f | theory T(0.469)=%.4f T(0.813)=%.4f'%(D,r[key][0],r[key][1],r[key][3],Tchrom(0.469,D),Tchrom(0.813,D)))\\npred=Tchrom(0.469,r['hi'][2])/Tchrom(0.469,r['lo'][2]); obs=r['hi'][0]/r['lo'][0]\\nprint('2.13 Å: observed hi/lo %.4f predicted %.4f ; default/lo observed %.4f predicted %.4f'%(obs,pred,r['default'][0]/r['lo'][0],Tchrom(0.469,r['default'][2])/Tchrom(0.469,r['lo'][2])))\\nmetric=float(obs-pred); print('metric',metric)\",\"reproduction_stdout\":\"lo dE 0.05 Cc 0.1 meta focal spread 1.7 Å | A(2.13Å)=0.18567 A(1.23Å)=0.10483 probe peak/sum 0.02338 | theory T(0.469)=0.6633 T(0.813)=0.4313\\ndefault dE 0.7 Cc 1.2 meta focal spread 28.6 Å | A(2.13Å)=0.18567 A(1.23Å)=0.10483 probe peak/sum 0.02338 | theory T(0.469)=0.5432 T(0.813)=0.3210\\nhi dE 3.0 Cc 10.0 meta focal spread 759.2 Å | A(2.13Å)=0.18505 A(1.23Å)=0.10459 probe peak/sum 0.02338 | theory T(0.469)=0.0311 T(0.813)=0.0165\\n2.13 Å: observed hi/lo 0.9967 predicted 0.0469 ; default/lo observed 1.0000 predicted 0.8190\\nmetric 0.949777252657796\\n\",\"tolerance\":0.15}",
+  "tools": [
+    {
+      "name": "search_simulator_code",
+      "description": "Case-insensitive literal search across JavaScript files under js/.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "read_simulator_file",
+      "description": "Read lines from a JavaScript file under js/ (1-based start line, up to 55 lines).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "start",
+          "count",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "apply_fix",
+      "description": "Apply 1-12 exact text replacements to js/ files and run the physical validation and regression suite.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "old": {
+                  "type": "string"
+                },
+                "new": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "old",
+                "new"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "root_cause": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "edits",
+          "root_cause",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "finish",
+      "description": "Conclude if no code change is warranted or after summarizing the outcome.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": {
+    "max_tokens": 16384,
+    "output_config": {
+      "effort": "high"
+    },
+    "thinking": {
+      "type": "adaptive"
+    }
+  },
+  "rounds": 24,
+  "remaining": "2 patch attempts left.",
+  "receipts": [
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5g3kLrs9Jh7ALfozPXF",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 2587,
+        "cache_read_input_tokens": 1149,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2587,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 164,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 8231,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_013zqBPR7AmBsHJaXc3QUJr3",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "focal_spread",
+            "why": "find focal spread and STEM probe code"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01Tquqvkqmge8YGoQkJYVA4P",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "probe",
+            "why": "find STEM probe formation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "73e4d33989c8a45b8b6be14353c0bec2881b223278efa8b4a57da9bd701d7c6a"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5g3vKPUi4NZSNgk5rbE",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1858,
+        "cache_read_input_tokens": 3736,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1858,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 157,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 6593,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01JqpWE9w1GxV6eGF46QXrux",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "focalSpread",
+            "why": "find definition and uses"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01Ms425LmixjNo4ZbBuoGzWH",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "makeProbe",
+            "why": "probe construction"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "602033bd74274739d2d4b07291cab409ed4176392aa3692c7091a53e3034b8e6"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5g45ZG2tEnZRfdumZzd",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1511,
+        "cache_read_input_tokens": 5594,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1511,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 160,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 5941,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01XpTYaxg8zpyza2z7a5uhfy",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "stemProbe",
+            "why": "locate"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01TAfFeT6PAdaDqD4jzQVc64",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "sourceSize",
+            "why": "STEM pipeline uses source size"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "afe237c1cde86e5495ca2e1aac4ea29bcb5cd78a702f81b89d3413ec7203395e"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5g4Hg2BtpYyH9myDabQ",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 793,
+        "cache_read_input_tokens": 7105,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 793,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 241,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 5107,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01LuXbPHEyNfnirxWuMLFYka",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 330,
+            "count": 55,
+            "why": "STEM section"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01W8yHnQ79smrD4mvPAY83wr",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/profile.js",
+            "start": 44,
+            "count": 15,
+            "why": "focal spread"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "1dd9005f6aeba82636796aa869ce70d28030a34d41d8152da5770ebc5de18007"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5g4VEYswhv5t1RJCCpG",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2168,
+        "cache_read_input_tokens": 7898,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2168,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 243,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 8644,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_015X4GfF3Hi47Qd7FWKH2otE",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 300,
+            "count": 32,
+            "why": "probe fn start"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01JNMbDpR8s2B9YnfWZX362i",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 384,
+            "count": 45,
+            "why": "STEM rest"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "8ee91fcb70a6de10708986b3e50e522aef2a296eb1632548e5426a5b90f55647"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5g4fPjqukE4RszmJmaH",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2393,
+        "cache_read_input_tokens": 10066,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2393,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 4489,
+        "output_tokens_details": {
+          "thinking_tokens": 1795
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 51884,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01WGJgyjHmH7eXsNzuu22CSn",
+          "name": "apply_fix",
+          "input": {
+            "edits": [
+              {
+                "file": "js/sim.js",
+                "old": "    const re = new Float64Array(n * n), im = new Float64Array(n * n);\n    for (let y = 0; y < n; y++)\n      for (let x = 0; x < n; x++) {\n        const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n        const A = clamp((kAp - Math.sqrt(k2)) / 0.03 + 0.5, 0, 1);\n        if (!A) continue;\n        const c = P.chiFull(kx, ky, lam, df, Cs, ab);\n        re[y * n + x] = A * Math.cos(-c);\n        im[y * n + x] = A * Math.sin(-c);\n      }\n    P.fft2(re, im, n, true);\n    const I = new Float32Array(n * n);\n    let mx = 0;\n    for (let y = 0; y < n; y++)\n      for (let x = 0; x < n; x++) {\n        const i = y * n + x, j = ((y + n / 2) % n) * n + ((x + n / 2) % n);\n        I[j] = re[i] * re[i] + im[i] * im[i];\n        if (I[j] > mx) mx = I[j];\n      }",
+                "new": "    const re = new Float64Array(n * n), im = new Float64Array(n * n);\n    const I = new Float32Array(n * n);\n    let mx = 0;\n    const Ia = new Float64Array(n * n);\n    // incoherent average over the chromatic defocus distribution (rms = focal spread)\n    for (const [dd, wt] of this.chromSamples(lam, a)) {\n      re.fill(0); im.fill(0);\n      for (let y = 0; y < n; y++)\n        for (let x = 0; x < n; x++) {\n          const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n          const A = clamp((kAp - Math.sqrt(k2)) / 0.03 + 0.5, 0, 1);\n          if (!A) continue;\n          const c = P.chiFull(kx, ky, lam, df + dd, Cs, ab);\n          re[y * n + x] = A * Math.cos(-c);\n          im[y * n + x] = A * Math.sin(-c);\n        }\n      P.fft2(re, im, n, true);\n      let s = 0;\n      for (let i = 0; i < n * n; i++) s += re[i] * re[i] + im[i] * im[i];\n      s = s || 1;\n      for (let y = 0; y < n; y++)\n        for (let x = 0; x < n; x++) {\n          const i = y * n + x, j = ((y + n / 2) % n) * n + ((x + n / 2) % n);\n          Ia[j] += (wt * (re[i] * re[i] + im[i] * im[i])) / s;\n        }\n    }\n    let tsum = 0;\n    for (let i = 0; i < n * n; i++) tsum += Ia[i];\n    for (let i = 0; i < n * n; i++) { I[i] = Ia[i] / (tsum || 1) * n * n; if (I[i] > mx) mx = I[i]; }"
+              },
+              {
+                "file": "js/sim.js",
+                "old": "  // Probe at fine sampling (for display and size readouts)",
+                "new": "  // Gaussian distribution of chromatic defocus offsets (rms = focal spread): [[delta, weight], ...]\n  chromSamples(lam, alpha) {\n    const D = this.focalSpread(), dof = lam / Math.max(alpha * alpha, 1e-12);\n    if (!(D > 0.02 * dof)) return [[0, 1]];\n    const step = dof / 2, nn = clamp(Math.ceil(6 * D / step) + 1, 3, 41), N = nn % 2 ? nn : nn + 1;\n    const out = []; let sw = 0;\n    for (let i = 0; i < N; i++) {\n      const t = -3 + (6 * i) / (N - 1), w = Math.exp(-0.5 * t * t);\n      out.push([t * D, w]); sw += w;\n    }\n    return out.map(([d, w]) => [d, w / sw]);\n  }\n\n  // Probe at fine sampling (for display and size readouts)"
+              },
+              {
+                "file": "js/sim.js",
+                "old": "      const pr = new Float64Array(n * n), pi = new Float64Array(n * n);\n      for (let y = 0; y < n; y++)\n        for (let x = 0; x < n; x++) {\n          const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n          const A = clamp((kAp - Math.sqrt(k2)) * n * dx + 0.5, 0, 1);\n          if (!A) continue;\n          const ch = P.chiFull(kx, ky, lam, df, Cs, ab);\n          pr[y * n + x] = A * Math.cos(-ch);\n          pi[y * n + x] = A * Math.sin(-ch);\n        }\n      P.fft2(pr, pi, n, true);\n      const pre = new Float64Array(n * n), pim = new Float64Array(n * n);\n      let ps = 0;\n      for (let i = 0; i < n * n; i++) { pre[i] = pr[i] * pr[i] + pi[i] * pi[i]; ps += pre[i]; }\n      if (ps === 0) { pre[0] = 1; ps = 1; }\n      for (let i = 0; i < n * n; i++) pre[i] /= ps;",
+                "new": "      const pr = new Float64Array(n * n), pi = new Float64Array(n * n);\n      const pre = new Float64Array(n * n), pim = new Float64Array(n * n);\n      // incoherent average over the chromatic defocus distribution\n      for (const [dd, wt] of this.chromSamples(lam, a)) {\n        pr.fill(0); pi.fill(0);\n        for (let y = 0; y < n; y++)\n          for (let x = 0; x < n; x++) {\n            const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n            const A = clamp((kAp - Math.sqrt(k2)) * n * dx + 0.5, 0, 1);\n            if (!A) continue;\n            const ch = P.chiFull(kx, ky, lam, df + dd, Cs, ab);\n            pr[y * n + x] = A * Math.cos(-ch);\n            pi[y * n + x] = A * Math.sin(-ch);\n          }\n        P.fft2(pr, pi, n, true);\n        let ps = 0;\n        for (let i = 0; i < n * n; i++) ps += pr[i] * pr[i] + pi[i] * pi[i];\n        if (ps === 0) { pre[0] += wt; continue; }\n        for (let i = 0; i < n * n; i++) pre[i] += (wt * (pr[i] * pr[i] + pi[i] * pi[i])) / ps;\n      }"
+              }
+            ],
+            "root_cause": "computeSTEM (js/sim.js ~l.377-393) and computeProbe (~l.326) build the probe at a single defocus, ignoring the chromatic focal spread (sim.focalSpread()). Fix averages probe intensity over a Gaussian defocus distribution.",
+            "why": "Include chromatic blur in STEM image and probe array."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "71211bc59aac393d07b0ed60ca4c2c4b4586110d386e74d441dd802d6f5ddf63"
+    }
+  ],
+  "turns": [
+    {
+      "round": 1,
+      "tool_id": "toolu_013zqBPR7AmBsHJaXc3QUJr3",
+      "request": {
+        "query": "focal_spread",
+        "why": "find focal spread and STEM probe code",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/abtem.js:38     focal_spread_A: Math.SQRT2 * sim.focalSpread(), // TEM-view: standard deviation; abTEM: 1/e width",
+          "js/export.js:136     optics: { wavelength_A: sim.lam, focal_spread_A: sim.focalSpread(), information_limit_A: sim.infoLimit(), Cs_A: sim.CsA() },"
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "tool_id": "toolu_01Tquqvkqmge8YGoQkJYVA4P",
+      "request": {
+        "query": "probe",
+        "why": "find STEM probe formation",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/abtem.js:33   const sp = sim.spec, ab = sim.abA(), m = S.mode, probe = !['tem', 'diff'].includes(m);",
+          "js/abtem.js:45   if (probe) optics.semiangle_mrad = sim.alpha() * 1000;",
+          "js/abtem.js:74     run: { algorithm: probe && m !== 'cbed' ? algorithm : 'multislice', seed },",
+          "js/components.js:15 le: 'Emits the electrons. Its <b>brightness</b> and <b>energy spread</b> set the ultimate limits on probe current, coherence and chromatic resolution.',",
+          "js/components.js:18  is read directly as the <b>FWHM of the zero-loss peak</b> in EELS. Brightness comes from measuring probe current (Faraday cup or calibrated screen current) against probe size and convergence angle. Emission stability is logged as %/hour.',",
+          "js/components.js:19     limits: 'Brightness caps how much current fits into an atomic probe; energy spread couples to chromatic aberration and sets the information limit.',",
+          "js/components.js:42 es at the sample: <b>parallel</b> for TEM and diffraction, or a <b>converging cone</b> focused to a probe for STEM.',",
+          "js/components.js:51     role: 'A platinum or molybdenum disk with a precise hole. In STEM it is the <b>probe-forming aperture</b> and directly sets α and probe current.',",
+          "js/components.js:52     physics: 'The aperture selects which rays reach the specimen. The probe’s diffraction limit ∝ λ/α fights spherical aberration ∝ C<sub>s</sub>α³, so there is an optimum aperture for each C<sub>s</sub>.',",
+          "js/components.js:60  'A stack of multipole lenses that cancels the unavoidable aberrations of round lenses. Here it’s a probe corrector above the objective, so the STEM probe can reach sub-ångström size.',",
+          "js/components.js:69 : at an upper and a lower level, <b>one pair deflects in x and one in y</b>. They <b>raster</b> the probe in STEM; in TEM they set the beam shift and beam tilt, whose pivot points are aligned so one does not disturb the other.',",
+          "js/components.js:72 rotation and fitting a nonlinear correction. Pivot points are aligned so beam tilt doesn’t move the probe.',",
+          "js/components.js:78 he strongest lens, with the specimen immersed in its field. It forms the first image in TEM and the probe in STEM, and its <b>aberrations set the resolution of the whole instrument</b>.',",
+          "js/components.js:102 . Quantification uses <b>Cliff–Lorimer k-factors</b> or the <b>ζ-factor</b> method, which needs the probe current measured. Spurious signals (the \"hole count\", Cu grid and system peaks) are measured on a blank area.',",
+          "js/components.js:151     limits: 'Descan errors move the pattern as the probe scans, which is critical for DPC and 4D-STEM.',",
+          "js/compute.js:112   post(m) { this.w.postMessage(m); } // the slices and probe are copied once per job (a few MB)",
+          "js/config.js:27 // temview-connect/1 connectors (tools/connect: `temview-connect serve`), probed when Connections opens;",
+          "js/explain.js:24   const probe = sim.probe?.fwhm;",
+          "js/explain.js:38         title: 'A probe smaller than <em>an atom</em>',",
+          "js/explain.js:39 s therefore reads almost directly as atomic number: gold blazes, carbon nearly vanishes. Right: the probe itself, and where each detector sits in the diffraction plane.`,",
+          "js/explain.js:41           ['Probe size', probe ? `${f2(probe)} Å` : '—', 'full width at half maximum'],",
+          "js/explain.js:51 or</b> running at thousands of frames per second records the <b>entire diffraction pattern at every probe position</b>, a four-dimensional dataset: two scan axes × two detector axes. Detectors are designed afterwards, in software. Drag the orange shape on the pattern and the imag"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01JqpWE9w1GxV6eGF46QXrux",
+      "request": {
+        "query": "focalSpread",
+        "why": "find definition and uses",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/abtem.js:38     focal_spread_A: Math.SQRT2 * sim.focalSpread(), // TEM-view: standard deviation; abTEM: 1/e width",
+          "js/components.js:20 S, sim) => [['Energy spread (profile)', `${S.profile.dE.toFixed(2)} eV`], ['Focal spread Δ', `${sim.focalSpread().toFixed(0)} Å`], ['Information limit', `${f2(sim.infoLimit())} Å`]],",
+          "js/explain.js:307 rofile.corrector ? ', with an aberration corrector' : ''}. With these, the focal spread is <b>${sim.focalSpread().toFixed(0)} Å</b> and the information limit <b>${f2(sim.infoLimit())} Å</b> at ${S.kV} kV. Its magnification, camera length, scan, EDS and holography calibrations sta",
+          "js/export.js:136     optics: { wavelength_A: sim.lam, focal_spread_A: sim.focalSpread(), information_limit_A: sim.infoLimit(), Cs_A: sim.CsA() },",
+          "js/holography.js:46   const lam = sim.lam, Cs = sim.CsA(), ab = sim.abA(), D = sim.focalSpread(), ac = sim.convTEM();",
+          "js/main.js:1706 h(['Gun', `${pr.gun}, ΔE ${pr.dE.toFixed(2)} eV${ok('zlp')}`], ['Focal spread / info limit', `${sim.focalSpread().toFixed(0)} Å / ${sim.infoLimit().toFixed(2)} Å`]);",
+          "js/physics.js:27 export const infoLimit = (lam, focalSpread) => Math.sqrt((Math.PI * lam * focalSpread) / 2);",
+          "js/profile.js:48 export function focalSpread(pr, kV) {",
+          "js/render2d.js:310   const D = sim.focalSpread(), ac = sim.convTEM(), zpp = S.objAp === 'zpp';",
+          "js/sim.js:7 import { focalSpread } from './profile.js';",
+          "js/sim.js:153   focalSpread() { return focalSpread(this.S.profile, this.S.kV); } // Å",
+          "js/sim.js:155   infoLimit() { return P.infoLimit(this.lam, this.focalSpread()); } // Å",
+          "js/sim.js:250     const D = this.focalSpread(), ac = this.convTEM();",
+          "js/sim.js:964       kV: S.kV, Cs: this.CsA() / 1e7, focalSpread: this.focalSpread(), conv: this.convTEM(), ice: clamp(S.thick * 10, 130, 3000), dmgScale: +dmgScale.toPrecision(3),",
+          "js/spa.js:161   return { lam, Cs: (o.Cs ?? 2.7) * 1e7, A: o.A ?? 0.07, zpp: !!o.zpp, D: o.focalSpread ?? 40, conv: o.conv ?? 1e-5, dose: o.dose ?? 40, dmgScale: o.dmgScale ?? 1 };",
+          "js/spa.js:179  2000, dose: 40, pref: 0, angErr: 2, df: 1.5, dfSpread: 0.6, zpp: false, kV: 300, Cs: 2.7, A: 0.07, focalSpread: 40, conv: 1e-5, ice: 300, dmgScale: 1, seed: 11, perMic: 40, subset: 1200, classes: 24, mic: 512 }; // mic: a power of 2 (radix-2 FFT)"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01Ms425LmixjNo4ZbBuoGzWH",
+      "request": {
+        "query": "makeProbe",
+        "why": "probe construction",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": []
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_01XpTYaxg8zpyza2z7a5uhfy",
+      "request": {
+        "query": "stemProbe",
+        "why": "locate",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": []
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_01TAfFeT6PAdaDqD4jzQVc64",
+      "request": {
+        "query": "sourceSize",
+        "why": "STEM pipeline uses source size",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/main.js:1709 `${pr.scanAspect.toFixed(4)} / ${pr.scanShear.toFixed(2)}°${ok('lattice')}`], ['Source size', `${pr.sourceSize} Å`]);",
+          "js/profile.js:12 //  STEM: sourceSize (effective source at the specimen, Å FWHM), scanAspect (y/x pixel size), scanShear (°)",
+          "js/profile.js:18   sourceSize: 0.7, scanAspect: 1, scanShear: 0, edsFWHM: 128, holoMu0: 0.8, holoCoh: 25,",
+          "js/profile.js:27    gun: 'Schottky FEG', dE: 0.8, Cc: 2.7, CsUnc: 2.7, corrector: false, dVV: 0.5e-6, convTEM: 0.03, sourceSize: 1.2, edsFWHM: 136,",
+          "js/profile.js:31 35, Cc: 1.5, CsUnc: 1.2, corrector: true, dVV: 0.5e-6, dII: 0.3e-6, convTEM: 0.05, brightness: 5e8, sourceSize: 0.5, edsFWHM: 125,",
+          "js/profile.js:39   ['magCal', 'Magnification calibration (true / nominal)', '×', 0.5, 2], ['sourceSize', 'STEM effective source size (FWHM)', 'Å', 0.05, 5],",
+          "js/sim.js:418     blur(img, n, S.profile.sourceSize / 2.355 / dx);"
+        ]
+      }
+    },
+    {
+      "round": 4,
+      "tool_id": "toolu_01LuXbPHEyNfnirxWuMLFYka",
+      "request": {
+        "file": "js/sim.js",
+        "start": 330,
+        "count": 55,
+        "why": "STEM section",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "330     for (let y = 0; y < n; y++)\n331       for (let x = 0; x < n; x++) {\n332         const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n333         const A = clamp((kAp - Math.sqrt(k2)) / 0.03 + 0.5, 0, 1);\n334         if (!A) continue;\n335         const c = P.chiFull(kx, ky, lam, df, Cs, ab);\n336         re[y * n + x] = A * Math.cos(-c);\n337         im[y * n + x] = A * Math.sin(-c);\n338       }\n339     P.fft2(re, im, n, true);\n340     const I = new Float32Array(n * n);\n341     let mx = 0;\n342     for (let y = 0; y < n; y++)\n343       for (let x = 0; x < n; x++) {\n344         const i = y * n + x, j = ((y + n / 2) % n) * n + ((x + n / 2) % n);\n345         I[j] = re[i] * re[i] + im[i] * im[i];\n346         if (I[j] > mx) mx = I[j];\n347       }\n348     // FWHM from the peak outward (average of four directions)\n349     let pk = 0, px = n / 2, py = n / 2;\n350     for (let i = 0; i < n * n; i++) if (I[i] > pk) { pk = I[i]; px = i % n; py = (i / n) | 0; }\n351     const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];\n352     let tot = 0;\n353     for (const [ux, uy] of dirs) {\n354       let r = 0, prev = pk;\n355       for (let s = 1; s < n / 2; s++) {\n356         const x = px + ux * s, y = py + uy * s;\n357         if (x < 0 || y < 0 || x >= n || y >= n) { r = s; break; }\n358         const v = I[y * n + x];\n359         if (v < pk / 2) { r = s - 1 + (prev - pk / 2) / (prev - v); break; }\n360         prev = v; r = s;\n361       }\n362       tot += r;\n363     }\n364     this.probe = { I, n, dx, max: mx, fwhm: (tot / 4) * 2 * dx };\n365   }\n366 \n367   computeSTEM() {\n368     const S = this.S, n = 256, c = 224, dx = this.fovA() / c, lam = this.lam, a = this.alpha();\n369     const maps = this.maps({ n, dx });\n370     const type = stemDetType(S.detIn, S.detOut, S.alpha);\n371     let img;\n372     if (type === 'BF') {\n373       // Reciprocity: a small axial detector in STEM behaves like conventional TEM.\n374       img = this.lensImage(maps, { apK: a / lam });\n375     } else {\n376       // Probe intensity on this grid, then convolve with the scattering-power map.\n377       const kAp = a / lam, df = this.dfA(), Cs = this.CsA(), ab = this.abA();\n378       const pr = new Float64Array(n * n), pi = new Float64Array(n * n);\n379       for (let y = 0; y < n; y++)\n380         for (let x = 0; x < n; x++) {\n381           const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n382           const A = clamp((kAp - Math.sqrt(k2)) * n * dx + 0.5, 0, 1);\n383           if (!A) continue;\n384           const ch = P.chiFull(kx, ky, lam, df, Cs, ab);"
+      }
+    },
+    {
+      "round": 4,
+      "tool_id": "toolu_01W8yHnQ79smrD4mvPAY83wr",
+      "request": {
+        "file": "js/profile.js",
+        "start": 44,
+        "count": 15,
+        "why": "focal spread",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "44 \n45 export const newProfile = (key = 'generic200') => ({ format: PROFILE_FORMAT, preset: key, calibrated: {}, ...structuredClone(PRESETS[key]) });\n46 \n47 // Focal spread Δ (Å): Δ = Cc·√[(σE/E)² + (σV/V)² + (2σI/I)²] with the relativistic factor (1 + eV/mc²)/(1 + eV/2mc²).\n48 export function focalSpread(pr, kV) {\n49   const E = kV * 1e3, sE = pr.dE / 2.355 / E;\n50   const rel = (1 + E / P.MC2) / (1 + E / (2 * P.MC2));\n51   return pr.Cc * 1e7 * rel * Math.sqrt(sE * sE + pr.dVV * pr.dVV + 4 * pr.dII * pr.dII);\n52 }\n53 \n54 // Accept a profile from a file: keep known fields, fill the rest from its preset.\n55 export function sanitizeProfile(o) {\n56   if (!o || typeof o !== 'object') throw new Error('not a profile');\n57   const base = newProfile(PRESETS[o.preset] ? o.preset : 'generic200');\n58   for (const k of Object.keys(base)) if (k in o && typeof o[k] === typeof base[k] && typeof o[k] !== 'object') base[k] = o[k];"
+      }
+    },
+    {
+      "round": 5,
+      "tool_id": "toolu_015X4GfF3Hi47Qd7FWKH2otE",
+      "request": {
+        "file": "js/sim.js",
+        "start": 300,
+        "count": 32,
+        "why": "probe fn start",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "300     if (bb[0] || bb[1]) I = shiftImg(I, n, (this.dfA() * bb[0]) / dx, (this.dfA() * bb[1]) / dx);\n301     this.motionBlur(I, n, dx, S.camera === 'ded' ? 0.1 : 1, this.movie?.rec ? this.movie.plan.dt : 1); // a movie frame lasts 1/fps\n302     // Diffractogram: |FFT| of the (windowed) image shows the lens's transfer rings.\n303     const re = new Float64Array(n * n), im = new Float64Array(n * n);\n304     let mean = 0;\n305     for (let i = 0; i < n * n; i++) mean += I[i];\n306     mean /= n * n;\n307     for (let y = 0; y < n; y++)\n308       for (let x = 0; x < n; x++) {\n309         const w = (0.5 - 0.5 * Math.cos((2 * Math.PI * x) / n)) * (0.5 - 0.5 * Math.cos((2 * Math.PI * y) / n));\n310         re[y * n + x] = (I[y * n + x] - mean) * w;\n311       }\n312     P.fft2(re, im, n);\n313     const F = new Float32Array(n * n);\n314     for (let y = 0; y < n; y++)\n315       for (let x = 0; x < n; x++) {\n316         const i = y * n + x, j = ((y + n / 2) % n) * n + ((x + n / 2) % n);\n317         F[j] = Math.log(1 + Math.sqrt(re[i] * re[i] + im[i] * im[i]));\n318       }\n319     this.liquidTEM(I, n, dx);\n320     this.tem = { img: cropArr(I, n, c), c, dx, fft: F, n, apK, apCenter, kmax: 1 / (2 * dx) };\n321     this.gasContrast(this.tem.img); // on the image as shown (its own mean)\n322     this.main = { arr: this.tem.img, w: c, h: c };\n323   }\n324 \n325   // Probe at fine sampling (for display and size readouts)\n326   computeProbe() {\n327     const n = 128, dx = 0.1, lam = this.lam, a = this.alpha(), kAp = a / lam;\n328     const df = this.dfA(), Cs = this.CsA(), ab = this.abA();\n329     const re = new Float64Array(n * n), im = new Float64Array(n * n);\n330     for (let y = 0; y < n; y++)\n331       for (let x = 0; x < n; x++) {"
+      }
+    },
+    {
+      "round": 5,
+      "tool_id": "toolu_01JNMbDpR8s2B9YnfWZX362i",
+      "request": {
+        "file": "js/sim.js",
+        "start": 384,
+        "count": 45,
+        "why": "STEM rest",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "384           const ch = P.chiFull(kx, ky, lam, df, Cs, ab);\n385           pr[y * n + x] = A * Math.cos(-ch);\n386           pi[y * n + x] = A * Math.sin(-ch);\n387         }\n388       P.fft2(pr, pi, n, true);\n389       const pre = new Float64Array(n * n), pim = new Float64Array(n * n);\n390       let ps = 0;\n391       for (let i = 0; i < n * n; i++) { pre[i] = pr[i] * pr[i] + pi[i] * pi[i]; ps += pre[i]; }\n392       if (ps === 0) { pre[0] = 1; ps = 1; }\n393       for (let i = 0; i < n * n; i++) pre[i] /= ps;\n394       P.fft2(pre, pim, n);\n395       let src;\n396       if (type === 'ABF') src = maps.phase;\n397       else {\n398         // collection angles scale as 1/L: a longer true camera length than nominal means smaller angles\n399         const f = clamp((S.detIn / S.profile.camLCal / S.alpha - 1) / 2, 0, 1);\n400         let mh = 0, ml = 0;\n401         for (let i = 0; i < n * n; i++) { if (maps.zHi[i] > mh) mh = maps.zHi[i]; if (maps.zLo[i] > ml) ml = maps.zLo[i]; }\n402         src = new Float32Array(n * n);\n403         for (let i = 0; i < n * n; i++) src[i] = (1 - f) * (maps.zLo[i] / (ml || 1)) + f * (maps.zHi[i] / (mh || 1));\n404       }\n405       const sr = Float64Array.from(src), si = new Float64Array(n * n);\n406       P.fft2(sr, si, n);\n407       for (let i = 0; i < n * n; i++) {\n408         const a1 = sr[i], b1 = si[i], a2 = pre[i], b2 = pim[i];\n409         sr[i] = a1 * a2 - b1 * b2; si[i] = a1 * b2 + b1 * a2;\n410       }\n411       P.fft2(sr, si, n, true);\n412       img = new Float32Array(n * n);\n413       let mx = 0;\n414       for (let i = 0; i < n * n; i++) if (sr[i] > mx) mx = sr[i];\n415       for (let i = 0; i < n * n; i++) img[i] = type === 'ABF' ? 1 - 0.55 * (sr[i] / (mx || 1)) : Math.max(0, sr[i]);\n416     }\n417     // finite effective source size (~0.7 Å FWHM) blurs every real STEM image a little\n418     blur(img, n, S.profile.sourceSize / 2.355 / dx);\n419     this.liquidSTEM(img, n, dx);\n420     this.scanDrift(img, n, dx);\n421     this.scanDistort(img, n);\n422     this.stemImg = { img: cropArr(img, n, c), c, dx, type };\n423     this.gasContrast(this.stemImg.img);\n424     this._stemPass = this.frameNoise;\n425     this.main = { arr: this.stemImg.img, w: c, h: c };\n426   }\n427 \n428   computeDiff() {"
+      }
+    },
+    {
+      "round": 6,
+      "tool_id": "toolu_01WGJgyjHmH7eXsNzuu22CSn",
+      "request": {
+        "edits": [
+          {
+            "file": "js/sim.js",
+            "old": "    const re = new Float64Array(n * n), im = new Float64Array(n * n);\n    for (let y = 0; y < n; y++)\n      for (let x = 0; x < n; x++) {\n        const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n        const A = clamp((kAp - Math.sqrt(k2)) / 0.03 + 0.5, 0, 1);\n        if (!A) continue;\n        const c = P.chiFull(kx, ky, lam, df, Cs, ab);\n        re[y * n + x] = A * Math.cos(-c);\n        im[y * n + x] = A * Math.sin(-c);\n      }\n    P.fft2(re, im, n, true);\n    const I = new Float32Array(n * n);\n    let mx = 0;\n    for (let y = 0; y < n; y++)\n      for (let x = 0; x < n; x++) {\n        const i = y * n + x, j = ((y + n / 2) % n) * n + ((x + n / 2) % n);\n        I[j] = re[i] * re[i] + im[i] * im[i];\n        if (I[j] > mx) mx = I[j];\n      }",
+            "new": "    const re = new Float64Array(n * n), im = new Float64Array(n * n);\n    const I = new Float32Array(n * n);\n    let mx = 0;\n    const Ia = new Float64Array(n * n);\n    // incoherent average over the chromatic defocus distribution (rms = focal spread)\n    for (const [dd, wt] of this.chromSamples(lam, a)) {\n      re.fill(0); im.fill(0);\n      for (let y = 0; y < n; y++)\n        for (let x = 0; x < n; x++) {\n          const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n          const A = clamp((kAp - Math.sqrt(k2)) / 0.03 + 0.5, 0, 1);\n          if (!A) continue;\n          const c = P.chiFull(kx, ky, lam, df + dd, Cs, ab);\n          re[y * n + x] = A * Math.cos(-c);\n          im[y * n + x] = A * Math.sin(-c);\n        }\n      P.fft2(re, im, n, true);\n      let s = 0;\n      for (let i = 0; i < n * n; i++) s += re[i] * re[i] + im[i] * im[i];\n      s = s || 1;\n      for (let y = 0; y < n; y++)\n        for (let x = 0; x < n; x++) {\n          const i = y * n + x, j = ((y + n / 2) % n) * n + ((x + n / 2) % n);\n          Ia[j] += (wt * (re[i] * re[i] + im[i] * im[i])) / s;\n        }\n    }\n    let tsum = 0;\n    for (let i = 0; i < n * n; i++) tsum += Ia[i];\n    for (let i = 0; i < n * n; i++) { I[i] = Ia[i] / (tsum || 1) * n * n; if (I[i] > mx) mx = I[i]; }"
+          },
+          {
+            "file": "js/sim.js",
+            "old": "  // Probe at fine sampling (for display and size readouts)",
+            "new": "  // Gaussian distribution of chromatic defocus offsets (rms = focal spread): [[delta, weight], ...]\n  chromSamples(lam, alpha) {\n    const D = this.focalSpread(), dof = lam / Math.max(alpha * alpha, 1e-12);\n    if (!(D > 0.02 * dof)) return [[0, 1]];\n    const step = dof / 2, nn = clamp(Math.ceil(6 * D / step) + 1, 3, 41), N = nn % 2 ? nn : nn + 1;\n    const out = []; let sw = 0;\n    for (let i = 0; i < N; i++) {\n      const t = -3 + (6 * i) / (N - 1), w = Math.exp(-0.5 * t * t);\n      out.push([t * D, w]); sw += w;\n    }\n    return out.map(([d, w]) => [d, w / sw]);\n  }\n\n  // Probe at fine sampling (for display and size readouts)"
+          },
+          {
+            "file": "js/sim.js",
+            "old": "      const pr = new Float64Array(n * n), pi = new Float64Array(n * n);\n      for (let y = 0; y < n; y++)\n        for (let x = 0; x < n; x++) {\n          const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n          const A = clamp((kAp - Math.sqrt(k2)) * n * dx + 0.5, 0, 1);\n          if (!A) continue;\n          const ch = P.chiFull(kx, ky, lam, df, Cs, ab);\n          pr[y * n + x] = A * Math.cos(-ch);\n          pi[y * n + x] = A * Math.sin(-ch);\n        }\n      P.fft2(pr, pi, n, true);\n      const pre = new Float64Array(n * n), pim = new Float64Array(n * n);\n      let ps = 0;\n      for (let i = 0; i < n * n; i++) { pre[i] = pr[i] * pr[i] + pi[i] * pi[i]; ps += pre[i]; }\n      if (ps === 0) { pre[0] = 1; ps = 1; }\n      for (let i = 0; i < n * n; i++) pre[i] /= ps;",
+            "new": "      const pr = new Float64Array(n * n), pi = new Float64Array(n * n);\n      const pre = new Float64Array(n * n), pim = new Float64Array(n * n);\n      // incoherent average over the chromatic defocus distribution\n      for (const [dd, wt] of this.chromSamples(lam, a)) {\n        pr.fill(0); pi.fill(0);\n        for (let y = 0; y < n; y++)\n          for (let x = 0; x < n; x++) {\n            const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n            const A = clamp((kAp - Math.sqrt(k2)) * n * dx + 0.5, 0, 1);\n            if (!A) continue;\n            const ch = P.chiFull(kx, ky, lam, df + dd, Cs, ab);\n            pr[y * n + x] = A * Math.cos(-ch);\n            pi[y * n + x] = A * Math.sin(-ch);\n          }\n        P.fft2(pr, pi, n, true);\n        let ps = 0;\n        for (let i = 0; i < n * n; i++) ps += pr[i] * pr[i] + pi[i] * pi[i];\n        if (ps === 0) { pre[0] += wt; continue; }\n        for (let i = 0; i < n * n; i++) pre[i] += (wt * (pr[i] * pr[i] + pi[i] * pi[i])) / ps;\n      }"
+          }
+        ],
+        "root_cause": "computeSTEM (js/sim.js ~l.377-393) and computeProbe (~l.326) build the probe at a single defocus, ignoring the chromatic focal spread (sim.focalSpread()). Fix averages probe intensity over a Gaussian defocus distribution.",
+        "why": "Include chromatic blur in STEM image and probe array.",
+        "action": "apply_fix"
+      },
+      "result": {
+        "metric": 0.0015025425773061707,
+        "within_tolerance": true,
+        "independent": {
+          "after": "PASS",
+          "checks": {
+            "witness": {
+              "metric": 0.05355312265643716,
+              "passed": true
+            },
+            "control": {
+              "metric": 0.00041168382532585923,
+              "passed": true
+            }
+          }
+        },
+        "controls": {
+          "b0daa69e": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "4d863e45": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "640f304d": {
+            "passed": 9,
+            "indices": [
+              3,
+              4,
+              5,
+              9,
+              10,
+              11,
+              15,
+              16,
+              17
+            ]
+          },
+          "7be8b253": {
+            "passed": 9,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "86dc2a69": {
+            "passed": 8,
+            "indices": [
+              0,
+              1,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "00b9e378": {
+            "passed": 4,
+            "indices": [
+              8,
+              9,
+              10,
+              11
+            ]
+          },
+          "2f1ff8f1": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "a7dd62b7": {
+            "passed": 22,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              21,
+              22
+            ]
+          },
+          "e44e630d": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "3c1ad1b1": {
+            "passed": 7,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          }
+        },
+        "passed": true,
+        "diff": "--- a/js/sim.js\n+++ b/js/sim.js\n@@ -322,29 +322,52 @@\n     this.main = { arr: this.tem.img, w: c, h: c };\n   }\n \n+  // Gaussian distribution of chromatic defocus offsets (rms = focal spread): [[delta, weight], ...]\n+  chromSamples(lam, alpha) {\n+    const D = this.focalSpread(), dof = lam / Math.max(alpha * alpha, 1e-12);\n+    if (!(D > 0.02 * dof)) return [[0, 1]];\n+    const step = dof / 2, nn = clamp(Math.ceil(6 * D / step) + 1, 3, 41), N = nn % 2 ? nn : nn + 1;\n+    const out = []; let sw = 0;\n+    for (let i = 0; i < N; i++) {\n+      const t = -3 + (6 * i) / (N - 1), w = Math.exp(-0.5 * t * t);\n+      out.push([t * D, w]); sw += w;\n+    }\n+    return out.map(([d, w]) => [d, w / sw]);\n+  }\n+\n   // Probe at fine sampling (for display and size readouts)\n   computeProbe() {\n     const n = 128, dx = 0.1, lam = this.lam, a = this.alpha(), kAp = a / lam;\n     const df = this.dfA(), Cs = this.CsA(), ab = this.abA();\n     const re = new Float64Array(n * n), im = new Float64Array(n * n);\n-    for (let y = 0; y < n; y++)\n-      for (let x = 0; x < n; x++) {\n-        const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n-        const A = clamp((kAp - Math.sqrt(k2)) / 0.03 + 0.5, 0, 1);\n-        if (!A) continue;\n-        const c = P.chiFull(kx, ky, lam, df, Cs, ab);\n-        re[y * n + x] = A * Math.cos(-c);\n-        im[y * n + x] = A * Math.sin(-c);\n-      }\n-    P.fft2(re, im, n, true);\n     const I = new Float32Array(n * n);\n     let mx = 0;\n-    for (let y = 0; y < n; y++)\n-      for (let x = 0; x < n; x++) {\n-        const i = y * n + x, j = ((y + n / 2) % n) * n + ((x + n / 2) % n);\n-        I[j] = re[i] * re[i] + im[i] * im[i];\n-        if (I[j] > mx) mx = I[j];\n-      }\n+    const Ia = new Float64Array(n * n);\n+    // incoherent average over the chromatic defocus distribution (rms = focal spread)\n+    for (const [dd, wt] of this.chromSamples(lam, a)) {\n+      re.fill(0); im.fill(0);\n+      for (let y = 0; y < n; y++)\n+        for (let x = 0; x < n; x++) {\n+          const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n+          const A = clamp((kAp - Math.sqrt(k2)) / 0.03 + 0.5, 0, 1);\n+          if (!A) continue;\n+          const c = P.chiFull(kx, ky, lam, df + dd, Cs, ab);\n+          re[y * n + x] = A * Math.cos(-c);\n+          im[y * n + x] = A * Math.sin(-c);\n+        }\n+      P.fft2(re, im, n, true);\n+      let s = 0;\n+      for (let i = 0; i < n * n; i++) s += re[i] * re[i] + im[i] * im[i];\n+      s = s || 1;\n+      for (let y = 0; y < n; y++)\n+        for (let x = 0; x < n; x++) {\n+          const i = y * n + x, j = ((y + n / 2) % n) * n + ((x + n / 2) % n);\n+          Ia[j] += (wt * (re[i] * re[i] + im[i] * im[i])) / s;\n+        }\n+    }\n+    let tsum = 0;\n+    for (let i = 0; i < n * n; i++) tsum += Ia[i];\n+    for (let i = 0; i < n * n; i++) { I[i] = Ia[i] / (tsum || 1) * n * n; if (I[i] > mx) mx = I[i]; }\n     // FWHM from the peak outward (average of four directions)\n     let pk = 0, px = n / 2, py = n / 2;\n     for (let i = 0; i < n * n; i++) if (I[i] > pk) { pk = I[i]; px = i % n; py = (i / n) | 0; }\n@@ -376,21 +399,25 @@\n       // Probe intensity on this grid, then convolve with the scattering-power map.\n       const kAp = a / lam, df = this.dfA(), Cs = this.CsA(), ab = this.abA();\n       const pr = new Float64Array(n * n), pi = new Float64Array(n * n);\n-      for (let y = 0; y < n; y++)\n-        for (let x = 0; x < n; x++) {\n-          const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n-          const A = clamp((kAp - Math.sqrt(k2)) * n * dx + 0.5, 0, 1);\n-          if (!A) continue;\n-          const ch = P.chiFull(kx, ky, lam, df, Cs, ab);\n-          pr[y * n + x] = A * Math.cos(-ch);\n-          pi[y * n + x] = A * Math.sin(-ch);\n-        }\n-      P.fft2(pr, pi, n, true);\n       const pre = new Float64Array(n * n), pim = new Float64Array(n * n);\n-      let ps = 0;\n-      for (let i = 0; i < n * n; i++) { pre[i] = pr[i] * pr[i] + pi[i] * pi[i]; ps += pre[i]; }\n-      if (ps === 0) { pre[0] = 1; ps = 1; }\n-      for (let i = 0; i < n * n; i++) pre[i] /= ps;\n+      // incoherent average over the chromatic defocus distribution\n+      for (const [dd, wt] of this.chromSamples(lam, a)) {\n+        pr.fill(0); pi.fill(0);\n+        for (let y = 0; y < n; y++)\n+          for (let x = 0; x < n; x++) {\n+            const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n+            const A = clamp((kAp - Math.sqrt(k2)) * n * dx + 0.5, 0, 1);\n+            if (!A) continue;\n+            const ch = P.chiFull(kx, ky, lam, df + dd, Cs, ab);\n+            pr[y * n + x] = A * Math.cos(-ch);\n+            pi[y * n + x] = A * Math.sin(-ch);\n+          }\n+        P.fft2(pr, pi, n, true);\n+        let ps = 0;\n+        for (let i = 0; i < n * n; i++) ps += pr[i] * pr[i] + pi[i] * pi[i];\n+        if (ps === 0) { pre[0] += wt; continue; }\n+        for (let i = 0; i < n * n; i++) pre[i] += (wt * (pr[i] * pr[i] + pi[i] * pi[i])) / ps;\n+      }\n       P.fft2(pre, pim, n);\n       let src;\n       if (type === 'ABF') src = maps.phase;\n"
+      }
+    }
+  ],
+  "attempts": 1,
+  "lock": "9ad9d7ad9ccb774d88c4c0c30a94d47c703727d2766b0d0237e71bf084c684b5",
+  "finished": true,
+  "sha256": "114b672db98f52a04a6d844837e3df497b2146aa6ac45b462e0dedc83795148d"
+}

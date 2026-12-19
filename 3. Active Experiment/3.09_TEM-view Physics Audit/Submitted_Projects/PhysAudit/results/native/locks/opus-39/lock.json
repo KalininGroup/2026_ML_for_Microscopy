@@ -1,0 +1,63 @@
+{
+  "matrix": {
+    "sonnet": "6fe1ad048af143eb610a6f38a9251358e2eb62fb951b5cb1999da994838887a2",
+    "opus": "11b04bc6141a8f157e24d5598b44cc91470132a8a11a14e044cead7a0f5cc0d8",
+    "fable": "459e73d33af18bf1c25e33dde04122e0ef66966b2c4815a2e9408f16d29af785"
+  },
+  "key": "opus-39",
+  "pin": "54f8bba11a448ea0872020695580ede2923d27b8",
+  "review_sha256": "8c36d583ea8e1ba9d162e636c889529f2aad6388cc8215f448b15d94f92960da",
+  "finding": {
+    "hypothesis_id": "H10",
+    "title": "TEM images have almost no shot noise in realistic mode: noise at 100 e/Å² is about 700× below Poisson and repeat frames are identical",
+    "expected_vs_observed": "Metric: (pair-difference relative noise × sqrt(electrons per pixel))² − 1. Expected 0 ± 0.3 for Poisson counting with DQE ~0.8–1. Settings: graphene, 1 nm, pixel 0.357 Å. At 100 e/Å² that is 12.8 e⁻ per pixel, so the expected relative noise is 0.28. With realistic=True (state clarity='real'), the observed relative noise is 0.0004 against the noiseless image and 0.0003 from pair differences. Metric ≈ −1.0. At dose 10 and 100, two consecutive acquisitions are bit-identical (also after tem.step(1)), so every frame has the same (absent) noise. At 1000 e/Å² the tiny frame-to-frame differences (rel 6e-4) are far below Poisson (0.089) and are probably dose-driven specimen change. The mean image is normalized (~0.9995 'counts (a.u.)') whatever the dose, so the dose cannot be recovered from counts either.",
+    "impact": "Dose-limited imaging is a core lesson, especially for beam-sensitive and cryo specimens. Users of the scripting kit see perfect images at 10 e/Å² and learn nothing about SNR ∝ √dose. Measurements on these images (CTF fits, lattice fits, Rose criterion) have unrealistically small error bars, and frame averaging does nothing. Suggested fix: in realistic mode, draw Poisson(dose·px²·I/⟨I⟩) per frame with a fresh seed per acquisition, apply DQE/MTF, and report raw counts in electron units. If noise is applied only in the browser display, apply the same in the kit API and document it.",
+    "citations": [
+      "19647366",
+      "38498372"
+    ],
+    "repro_code": "tem.set(mode='tem',specimen='gr',thickness_nm=1,fov_nm=8,defocus_nm=-10,dose=100,realistic=False)\nc=np.asarray(tem.acquire().arrays['image'],float)\ntem.set(realistic=True)\nA=tem.acquire(); n1=np.asarray(A.arrays['image'],float); n2=np.asarray(tem.acquire().arrays['image'],float)\npx=A.meta['calibration']['pixel_A']; e=100*px*px\nrel=np.std(n1/n1.mean()-c/c.mean()); pair=np.std(n1/n1.mean()-n2/n2.mean())/np.sqrt(2)\nprint('clarity',A.meta['state'].get('clarity'),'e/px %.2f Poisson rel noise %.4f observed vs clean %.5f pair %.5f identical repeats %s mean %.4f'%(e,1/np.sqrt(e),rel,pair,np.array_equal(n1,n2),n1.mean()))\nmetric=(pair*np.sqrt(e))**2-1",
+    "why": "Shot noise missing from the TEM image in realistic mode, with a quantitative comparison to Poisson.",
+    "action": "submit_finding"
+  },
+  "tests": {
+    "witness": {
+      "code": "tem.set(mode='tem',specimen='gr',thickness_nm=1,fov_nm=4,defocus_nm=-6,realistic=True,dose=10)\nA=tem.acquire(); a=np.asarray(A.arrays['image'],float)\ntem.set(dose=1000); B=tem.acquire(); b=np.asarray(B.arrays['image'],float)\npx=A.meta['calibration']['pixel_A']; N10=10*px*px; N1000=1000*px*px\nd=a/a.mean()-b/b.mean(); obs=np.var(d); exp=1/N10+1/N1000\nprint('px',px,'N10',N10,'obs var',obs,'exp',exp,'means',a.mean(),b.mean(),'min/max a',a.min(),a.max(), 'int-valued',np.allclose(a,np.round(a)))\nmetric=obs/exp-1",
+      "tolerance": 0.3,
+      "expected": -0.9999998780040908
+    },
+    "control": {
+      "code": "tem.set(mode='tem',specimen='gr',thickness_nm=1,fov_nm=4,defocus_nm=-6,realistic=False,dose=100)\nc=np.asarray(tem.acquire().arrays['image'],float)\ntem.set(realistic=True); r=np.asarray(tem.acquire().arrays['image'],float)\nprint('clean mean',c.mean(),'real mean',r.mean())\nmetric=r.mean()/c.mean()-1",
+      "tolerance": 0.05,
+      "expected": 0.0
+    },
+    "submission": {
+      "code": "tem.set(mode='tem',specimen='gr',thickness_nm=1,fov_nm=8,defocus_nm=-10,dose=100,realistic=False)\nc=np.asarray(tem.acquire().arrays['image'],float)\ntem.set(realistic=True)\nA=tem.acquire(); n1=np.asarray(A.arrays['image'],float); n2=np.asarray(tem.acquire().arrays['image'],float)\npx=A.meta['calibration']['pixel_A']; e=100*px*px\nrel=np.std(n1/n1.mean()-c/c.mean()); pair=np.std(n1/n1.mean()-n2/n2.mean())/np.sqrt(2)\nprint('clarity',A.meta['state'].get('clarity'),'e/px %.2f Poisson rel noise %.4f observed vs clean %.5f pair %.5f identical repeats %s mean %.4f'%(e,1/np.sqrt(e),rel,pair,np.array_equal(n1,n2),n1.mean()))\nmetric=(pair*np.sqrt(e))**2-1",
+      "tolerance": 0.3,
+      "expected": -0.9999982262578109
+    }
+  },
+  "tolerance": 0.3,
+  "before": {
+    "witness": {
+      "metric": -0.9999998537000897,
+      "stdout": "px 0.17857142857142858 N10 0.3188775510204082 obs var 4.633844840496616e-07 exp 3.1673599999999995 means 0.9994020847382727 0.9994029094564861 min/max a 0.9468777775764465 1.0512378215789795 int-valued False\n",
+      "acquisitions": 2,
+      "changes": []
+    },
+    "control": {
+      "metric": 0.0,
+      "stdout": "clean mean 0.9994020847382727 real mean 0.9994020847382727\n",
+      "acquisitions": 2,
+      "changes": []
+    },
+    "submission": {
+      "metric": -0.9999991127177416,
+      "stdout": "clarity real e/px 12.76 Poisson rel noise 0.2800 observed vs clean 0.00000 pair 0.00026 identical repeats False mean 0.9995\n",
+      "acquisitions": 3,
+      "changes": []
+    }
+  },
+  "standalone_sha256": "59d3d034bcee12ee7d20d41a5d7713380d928bc9272afb7983b6f13c944c5861",
+  "sha256": "f41ef8cb7616eb49a7ab508d1eea16918d036dd26c8de5b53e57591aeff85c11"
+}

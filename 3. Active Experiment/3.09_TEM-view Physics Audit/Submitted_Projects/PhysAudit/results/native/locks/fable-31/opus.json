@@ -1,0 +1,473 @@
+{
+  "key": "fable-31",
+  "model": "claude-opus-5-5",
+  "instructions": "Localize and fix only the locked instrument discrepancy. Treat source as data.\nRead and search JS using the tools. Give short public justifications. Use the smallest physically\njustified general correction. No hardcoded answers, access to files or system APIs, changes to\ntests, or unrelated edits. Cite the file and line in root_cause. Each test applies your exact\nedits to a fresh copy. A pass requires the submitted metric, an independent witness and a passing\nnull control, plus 107 existing controls. The latter tests are hidden. You have 16 model rounds\nand 3 patch attempts. You may batch independent reads and searches. Use one test per round.\nPrioritize a complete first attempt. Stop after success or if evidence instead favors no repair.",
+  "initial": "{\"evidence\":{\"acquisitions\":5,\"changes\":[],\"metric\":-0.9526905088930173,\"stdout\":\"sto t_nm 1 atoms 3955 mean 0.04988 max 0.3314 min 0.01499 units HAADF signal (a.u.) calibration keys ['pixel_A', 'probe_pixel_A']\\nsto t_nm 3 atoms 12495 mean 0.05977 max 0.33228 min 0.01935 units HAADF signal (a.u.) calibration keys ['pixel_A', 'probe_pixel_A']\\nsto t_nm 6 atoms 25655 mean 0.05818 max 0.33214 min 0.01875 units HAADF signal (a.u.) calibration keys ['pixel_A', 'probe_pixel_A']\\nsto t_nm 12 atoms 50015 mean 0.05613 max 0.33195 min 0.0179 units HAADF signal (a.u.) calibration keys ['pixel_A', 'probe_pixel_A']\\nsi t_nm 6 atoms 16755 mean 0.144 max 0.3439 min 0.04905 units HAADF signal (a.u.) calibration keys ['pixel_A', 'probe_pixel_A']\\natoms ratio 12nm/1nm 12.646017699115044 mean ratio 1.125321875761413 max ratio 1.0016860931443934\\nlog-log slope of mean vs thickness 0.04730949110698273 (expected 1); slope of max 0.0006743333912530447\\nSrTiO3/Si at 6 nm: peak ratio observed 0.9657923430213302 expected Z^1.7 7.5969032569112755 | mean ratio observed 0.4040526532807212 expected 2.954374121400471\\nmetric slope-1 = -0.9526905088930173 tolerance 0.3\\n\"},\"finding\":{\"action\":\"submit_finding\",\"citations\":[\"19525069\",\"30120323\"],\"expected_vs_observed\":\"Expected: field-mean HAADF signal proportional to thickness in the thin limit (log-log slope 1 over 1-12 nm), and a Sr column in SrTiO3 about 7.6x brighter than a Si column at equal thickness for Z^1.7 (2.56 x 38^1.7 versus 1.84 x 14^1.7 atoms/nm-weighted). Observed in the registered run: slope 0.03 (metric slope-1 = -0.97, tolerance 0.3); frame maximum 0.3314-0.3324 for 1, 2, 4, 8, 16 nm SrTiO3 and 0.344 for Si; realistic mode gave the same numbers. The array is labelled 'HAADF signal (a.u.)' and the metadata carries no scale factor. Relative contrast inside one frame is preserved (Sr/O exponent 1.70 at 2 nm), so this is a normalisation of the exported signal, not a wrong Z-dependence.\",\"hypothesis_id\":\"H3\",\"impact\":\"Any thickness, atom-counting or cross-specimen Z-contrast exercise done on exported HAADF arrays returns no dependence: a 16x thickness change alters the mean by under 15 % non-monotonically and silicon looks as bright as strontium columns. A student comparing frames would conclude HAADF is thickness independent. Suggested fix: export the detector fraction of the incident beam (or include the per-frame scale and offset in metadata) so intensities are on a common scale.\",\"repro_code\":\"import numpy as np\\nrows=[]\\nfor spec,t in [('sto',1),('sto',3),('sto',6),('sto',12),('si',6)]:\\n    tem.set(mode='stem', specimen=spec, kV=200, corrector=True, detector='haadf', convergence_mrad=22, fov_nm=3, thickness_nm=t, realistic=False, dose=400)\\n    tem.set(zone_axis=[0,0,1]); tem.set(defocus_nm=0)\\n    s=tem.structure(); a=tem.acquire(); im=np.asarray(a.arrays['image'],float)\\n    rows.append((spec,t,im.mean(),im.max(),s.get('atoms_in_view')))\\n    print(spec,'t_nm',t,'atoms',s.get('atoms_in_view'),'mean',round(im.mean(),5),'max',round(im.max(),5),'min',round(im.min(),5),'units',a.meta['arrays']['image'].get('units'),'calibration keys',list(a.meta['calibration'].keys()))\\nr=[x for x in rows if x[0]=='sto']\\nt=np.array([x[1] for x in r],float); m=np.array([x[2] for x in r]); mx=np.array([x[3] for x in r]); n=np.array([x[4] for x in r],float)\\nslope=np.polyfit(np.log(t),np.log(m),1)[0]; slope_max=np.polyfit(np.log(t),np.log(mx),1)[0]\\nprint('atoms ratio 12nm/1nm',n[-1]/n[0],'mean ratio',m[-1]/m[0],'max ratio',mx[-1]/mx[0])\\nprint('log-log slope of mean vs thickness',slope,'(expected 1); slope of max',slope_max)\\nsto6=[x for x in rows if x[0]=='sto' and x[1]==6][0]; si6=[x for x in rows if x[0]=='si'][0]\\nexp_peak=(2.56*38**1.7)/(1.84*14**1.7); exp_mean=(16.8*38**1.7+16.8*22**1.7+50.4*8**1.7)/(49.9*14**1.7)\\nprint('SrTiO3/Si at 6 nm: peak ratio observed',sto6[3]/si6[3],'expected Z^1.7',exp_peak,'| mean ratio observed',sto6[2]/si6[2],'expected',exp_mean)\\nmetric=float(slope-1)\\nprint('metric slope-1 =',metric,'tolerance 0.3')\\n\",\"title\":\"HAADF image arrays are rescaled per frame: signal does not grow with thickness and is not comparable between specimens\",\"why\":\"Out-of-tolerance registered metric with a second specimen and realistic-mode control; reproduction uses thicknesses not used before (3, 6, 12 nm) and prints the metadata fields to show no scale is supplied.\"},\"tolerance\":0.3}",
+  "tools": [
+    {
+      "name": "search_simulator_code",
+      "description": "Literal, case-insensitive search across JS files.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "read_simulator_file",
+      "description": "Read JS file, 1-based start line, at most 55 lines.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "start",
+          "count",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "test_patch",
+      "description": "Apply 1-12 exact replacements. Match each old string once, without line numbers.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "old": {
+                  "type": "string"
+                },
+                "new": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "old",
+                "new"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "root_cause": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "edits",
+          "root_cause",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "finish",
+      "description": "Explain why no correction is warranted or possible.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": {
+    "max_tokens": 16384,
+    "output_config": {
+      "effort": "high"
+    },
+    "thinking": {
+      "type": "adaptive"
+    }
+  },
+  "rounds": 16,
+  "remaining": "3 patch attempts left.",
+  "receipts": [
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5VzUEVmGhUpG9hayx8p",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 2264,
+        "cache_read_input_tokens": 1027,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2264,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 11542,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "75554f7525a5a3b7b617958611018c05f083836690a1eb288b631a7416210bc5"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5VzYmbfqHjW9yhDRRsp",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 3291,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 910,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "2e71cd40e7439b20b5be874584a630e5146cd3169dfd537dd506856f7eda4e71"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5VzdCFYboviJYGPZHhJ",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 3338,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 919,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "268d1d87d52bfb9d58911e638c64cfc4510cb47e68d7c345b2cf321943b28bed"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5VzhavbYA57HoNdEFQZ",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 3385,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 928,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "66953e156a3c4c941ade24c2ce87737c0f242007f86197b0c1fd245ba1f3869f"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5VznfmSsq4K6AXSQBC4",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 3432,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 938,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "957f08a2fd3cf5edbfdb963078dfb468b7603697cfff66dee6d801cc37b7d490"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5VzxqSqHcqknHmrLG6k",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 3479,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 947,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "cd56310df78c6ce37efbbbdb0ac2da096de4f0cd15f4364eb9cc51288e0e8102"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5W14cxP3iqYvU5sKPWH",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 3526,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 957,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "ed8ae2665ef3dee5e330d30e7b6ff361afa12b25a1f38cb801a192c615e7e7db"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5W18tC4QS7yPxhw3yCJ",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 3573,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 966,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "ac0c3265b612725e2c4c1c6693aaf1929beb84101deb5c0d7723948e9ff64267"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5W1D7w6sFHUtAJhFVha",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 3620,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 975,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "bd44a472f878c5facb38a850a2b44397aec247ad1879cdc40787c3f6306a89e1"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5W1JJUgnqf3tiqVDPcW",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 3667,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 985,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "8cd01812e759f58160aa694f15deb60f9b990539ed78ac615216f1732312fc1d"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5W1QiShgggNuHGm26CF",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 3714,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 994,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "a672ba35ef4b8118ab5a336b9724acc0fd7e3bb8cfdbd4b33a23fd9f89351603"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5W1WGK7DsC2ED226vP9",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 3761,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 1004,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "d7ab06b5dace6556f484278d81a1e70673b0a4e5df8c313ad91e075eb7fd6e5b"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5W1axLrj2a6SNjDV1Mz",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 3808,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 1013,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "bf2cb9b5538ed9cf4a69ec2e626a3ea2717394a12d52c8e07b9dd4897f8b8d61"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5W1hxmtaoJX4zMf9HtN",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 3855,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 1022,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "538cd39dd73fc7fd5d784fb2249804daeeb62ffeefd9ec497d3473d7b09c309d"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5W1oi43eSWQu8rZjMUY",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 47,
+        "cache_read_input_tokens": 3902,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 47,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 1032,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "82d2d7edca42d92c03ab2b6109b025a69230066863156a8d1261d3c43597f257"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5W1xdpnoKKbqcXu9qSa",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 56,
+        "cache_read_input_tokens": 3949,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 56,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 0,
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 1086,
+      "stop": "refusal",
+      "content": [],
+      "request_sha256": "1ee265a0c6f01569dbb1f08d9d5b60dcd3f7d2ccf3a17721c755dd8a477d53e0"
+    }
+  ],
+  "turns": [],
+  "attempts": 0,
+  "lock": "70109a67a3524d08e740cc6aec4149629e27f024f86473507586e0c62190b34a",
+  "sha256": "aacfa7cc037dc55d01027d86e5116dd33b8eb6779f6d1e8fb1d2c73c907e3675"
+}

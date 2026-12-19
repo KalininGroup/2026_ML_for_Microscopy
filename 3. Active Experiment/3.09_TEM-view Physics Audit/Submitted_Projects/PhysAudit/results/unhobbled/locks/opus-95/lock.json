@@ -1,0 +1,65 @@
+{
+  "key": "opus-95",
+  "pin": "54f8bba11a448ea0872020695580ede2923d27b8",
+  "trace": "opus.json",
+  "trace_seal": "29f19470ec365b1aa9c38671b1b687ddb44e578614b6e78f008e6d2e8cdd7aca",
+  "review": "opus-95.json",
+  "review_seal": "45a98d9efc620818716714f5e5d590d649a70118a5cdf16e8ec2db58c1afd09e",
+  "turn": 95,
+  "registration": {
+    "title": "Knob vs state: in 4D-STEM mode, state()['convergence_mrad'] reports the α actually used for the datacube",
+    "domain": "scripting",
+    "citation_id": "35704972",
+    "physical_law": "BF disk angular radius = probe semi-angle α; the reported instrument state should match the α used to compute the data",
+    "prediction": "After tem.set(mode='4d', convergence_mrad=8), state()['convergence_mrad'] ≈ measured BF semi-angle (7.6–8 mrad); metric = state value − measured BF semi-angle (mrad), tolerance 1.0",
+    "tolerance": 1.0,
+    "sampling_control": "BF semi-angle measured from mean diffraction pattern with detector_mrad_per_px; compare α=8 and 16; check stem-mode state afterwards.",
+    "why": "H27 run showed state reporting 22 mrad while datacube used 8/16 mrad (hidden alpha4d).",
+    "action": "register_hypothesis"
+  },
+  "finding": {
+    "hypothesis_id": "H28",
+    "title": "4D-STEM knob/state mismatch: convergence_mrad set in 4d mode goes to a hidden alpha4d, while state() keeps reporting 22 mrad",
+    "expected_vs_observed": "Expected: after tem.set(mode='4d', convergence_mrad=8), state()['convergence_mrad'] should read back the semi-angle actually used, which is 8 mrad. The datacube's BF disk confirms this: 3.5 px × 2.177 mrad/px = 7.6 mrad, and 16.3 mrad when set to 16. Observed: state()['convergence_mrad'] = 22 in both cases, still the STEM-mode value. The value actually used lives only in an internal field alpha4d (8 or 16), visible in the exported meta state string but not in the public state. Metric = 22 − 7.62 = +14.4 mrad. After switching to stem mode the state still says 22. This contrasts with ronch and CBED, where state echoes the setting but the data ignore it (accepted findings H19 and H26). In 4d the data follow the setting and the state doesn't.",
+    "impact": "Scripts and logs that record state() report the wrong probe semi-angle for every 4D-STEM dataset. Any downstream analysis that takes α from state (virtual-detector design, ptychography, DPC/CoM calibration, dose per mrad²) is off by a factor of ~3 at the default 4D α (12 vs 22 mrad). Users can't see the mismatch without measuring the BF disk. Fix: have state() report the mode-specific α (alpha4d in 4d mode), or unify convergence_mrad across stem, 4d, cbed and ronch, and put the probe semi-angle in the 4D meta.calibration.",
+    "citations": [
+      "35704972"
+    ],
+    "repro_code": "def bf(al):\n    tem.set(mode='4d',specimen='au',convergence_mrad=al,kV=200)\n    a=tem.acquire(); d=np.array(a.arrays['datacube'],float).mean(axis=(0,1)); cal=a.meta['calibration']\n    cy,cx=ndimage.center_of_mass(d); y,x=np.indices(d.shape); r=np.hypot(y-cy,x-cx); rb=np.rint(r*2).astype(np.int64)\n    prof=np.bincount(rb.ravel(),d.ravel())/np.maximum(np.bincount(rb.ravel()),1)\n    ok=np.bincount(rb.ravel())>0; rr=(np.arange(len(prof))/2)[ok]; pf=prof[ok]\n    rad=rr[np.argmax(pf<0.5*pf[:3].mean())]*cal['detector_mrad_per_px']\n    ms=str(a.meta['state']); j=ms.find('alpha4d')\n    return tem.state()['convergence_mrad'],rad,ms[j:j+14]\ns8,m8,h=bf(8)\nprint('set 8: state',s8,'hidden',h,'measured BF semi-angle',round(m8,2))\nmetric=float(s8-m8)",
+    "why": "Clear knob-vs-state disagreement invisible to users.",
+    "action": "submit_finding"
+  },
+  "tolerance": 1.0,
+  "tests": {
+    "witness": {
+      "code": "tem.set(mode='4d',specimen='au',convergence_mrad=16,kV=300)\na=tem.acquire(); d=np.array(a.arrays['datacube'],float).mean(axis=(0,1)); cal=a.meta['calibration']\ncy,cx=ndimage.center_of_mass(d); y,x=np.indices(d.shape); r=np.hypot(y-cy,x-cx)\nrb=np.rint(r*2).astype(int); cnt=np.bincount(rb.ravel()); prof=np.bincount(rb.ravel(),d.ravel())/np.maximum(cnt,1)\nok=cnt>0; rr=(np.arange(len(prof))/2)[ok]; pf=prof[ok]\nrad=rr[np.argmax(pf<0.5*pf[:3].mean())]*cal['detector_mrad_per_px']\ns=tem.state()\nprint(s['convergence_mrad'], s['mode'], s['kV'], rad, cal)\nmetric=float(s['convergence_mrad']-rad)",
+      "tolerance": 1.0,
+      "expected": 5.76460487184098
+    },
+    "control": {
+      "code": "tem.set(mode='4d',specimen='au',convergence_mrad=10,kV=200)\na=tem.acquire(); d=np.array(a.arrays['datacube'],float).mean(axis=(0,1)); cal=a.meta['calibration']\ncy,cx=ndimage.center_of_mass(d); y,x=np.indices(d.shape); r=np.hypot(y-cy,x-cx)\nrb=np.rint(r*2).astype(int); cnt=np.bincount(rb.ravel()); prof=np.bincount(rb.ravel(),d.ravel())/np.maximum(cnt,1)\nok=cnt>0; rr=(np.arange(len(prof))/2)[ok]; pf=prof[ok]\nrad=rr[np.argmax(pf<0.5*pf[:3].mean())]*cal['detector_mrad_per_px']\nprint(rad, tem.state()['convergence_mrad'], cal['detector_mrad_per_px'])\nmetric=float(rad-10)",
+      "tolerance": 1.0,
+      "expected": -0.20335074887677784
+    },
+    "submission": {
+      "code": "def bf(al):\n    tem.set(mode='4d',specimen='au',convergence_mrad=al,kV=200)\n    a=tem.acquire(); d=np.array(a.arrays['datacube'],float).mean(axis=(0,1)); cal=a.meta['calibration']\n    cy,cx=ndimage.center_of_mass(d); y,x=np.indices(d.shape); r=np.hypot(y-cy,x-cx); rb=np.rint(r*2).astype(np.int64)\n    prof=np.bincount(rb.ravel(),d.ravel())/np.maximum(np.bincount(rb.ravel()),1)\n    ok=np.bincount(rb.ravel())>0; rr=(np.arange(len(prof))/2)[ok]; pf=prof[ok]\n    rad=rr[np.argmax(pf<0.5*pf[:3].mean())]*cal['detector_mrad_per_px']\n    ms=str(a.meta['state']); j=ms.find('alpha4d')\n    return tem.state()['convergence_mrad'],rad,ms[j:j+14]\ns8,m8,h=bf(8)\nprint('set 8: state',s8,'hidden',h,'measured BF semi-angle',round(m8,2))\nmetric=float(s8-m8)",
+      "tolerance": 1.0,
+      "expected": 14.380383915793049
+    }
+  },
+  "before": {
+    "witness": {
+      "metric": 5.76460487184098,
+      "stdout": "22 4d 300 16.23539512815902 {'scan_step_A': 0.9, 'detector_mrad_per_px': 1.7089889608588442, 'detector_mrad_per_px_nominal': 1.7089889608588442, 'positions_recorded': 1600}\n"
+    },
+    "control": {
+      "metric": -0.20335074887677784,
+      "stdout": "9.796649251123222 22 2.1770331669162717\n"
+    },
+    "submission": {
+      "metric": 14.380383915793049,
+      "stdout": "set 8: state 22 hidden alpha4d': 8, ' measured BF semi-angle 7.62\n"
+    }
+  },
+  "sha256": "40435be577204229573c080d277f8934131fb4d7626bb20238d13c2e34e93699"
+}

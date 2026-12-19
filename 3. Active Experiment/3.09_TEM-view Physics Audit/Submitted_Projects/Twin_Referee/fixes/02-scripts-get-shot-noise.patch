@@ -1,0 +1,46 @@
+diff --git a/js/export.js b/js/export.js
+index d826de6..78cee6b 100644
+--- a/js/export.js
++++ b/js/export.js
+@@ -1,6 +1,7 @@
+ // Collect the current detector data and its metadata, and package it as a NumPy .npz.
+ // Shared by the exhibit's "Export data" button and the headless runner (tools/headless.mjs).
+ import { npy, zip, jsonBytes } from './npy.js';
++import * as P from './physics.js';
+ import { snapshot, activeMods } from './session.js';
+ import { footprintFor, summary as fpSummary } from './footprint.js';
+ import { OBSERVABLES } from './observables.js';
+@@ -8,15 +9,22 @@ import * as KIN from './kinetics.js';
+ import * as SPI from './specimage.js';
+ 
+ const A = (data, shape, units) => ({ data, shape, units });
++// realistic mode: Poisson counts for `n` electrons in the mean pixel (the same efficiencies the display uses)
++const detect = (S, arr, n) => {
++  if (S.clarity !== 'real' || !(n > 0)) return arr;
++  let m = 0; for (let i = 0; i < arr.length; i++) m += arr[i]; m = m / arr.length || 1;
++  return Float32Array.from(arr, (v) => (P.poisson(Math.max(0, (v / m) * n)) / n) * m);
++};
++const STEM_FRAC = { BF: 0.9, ABF: 0.6, ADF: 0.12 };
+ 
+ export function collectData(sim, S) {
+   const m = S.mode, arrays = {}, cal = {};
+   if (m === 'tem' && sim.tem) {
+-    arrays.image = A(sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');
++    arrays.image = A(detect(S, sim.tem.img, S.dose * sim.tem.dx ** 2 * (S.camera === 'screen' ? 0.25 : 0.9)), [sim.tem.c, sim.tem.c], 'counts (a.u.)');
+     arrays.diffractogram = A(sim.tem.fft, [sim.tem.n, sim.tem.n], 'log |FFT|');
+     cal.pixel_A = sim.tem.dx;
+   } else if (m === 'stem' && sim.stemImg) {
+-    arrays.image = A(sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);
++    arrays.image = A(detect(S, sim.stemImg.img, S.dose * sim.stemImg.dx ** 2 * (STEM_FRAC[sim.stemImg.type] ?? 0.04)), [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);
+     cal.pixel_A = sim.stemImg.dx;
+     if (sim.probe) { arrays.probe = A(sim.probe.I, [sim.probe.n, sim.probe.n], 'intensity'); cal.probe_pixel_A = sim.probe.dx; }
+   } else if (m === 'spa' && sim.spa?.out?.mic) {
+@@ -59,7 +67,7 @@ export function collectData(sim, S) {
+       Object.assign(cal, { orientation_period_deg: f.oriPeriod, orientation_template: sim.orientationTemplate()?.name ?? null });
+     }
+   } else if (m === 'diff' && sim.diffDisp) {
+-    arrays.pattern = A(sim.diffDisp.arr, [sim.diffDisp.W, sim.diffDisp.W], 'intensity');
++    arrays.pattern = A(detect(S, sim.diffDisp.arr, (S.dose * Math.PI * (S.sa * 5) ** 2 * 0.9) / sim.diffDisp.W ** 2), [sim.diffDisp.W, sim.diffDisp.W], 'intensity');
+     Object.assign(cal, { k_per_px_invA: sim.diffDisp.kPerPx, camera_length_mm_nominal: S.camL, camera_length_mm_true: sim.camLTrue(), ellipticity: S.profile.ellip, ellipticity_axis_deg: S.profile.ellipAng });
+   } else if ((m === 'cbed' || m === 'ronch') && sim[m === 'cbed' ? 'cbed' : 'ronch'].disp) {
+     const d = sim[m === 'cbed' ? 'cbed' : 'ronch'].disp;

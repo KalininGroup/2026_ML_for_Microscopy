@@ -1,0 +1,65 @@
+{
+  "key": "sonnet-52",
+  "pin": "54f8bba11a448ea0872020695580ede2923d27b8",
+  "trace": "sonnet.json",
+  "trace_seal": "0f1ab4e72c781866813fa0d179c094897186b9e1a461feaa62e144765147b1a2",
+  "review": "sonnet-52.json",
+  "review_seal": "40207653ec477c784cb68109c32634305cf2ad3c8f417c6653f750d5e715b9ad",
+  "turn": 52,
+  "registration": {
+    "title": "realistic=True adds Poisson shot noise to TEM image / SAED pattern",
+    "domain": "detectors",
+    "citation_id": "19497671",
+    "physical_law": "Counting statistics: relative rms noise per pixel = 1/sqrt(dose*pixel_area*DQE) ≥ 1/sqrt(N_e)",
+    "prediction": "rel rms difference between two independent realistic frames/√2 ≈ 1/sqrt(dose*pixA²) (≈0.38 for bio at 1 e/Å²); metric = observed/Poisson - 1 → 0",
+    "tolerance": 0.3,
+    "sampling_control": "fresh_specimen between frames to remove damage; bio specimen dose 1 e/Å², px 2.68 Å",
+    "why": "test missing shot noise",
+    "action": "register_hypothesis"
+  },
+  "finding": {
+    "hypothesis_id": "H8",
+    "title": "realistic=True adds no shot noise to TEM images or diffraction patterns (and STEM noise is far from Poisson, mixed with damage)",
+    "expected_vs_observed": "Bio specimen, TEM, dose 1 e/Å², pixel 2.68 Å (7.2 e/pixel): Poisson predicts ~37% rms per-pixel noise. Two realistic frames taken after fresh_specimen() are bit-identical to each other and to the realistic=False image (max|a-b|=0). Same for diff mode (au/bio, dose 1–100): identical to noiseless. On graphene TEM at 5–50000 e/Å² the 'noise' vs noiseless is 0 for first frames, and later frames differ only by smooth low-frequency changes (power at low q 600× high q, rms 4e-4 rel) vs expected 1.7–1.7e-2 relative Poisson; it increases with dose (opposite of 1/√dose). In STEM noise appears only above ~500 e/Å², is convolved with mean decrease (beam damage) and also grows with dose. EELS/EDS spectra do have noise (EELS var/mean 0.5, EDS ~1.9).",
+    "impact": "Dose-limited imaging (the central lesson of cryo/bio TEM, SPA and low-dose work) cannot be explored in TEM/SAED: images stay perfectly clean at 1 e/Å². Students learn that dose does not limit SNR. Fix: Poisson-sample electron counts per detector pixel (times DQE/MTF) with a fresh seed on every acquisition.",
+    "citations": [
+      "19497671"
+    ],
+    "repro_code": "\ntem.set(mode=\"tem\",specimen=\"bio\",dose=1,realistic=True)\ntem.fresh_specimen(); A=tem.acquire(); a=np.array(A.arrays['image'],float)\ntem.fresh_specimen(); b=np.array(tem.acquire().arrays['image'],float)\npx=A.meta['calibration']['pixel_A']\nobs=np.std(a-b)/np.sqrt(2)/a.mean()\nexp_=1/np.sqrt(1*px**2)\nprint(obs,exp_)\nmetric=obs/exp_-1\n",
+    "why": "Noise missing in a mode where realistic is documented to add shot noise",
+    "action": "submit_finding"
+  },
+  "tolerance": 0.3,
+  "tests": {
+    "witness": {
+      "code": "tem.set(mode=\"tem\",specimen=\"au\",dose=10,realistic=True)\ntem.fresh_specimen(); A=tem.acquire(); a=np.array(A.arrays['image'],float)\ntem.fresh_specimen(); b=np.array(tem.acquire().arrays['image'],float)\npx=A.meta['calibration']['pixel_A']\nobs=np.std(a-b)/np.sqrt(2)/a.mean(); exp_=1/np.sqrt(10*px**2)\nprint(px,obs,exp_,np.abs(a-b).max(),a.mean())\nmetric=obs/exp_-1",
+      "tolerance": 0.3,
+      "expected": -1.0
+    },
+    "control": {
+      "code": "tem.set(mode=\"eels\",specimen=\"au\",realistic=True)\nA=tem.acquire(); print(list(A.arrays.keys()))\nk=[k for k in A.arrays][0]\na=np.array(A.arrays[k],float).ravel(); b=np.array(tem.acquire().arrays[k],float).ravel()\nm=(a+b)/2; sel=m>20\nr=np.var((a-b)[sel])/2/np.mean(m[sel])\nprint(k,a.shape,r,np.abs(a-b).max())\nmetric=np.log10(r)",
+      "tolerance": 0.5,
+      "expected": -0.302163584594512
+    },
+    "submission": {
+      "code": "\ntem.set(mode=\"tem\",specimen=\"bio\",dose=1,realistic=True)\ntem.fresh_specimen(); A=tem.acquire(); a=np.array(A.arrays['image'],float)\ntem.fresh_specimen(); b=np.array(tem.acquire().arrays['image'],float)\npx=A.meta['calibration']['pixel_A']\nobs=np.std(a-b)/np.sqrt(2)/a.mean()\nexp_=1/np.sqrt(1*px**2)\nprint(obs,exp_)\nmetric=obs/exp_-1\n",
+      "tolerance": 0.3,
+      "expected": -1.0
+    }
+  },
+  "before": {
+    "witness": {
+      "metric": -1.0,
+      "stdout": "0.35714285714285715 0.0 0.8854377448471462 0.0 0.9830325333269703\n"
+    },
+    "control": {
+      "metric": -0.2864229580933674,
+      "stdout": "['spectrum', 'map']\nspectrum (2048,) 0.5171029815983614 315.203125\n"
+    },
+    "submission": {
+      "metric": -1.0,
+      "stdout": "0.0 0.37333333333333335\n"
+    }
+  },
+  "sha256": "754720b27bef2e987e0a23e0a15acc18353d75405566cf5ecac3e099e10fa7ec"
+}

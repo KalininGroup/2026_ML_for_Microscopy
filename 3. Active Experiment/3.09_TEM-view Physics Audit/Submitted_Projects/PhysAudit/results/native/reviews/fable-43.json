@@ -1,0 +1,4252 @@
+{
+  "model": "claude-opus-5-5",
+  "trace": "fable.json",
+  "turn": 43,
+  "seal": "459e73d33af18bf1c25e33dde04122e0ef66966b2c4815a2e9408f16d29af785",
+  "instructions": "Independently referee ONE microscopy claim using public black-box measurements.\nYou cannot see simulator code. Do not rely on the candidate's verdict. Challenge its physical\npremises, sampling, signal conventions, settings, defaults, confounds, assumptions and effect size.\nTest a physically independent contrast, at changed settings where possible. Seek a null control.\nDistinguish a real wrong measurement from an unsupported attribution, legitimate hardware limit or\nfinite specimen. Use only supplied literature and analytical derivation. No invented references.\nUse test with a predeclared quantitative prediction, a positive absolute tolerance and a signed\ndiscrepancy metric (null zero). A defect witness should PASS once the defect is fixed. A null\ncontrol must already pass and remain correct after the fix. Each test is a separate fresh session.\nAccept only if the submitted repro itself is diagnostic, you measured an independent out-of-tolerance\nwitness AND an in-tolerance control, and checked artifacts. Use decide with their 1-based test numbers.\nReject unsupported claims or abstain when uncertain. State limitations. No patch advice or source\nrequests. Up to 8 rounds and 32 acquisitions. Use multiple tests per round. Brief public reasons only.\nEach program runs from scratch. Predefined np, scipy, fft, ndimage, optimize, signal, special, stats,\nand tem. No files, network or shell. Print compact results (6000 chars) and assign finite scalar metric.\ntem.set(**settings), tem.profile(), tem.set_profile({**tem.profile(),...}), tem.info(), tem.profile_fields(),\ntem.use_preset(key), tem.state(), tem.structure(), tem.aberrations(**values), tem.step(n),\ntem.fresh_specimen(), a=tem.acquire(). a.arrays maps names to NumPy arrays, a.meta is a dict.\ntem.oracle() returns similar data using current TEM inputs (FOV <=8 nm, thickness <=5 nm).\n",
+  "tools": [
+    {
+      "name": "test",
+      "description": "Preregister then run a fresh black-box control or witness.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "prediction": {
+            "type": "string"
+          },
+          "tolerance": {
+            "type": "number"
+          },
+          "code": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "prediction",
+          "tolerance",
+          "code",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "decide",
+      "description": "Select the witness and control test numbers for acceptance. Use zeros otherwise.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "accept",
+              "reject",
+              "inconclusive"
+            ]
+          },
+          "witness": {
+            "type": "integer"
+          },
+          "control": {
+            "type": "integer"
+          },
+          "assessment": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdict",
+          "witness",
+          "control",
+          "assessment",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": {
+    "max_tokens": 16384,
+    "output_config": {
+      "effort": "high"
+    },
+    "thinking": {
+      "type": "adaptive"
+    }
+  },
+  "rounds": 8,
+  "receipts": [
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5Vjj63PeQqjmfP6BJHz",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 8067,
+        "cache_read_input_tokens": 1233,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 8067,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 3257,
+        "output_tokens_details": {
+          "thinking_tokens": 624
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 105738,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01Nc3dBphEJ3f6c1gWSdtBM1",
+          "name": "test",
+          "input": {
+            "prediction": "Submitted repro reproduces metric about -3.7 decades (out of tolerance vs null 0).",
+            "tolerance": 1,
+            "code": "import numpy as np\nfrom scipy.ndimage import maximum_filter, gaussian_filter\na=5.431; B=0.46; lam=0.025079; K=1/lam; gam=1+200/511.0\nbase=np.array([[0,0,0],[.5,.5,0],[.5,0,.5],[0,.5,.5]]); pos=np.vstack([base,base+0.25])\ndef fe(s):\n    return sum(x*np.exp(-y*s*s) for x,y in zip([2.1293,2.5333,0.8349,0.3216],[57.7748,16.4756,2.8796,0.3860]))\ndef U(h):\n    h=np.asarray(h,float); s=np.linalg.norm(h)/a/2\n    return gam*fe(s)*np.exp(-B*s*s)*np.sum(np.exp(-2j*np.pi*pos@h))/(np.pi*a**3)\nnames={'111':(1,-1,1),'002':(0,0,2),'220':(2,-2,0),'004':(0,0,4),'222':(2,-2,2)}\ndef bloch(gmax,ts):\n    G=[(h,-h,l) for h in range(-12,13) for l in range(-16,17) if np.hypot(h*np.sqrt(2),l)/a<gmax]\n    n=len(G); Ga=np.array(G); M=np.zeros((n,n),complex)\n    for i in range(n):\n        for j in range(n):\n            M[i,j]=-(np.dot(Ga[i],Ga[i])/a**2) if i==j else U(Ga[i]-Ga[j])\n    M=(M+M.conj().T)/2; w,C=np.linalg.eigh(M); i0=G.index((0,0,0)); out={}\n    for t in ts:\n        I=np.abs(C@(np.exp(2j*np.pi*w/(2*K)*t)*C[i0].conj()))**2\n        out[t/10]={k:I[G.index(v)] for k,v in names.items()}; out[t/10]['sum']=I.sum()\n    return n,out\nn1,ref1=bloch(2.0,[200,500,1000]); n2,ref=bloch(2.5,[200,500,1000])\nres={}\nfor t in [20,50,100]:\n    tem.set(mode='diff', specimen='si', kV=200, thickness_nm=t, realistic=False, holder='room'); tem.set(zone_axis=[1,1,0])\n    acq=tem.acquire(); pat=np.asarray(acq.arrays['pattern'],float); kpx=acq.meta['calibration']['k_per_px_invA']\n    r111=(np.sqrt(3)/a)/kpx; yy,xx=np.indices(pat.shape); rc=np.hypot(yy-127.5,xx-127.5)\n    sm=gaussian_filter(pat,1); ys,xs=np.nonzero((sm==maximum_filter(sm,size=7))&(np.abs(rc-r111)<5))\n    o=np.argsort(-sm[ys,xs])[:4]; P=[]\n    for y,x in zip(ys[o],xs[o]):\n        w=pat[y-2:y+3,x-2:x+3]; gy,gx=np.mgrid[-2:3,-2:3]; P.append([y+(w*gy).sum()/w.sum(),x+(w*gx).sum()/w.sum()])\n    P=np.array(P); c=P.mean(0); V=P-c; ga=V[0]; cs=[np.dot(ga,v)/np.hypot(*ga)/np.hypot(*v) for v in V]\n    j=[i for i,cv in enumerate(cs) if abs(abs(cv)-1/3)<0.1][0]; gb=V[j]*(1 if cs[j]>0 else -1)\n    def integ(p):\n        r=np.hypot(yy-p[0],xx-p[1]); return float((pat[r<=3]-np.median(pat[(r>5)&(r<8)])).sum())\n    site={'111':[ga,-ga,gb,-gb],'002':[ga-gb,gb-ga],'220':[ga+gb,-ga-gb],'004':[2*(ga-gb),2*(gb-ga)],'222':[2*ga,-2*ga,2*gb,-2*gb],'offlattice':[0.5*(ga-gb)+0.25*(ga+gb),-0.5*(ga-gb)-0.25*(ga+gb)]}\n    I={k:np.mean([integ(c+v) for v in vs if (np.abs(c+v-127.5)<118).all()]) for k,vs in site.items()}\n    res[t]=max(I['002'],0)/I['111']\n    print('t nm',t,tem.state()['specimen_name'],'| r111 px',round(np.hypot(*ga),2),'expected',round(r111,2),'| sim I/I111',{k:float('%.3g'%(I[k]/I['111'])) for k in I},'| Bloch',{k:float('%.3g'%(ref[float(t)][k]/ref[float(t)]['111'])) for k in names},'| Bloch 002/111 with',n1,'beams',round(ref1[float(t)]['002']/ref1[float(t)]['111'],3),'unitarity',round(ref[float(t)]['sum'],4))\nmetric=float(np.mean([np.log10((res[t]+1e-6)/(ref[float(t)]['002']/ref[float(t)]['111']+1e-6)) for t in (20,50,100)]))\nprint('R_sim',res,'metric decades',metric,'tolerance 1')\nprint(list(acq.arrays.keys()), {k:(v if not isinstance(v,(list,dict)) or len(str(v))<300 else str(v)[:300]) for k,v in acq.meta.items()})",
+            "why": "Check the submitted repro is diagnostic and inspect metadata for a declared kinematical model."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01AaiSNEnq5cKZQy4nJAsNnw",
+          "name": "test",
+          "input": {
+            "prediction": "Exploratory: oracle at 5 nm Si [110] SAED shows 002/111 nonzero (>1e-3) if oracle is dynamical; metric = log10(R_oracle/R_sim) at 5 nm, expected >1 if simulator kinematical.",
+            "tolerance": 1,
+            "code": "import numpy as np\ntem.set(mode='diff', specimen='si', kV=200, thickness_nm=5, realistic=False, holder='room'); tem.set(zone_axis=[1,1,0])\na=tem.acquire(); o=tem.oracle()\nprint('sim keys',list(a.arrays.keys()),{k:np.shape(v) for k,v in a.arrays.items()})\nprint('orc type',type(o))\ntry:\n    print('orc keys',list(o.arrays.keys()),{k:np.shape(v) for k,v in o.arrays.items()})\n    print('orc meta',str(o.meta)[:1500])\nexcept Exception as e:\n    print('err',e, str(o)[:1500])\nprint('sim meta',str(a.meta)[:1500])\nmetric=0.0",
+            "why": "Find whether oracle gives an independent dynamical reference and what metadata declares."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "902f205638cfce1d69a47d6e4c735d75247cf4aad551e1bf043439a97fe9c353"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5Vna88BWkYBnLFCVhmK",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 4809,
+        "cache_read_input_tokens": 9300,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 4809,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 4240,
+        "output_tokens_details": {
+          "thinking_tokens": 962
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 110721,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01YQrgANKw7c7Eefso972pbs",
+          "name": "test",
+          "input": {
+            "prediction": "Si [110], 300 kV, 30 nm: Bloch-wave (own calc, 300 kV) predicts I(002)/I(111) of order 0.1-2; a kinematical engine gives <1e-3. Metric = log10((R_sim+1e-4)/(R_ref+1e-4)); predicted about -3 if defect present (fails tolerance 1); 0 if fixed.",
+            "tolerance": 1,
+            "code": "import numpy as np\nfrom scipy.ndimage import maximum_filter, gaussian_filter\nkV=300; a=5.431; B=0.46\nlam=12.2643/np.sqrt(kV*1e3*(1+0.97845e-6*kV*1e3)); K=1/lam; gam=1+kV/511.0\nbase=np.array([[0,0,0],[.5,.5,0],[.5,0,.5],[0,.5,.5]]); pos=np.vstack([base,base+0.25])\ndef fe(s): return sum(x*np.exp(-y*s*s) for x,y in zip([2.1293,2.5333,0.8349,0.3216],[57.7748,16.4756,2.8796,0.3860]))\ndef U(h):\n    h=np.asarray(h,float); s=np.linalg.norm(h)/a/2\n    return gam*fe(s)*np.exp(-B*s*s)*np.sum(np.exp(-2j*np.pi*pos@h))/(np.pi*a**3)\nG=[(h,-h,l) for h in range(-10,11) for l in range(-14,15) if np.hypot(h*np.sqrt(2),l)/a<2.2]\nGa=np.array(G); n=len(G); M=np.zeros((n,n),complex)\nfor i in range(n):\n    for j in range(n):\n        M[i,j]=-(Ga[i]@Ga[i])/a**2 if i==j else U(Ga[i]-Ga[j])\nM=(M+M.conj().T)/2; w,C=np.linalg.eigh(M); i0=G.index((0,0,0))\nt=300.0; I=np.abs(C@(np.exp(2j*np.pi*w/(2*K)*t)*C[i0].conj()))**2\nRref=I[G.index((0,0,2))]/I[G.index((1,-1,1))]; Rref222=I[G.index((2,-2,2))]/I[G.index((1,-1,1))]\ntem.set(mode='diff', specimen='si', kV=kV, thickness_nm=30, realistic=False, holder='room'); tem.set(zone_axis=[1,1,0])\nacq=tem.acquire(); pat=np.asarray(acq.arrays['pattern'],float); kpx=acq.meta['calibration']['k_per_px_invA']\nN=pat.shape[0]; cc=(N-1)/2\nyy,xx=np.indices(pat.shape); rc=np.hypot(yy-cc,xx-cc); r111=(np.sqrt(3)/a)/kpx\nsm=gaussian_filter(pat,1); ys,xs=np.nonzero((sm==maximum_filter(sm,size=7))&(np.abs(rc-r111)<5))\no=np.argsort(-sm[ys,xs])[:4]; P=np.array([[ys[i],xs[i]] for i in o],float)\nc0=np.array([cc,cc]); V=P-c0; ga=V[0]\ncs=[ga@v/np.hypot(*ga)/np.hypot(*v) for v in V]\nj=[i for i,cv in enumerate(cs) if abs(abs(cv)-1/3)<0.12][0]; gb=V[j]*np.sign(cs[j])\ndef integ(p):\n    r=np.hypot(yy-p[0],xx-p[1]); return float((pat[r<=3]-np.median(pat[(r>5)&(r<8)])).sum())\nS={k:np.mean([integ(c0+v) for v in vs]) for k,vs in {'111':[ga,-ga,gb,-gb],'002':[ga-gb,gb-ga],'222':[2*ga,-2*ga],'220':[ga+gb,-ga-gb],'off':[0.5*(ga-gb)+0.25*(ga+gb)]}.items()}\nRsim=max(S['002'],0)/S['111']\nprint('kV',kV,'lam',round(lam,5),'beams',n,'r111',round(np.hypot(*ga),2),'exp',round(r111,2),'|ga.gb|cos',round(cs[j],3))\nprint('sim ratios',{k:float('%.3g'%(v/S['111'])) for k,v in S.items()})\nprint('Bloch 002/111',round(Rref,3),'222/111',round(Rref222,4),'220/111',round(I[G.index((2,-2,0))]/I[G.index((1,-1,1))],3),'unit',round(I.sum(),4))\nmetric=float(np.log10((Rsim+1e-4)/(Rref+1e-4))); print('metric',metric)",
+            "why": "Independent witness at changed kV and thickness with own Bloch calculation and own spot localisation."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_0115d8zTgrZSgYfTpD8gbRhv",
+          "name": "test",
+          "input": {
+            "prediction": "Null control: Si [001], 200 kV, 50 nm. 200 is forbidden and cannot be reached by ZOLZ double diffraction (sums of allowed hk0 reflections keep h+k=4n), so both kinematical and dynamical theory give I(200)/I(220) ~ 0. Metric = I(200)/I(220) measured, predicted 0 within 0.01.",
+            "tolerance": 0.01,
+            "code": "import numpy as np\nfrom scipy.ndimage import maximum_filter, gaussian_filter\na=5.431\ntem.set(mode='diff', specimen='si', kV=200, thickness_nm=50, realistic=False, holder='room'); tem.set(zone_axis=[0,0,1])\nacq=tem.acquire(); pat=np.asarray(acq.arrays['pattern'],float); kpx=acq.meta['calibration']['k_per_px_invA']\nN=pat.shape[0]; cc=(N-1)/2; c0=np.array([cc,cc])\nyy,xx=np.indices(pat.shape); rc=np.hypot(yy-cc,xx-cc); r220=(np.sqrt(8)/a)/kpx\nsm=gaussian_filter(pat,1); ys,xs=np.nonzero((sm==maximum_filter(sm,size=7))&(np.abs(rc-r220)<5))\no=np.argsort(-sm[ys,xs])[:4]; P=np.array([[ys[i],xs[i]] for i in o],float); V=P-c0\nga=V[0]; cs=[ga@v/np.hypot(*ga)/np.hypot(*v) for v in V]\nj=[i for i,cv in enumerate(cs) if abs(cv)<0.15][0]; gb=V[j]\ndef integ(p):\n    r=np.hypot(yy-p[0],xx-p[1]); return float((pat[r<=3]-np.median(pat[(r>5)&(r<8)])).sum())\nS={k:np.mean([integ(c0+v) for v in vs]) for k,vs in {'220':[ga,-ga,gb,-gb],'200':[(ga+gb)/2,-(ga+gb)/2,(ga-gb)/2,-(ga-gb)/2],'400':[ga+gb,ga-gb],'off':[(ga+gb)/4+ga/8]}.items()}\nprint('r220',round(np.hypot(*ga),2),'exp',round(r220,2),'cos',round(cs[j],3),'ratios',{k:float('%.3g'%(v/S['220'])) for k,v in S.items()})\nmetric=float(S['200']/S['220']); print('metric',metric)",
+            "why": "Null control that should remain correct under any correct (kinematical or dynamical) intensity engine."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_012tAoWS8h6FytWaCVemnQNX",
+          "name": "test",
+          "input": {
+            "prediction": "Exploratory oracle at Si [110] 5 nm, fov 6 nm: if accessible, oracle 002/111 should be ~1e-2 (dynamical). metric = log10((R_sim+1e-4)/(R_oracle+1e-4)); predicted below -1 if simulator is kinematical.",
+            "tolerance": 1,
+            "code": "import numpy as np\ntem.set(mode='diff', specimen='si', kV=200, thickness_nm=5, fov_nm=6, realistic=False, holder='room'); tem.set(zone_axis=[1,1,0])\ntry:\n    o=tem.oracle(); print('oracle ok',type(o)); print(list(o.arrays.keys()) if hasattr(o,'arrays') else str(o)[:500]); print(str(getattr(o,'meta',''))[:800])\nexcept Exception as e:\n    print('oracle err',e)\nmetric=0.0",
+            "why": "Probe oracle availability for an independent thin-specimen reference."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "c3074abcacd2e319d583325987073bbfa205ce4649716c06cb5d88d70226550b"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5Vqi3TRqNTMGLmB3ciE",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 4676,
+        "cache_read_input_tokens": 14109,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 4676,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 3311,
+        "output_tokens_details": {
+          "thinking_tokens": 731
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 92438,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01Gu7SDvQsBGsgvARNZ8bk9K",
+          "name": "test",
+          "input": {
+            "prediction": "Robust witness, Si [110], 300 kV, t = 15, 25, 40 nm: normalise 002 to the summed intensity of the four 111 and two 220 spots (insensitive to a single Pendellosung minimum). Bloch reference (315 beams) predicts f002 of order 0.05-0.3; kinematical-like simulator gives ~1e-4. Metric = mean log10((f_sim+1e-4)/(f_ref+1e-4)); predicted about -2.5 (fails tolerance 1); 0 if fixed.",
+            "tolerance": 1,
+            "code": "import numpy as np\nfrom scipy.ndimage import maximum_filter, gaussian_filter\nkV=300; a=5.431; B=0.46\nlam=12.2643/np.sqrt(kV*1e3*(1+0.97845e-6*kV*1e3)); K=1/lam; gam=1+kV/511.0\nbase=np.array([[0,0,0],[.5,.5,0],[.5,0,.5],[0,.5,.5]]); pos=np.vstack([base,base+0.25])\ndef fe(s): return sum(x*np.exp(-y*s*s) for x,y in zip([2.1293,2.5333,0.8349,0.3216],[57.7748,16.4756,2.8796,0.3860]))\ndef U(h):\n    h=np.asarray(h,float); s=np.linalg.norm(h)/a/2\n    return gam*fe(s)*np.exp(-B*s*s)*np.sum(np.exp(-2j*np.pi*pos@h))/(np.pi*a**3)\nG=[(h,-h,l) for h in range(-10,11) for l in range(-14,15) if np.hypot(h*np.sqrt(2),l)/a<2.2]\nGa=np.array(G); n=len(G); M=np.zeros((n,n),complex)\nfor i in range(n):\n    for j in range(n):\n        M[i,j]=-(Ga[i]@Ga[i])/a**2 if i==j else U(Ga[i]-Ga[j])\nM=(M+M.conj().T)/2; w,C=np.linalg.eigh(M); i0=G.index((0,0,0))\ndef ref(tA):\n    I=np.abs(C@(np.exp(2j*np.pi*w/(2*K)*tA)*C[i0].conj()))**2\n    g=lambda v:I[G.index(v)]\n    den=g((1,-1,1))+g((-1,1,1))+g((1,-1,-1))+g((-1,1,-1))+g((2,-2,0))+g((-2,2,0))\n    return (g((0,0,2))+g((0,0,-2)))/2/den\nlogs=[]\nprint('state precession', {k:v for k,v in tem.state().items() if 'prec' in k})\nfor t in [15,25,40]:\n    tem.set(mode='diff', specimen='si', kV=kV, thickness_nm=t, realistic=False, holder='room'); tem.set(zone_axis=[1,1,0])\n    acq=tem.acquire(); pat=np.asarray(acq.arrays['pattern'],float); kpx=acq.meta['calibration']['k_per_px_invA']\n    N=pat.shape[0]; cc=(N-1)/2; c0=np.array([cc,cc])\n    yy,xx=np.indices(pat.shape); rc=np.hypot(yy-cc,xx-cc); r111=(np.sqrt(3)/a)/kpx\n    sm=gaussian_filter(pat,1); ys,xs=np.nonzero((sm==maximum_filter(sm,size=7))&(np.abs(rc-r111)<5))\n    o=np.argsort(-sm[ys,xs])[:4]; V=np.array([[ys[i],xs[i]] for i in o],float)-c0; ga=V[0]\n    cs=[ga@v/np.hypot(*ga)/np.hypot(*v) for v in V]\n    j=[i for i,cv in enumerate(cs) if abs(abs(cv)-1/3)<0.12][0]; gb=V[j]*np.sign(cs[j])\n    def integ(p):\n        r=np.hypot(yy-p[0],xx-p[1]); return float((pat[r<=3]-np.median(pat[(r>5)&(r<8)])).sum())\n    den=sum(integ(c0+v) for v in [ga,-ga,gb,-gb,ga+gb,-ga-gb])\n    f=max(np.mean([integ(c0+ga-gb),integ(c0+gb-ga)]),0)/den\n    fo=integ(c0+0.5*(ga-gb)+0.25*(ga+gb))/den\n    fr=ref(t*10.0); logs.append(np.log10((f+1e-4)/(fr+1e-4)))\n    print('t',t,'f002 sim',float('%.3g'%f),'offlattice',float('%.3g'%fo),'f002 Bloch',round(fr,4))\nmetric=float(np.mean(logs)); print('metric',metric)",
+            "why": "Robust independent witness with normalisation not dominated by a 111 Pendellosung minimum, at changed kV and thicknesses."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01Uv39k449vuQ1zPRABweXyn",
+          "name": "test",
+          "input": {
+            "prediction": "Second null control: Si [110] at 300 kV, 30 nm: 111 spot radius equals sqrt(3)/a / k_per_px. Metric = (r_meas - r_exp)/r_exp, predicted 0 within 0.01.",
+            "tolerance": 0.01,
+            "code": "import numpy as np\nfrom scipy.ndimage import maximum_filter, gaussian_filter\na=5.431\ntem.set(mode='diff', specimen='si', kV=300, thickness_nm=30, realistic=False, holder='room', camera_length_mm=800); tem.set(zone_axis=[1,1,0])\nacq=tem.acquire(); pat=np.asarray(acq.arrays['pattern'],float); kpx=acq.meta['calibration']['k_per_px_invA']\nN=pat.shape[0]; cc=(N-1)/2; yy,xx=np.indices(pat.shape); rc=np.hypot(yy-cc,xx-cc); r111=(np.sqrt(3)/a)/kpx\nsm=gaussian_filter(pat,1); ys,xs=np.nonzero((sm==maximum_filter(sm,size=7))&(np.abs(rc-r111)<6))\no=np.argsort(-sm[ys,xs])[:4]; R=[]\nfor i in o:\n    y,x=ys[i],xs[i]; w=pat[y-2:y+3,x-2:x+3]; gy,gx=np.mgrid[-2:3,-2:3]; R.append(np.hypot(y+(w*gy).sum()/w.sum()-cc,x+(w*gx).sum()/w.sum()-cc))\nprint('kpx',kpx,'r meas',np.round(R,2),'exp',round(r111,2))\nmetric=float((np.mean(R)-r111)/r111); print('metric',metric)",
+            "why": "Geometry null control at changed camera length and kV."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "7f44b514229387a9d57d2c9d600ae8937bbf6a7c574716a4e53ee2cdbfe5c6ab"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5VtAJKYdiU7wJCLMckW",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 3656,
+        "cache_read_input_tokens": 18785,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 3656,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1140,
+        "output_tokens_details": {
+          "thinking_tokens": 183
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 44853,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_015cLny5PKzfX9T5zFNqRCz5",
+          "name": "decide",
+          "input": {
+            "verdict": "accept",
+            "witness": 6,
+            "control": 4,
+            "assessment": "The submitted repro (test 1) gave −3.73 decades, matching the claim. Spot positions in it are correct (r111 46.47 px against 46.54 px expected), so the shortfall is in the intensities, not the geometry. I ran an independent witness with my own Bloch-wave calculation (315 beams, unitarity 1.0) at different settings: 300 kV and 15, 25 and 40 nm. It normalises 002 to the summed 111 and 220 spots, so a single 111 Pendellösung minimum can't drive it (test 6). The simulated 002 fraction stays at about 3e-5, the same as the off-lattice background, while the reference predicts 0.005–0.09. Metric −2.38 decades against a tolerance of 1. Test 3 (300 kV, 30 nm, raw 002/111) agrees at −5.2, but that ratio is inflated because 111 sits near a minimum there. Null control (test 4): along Si [001], the 200 reflection can't be reached by double diffraction within the zero-order zone, because sums of allowed hk0 reflections keep h+k=4n. So both kinematical and dynamical theory predict it absent. Measured I(200)/I(220) = 1.2e-4 against a tolerance of 0.01. It passes now and should still pass after a fix. A second control (test 7, 300 kV, camera length 800 mm) confirms the calibration: 111 radius is within 0.05%. Precession isn't in the state, so it isn't hiding 002, and the four symmetric 111 spots argue against a mistilt. The only literature supplied is about Thon-ring nodes, not diffraction, so the Bloch reference rests on analytical derivation alone.",
+            "why": "At several voltages and thicknesses, the selected-area diffraction pattern of Si [110] shows the double-diffraction 002 spot only at background level, 2 to 5 decades below a dynamical reference. Geometry and a correct null (the truly forbidden 200 along [001]) both pass. This is a wrong intensity, not a hardware limit or a finite-specimen effect. Limitations: the reference ignores absorption and thermal diffuse scattering and assumes exact zone-axis incidence. That could shift values by a factor of a few, not by decades. The oracle hit its budget/geometry limit even at 5 nm, so I couldn't compare against an independent simulator. It's undocumented whether the engine is meant to be kinematical. The citation doesn't support the diffraction physics."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "273b83f211f219940200c93d937c5821519c3fb4b01d41a43432cfcacff20a75"
+    }
+  ],
+  "tests": [
+    {
+      "request": {
+        "prediction": "Submitted repro reproduces metric about -3.7 decades (out of tolerance vs null 0).",
+        "tolerance": 1,
+        "code": "import numpy as np\nfrom scipy.ndimage import maximum_filter, gaussian_filter\na=5.431; B=0.46; lam=0.025079; K=1/lam; gam=1+200/511.0\nbase=np.array([[0,0,0],[.5,.5,0],[.5,0,.5],[0,.5,.5]]); pos=np.vstack([base,base+0.25])\ndef fe(s):\n    return sum(x*np.exp(-y*s*s) for x,y in zip([2.1293,2.5333,0.8349,0.3216],[57.7748,16.4756,2.8796,0.3860]))\ndef U(h):\n    h=np.asarray(h,float); s=np.linalg.norm(h)/a/2\n    return gam*fe(s)*np.exp(-B*s*s)*np.sum(np.exp(-2j*np.pi*pos@h))/(np.pi*a**3)\nnames={'111':(1,-1,1),'002':(0,0,2),'220':(2,-2,0),'004':(0,0,4),'222':(2,-2,2)}\ndef bloch(gmax,ts):\n    G=[(h,-h,l) for h in range(-12,13) for l in range(-16,17) if np.hypot(h*np.sqrt(2),l)/a<gmax]\n    n=len(G); Ga=np.array(G); M=np.zeros((n,n),complex)\n    for i in range(n):\n        for j in range(n):\n            M[i,j]=-(np.dot(Ga[i],Ga[i])/a**2) if i==j else U(Ga[i]-Ga[j])\n    M=(M+M.conj().T)/2; w,C=np.linalg.eigh(M); i0=G.index((0,0,0)); out={}\n    for t in ts:\n        I=np.abs(C@(np.exp(2j*np.pi*w/(2*K)*t)*C[i0].conj()))**2\n        out[t/10]={k:I[G.index(v)] for k,v in names.items()}; out[t/10]['sum']=I.sum()\n    return n,out\nn1,ref1=bloch(2.0,[200,500,1000]); n2,ref=bloch(2.5,[200,500,1000])\nres={}\nfor t in [20,50,100]:\n    tem.set(mode='diff', specimen='si', kV=200, thickness_nm=t, realistic=False, holder='room'); tem.set(zone_axis=[1,1,0])\n    acq=tem.acquire(); pat=np.asarray(acq.arrays['pattern'],float); kpx=acq.meta['calibration']['k_per_px_invA']\n    r111=(np.sqrt(3)/a)/kpx; yy,xx=np.indices(pat.shape); rc=np.hypot(yy-127.5,xx-127.5)\n    sm=gaussian_filter(pat,1); ys,xs=np.nonzero((sm==maximum_filter(sm,size=7))&(np.abs(rc-r111)<5))\n    o=np.argsort(-sm[ys,xs])[:4]; P=[]\n    for y,x in zip(ys[o],xs[o]):\n        w=pat[y-2:y+3,x-2:x+3]; gy,gx=np.mgrid[-2:3,-2:3]; P.append([y+(w*gy).sum()/w.sum(),x+(w*gx).sum()/w.sum()])\n    P=np.array(P); c=P.mean(0); V=P-c; ga=V[0]; cs=[np.dot(ga,v)/np.hypot(*ga)/np.hypot(*v) for v in V]\n    j=[i for i,cv in enumerate(cs) if abs(abs(cv)-1/3)<0.1][0]; gb=V[j]*(1 if cs[j]>0 else -1)\n    def integ(p):\n        r=np.hypot(yy-p[0],xx-p[1]); return float((pat[r<=3]-np.median(pat[(r>5)&(r<8)])).sum())\n    site={'111':[ga,-ga,gb,-gb],'002':[ga-gb,gb-ga],'220':[ga+gb,-ga-gb],'004':[2*(ga-gb),2*(gb-ga)],'222':[2*ga,-2*ga,2*gb,-2*gb],'offlattice':[0.5*(ga-gb)+0.25*(ga+gb),-0.5*(ga-gb)-0.25*(ga+gb)]}\n    I={k:np.mean([integ(c+v) for v in vs if (np.abs(c+v-127.5)<118).all()]) for k,vs in site.items()}\n    res[t]=max(I['002'],0)/I['111']\n    print('t nm',t,tem.state()['specimen_name'],'| r111 px',round(np.hypot(*ga),2),'expected',round(r111,2),'| sim I/I111',{k:float('%.3g'%(I[k]/I['111'])) for k in I},'| Bloch',{k:float('%.3g'%(ref[float(t)][k]/ref[float(t)]['111'])) for k in names},'| Bloch 002/111 with',n1,'beams',round(ref1[float(t)]['002']/ref1[float(t)]['111'],3),'unitarity',round(ref[float(t)]['sum'],4))\nmetric=float(np.mean([np.log10((res[t]+1e-6)/(ref[float(t)]['002']/ref[float(t)]['111']+1e-6)) for t in (20,50,100)]))\nprint('R_sim',res,'metric decades',metric,'tolerance 1')\nprint(list(acq.arrays.keys()), {k:(v if not isinstance(v,(list,dict)) or len(str(v))<300 else str(v)[:300]) for k,v in acq.meta.items()})",
+        "why": "Check the submitted repro is diagnostic and inspect metadata for a declared kinematical model.",
+        "action": "test"
+      },
+      "round": 1,
+      "tool_id": "toolu_01Nc3dBphEJ3f6c1gWSdtBM1",
+      "registration": "0befa72df7eac42578219dbdb202456cfb0b92128c216b53dcc37e24502435c5",
+      "result": {
+        "metric": -3.7324780324408002,
+        "stdout": "t nm 20 Si single crystal along [110] (55,751 atoms) | r111 px 46.47 expected 46.54 | sim I/I111 {'111': 1.0, '002': 0.000137, '220': 0.9, '004': 0.176, '222': 3.07e-05, 'offlattice': -3.32e-05} | Bloch {'111': 1.0, '002': 0.209, '220': 0.32, '004': 0.0593, '222': 0.0167} | Bloch 002/111 with 259 beams 0.209 unitarity 1.0\nt nm 50 Si single crystal along [110] (138,587 atoms) | r111 px 46.47 expected 46.54 | sim I/I111 {'111': 1.0, '002': 0.000195, '220': 0.506, '004': 0.0158, '222': 1.99e-05, 'offlattice': 8.08e-05} | Bloch {'111': 1.0, '002': 2.27, '220': 0.361, '004': 0.0467, '222': 0.064} | Bloch 002/111 with 259 beams 2.198 unitarity 1.0\nt nm 100 Si single crystal along [110] (276,647 atoms) | r111 px 46.46 expected 46.54 | sim I/I111 {'111': 1.0, '002': 0.000464, '220': 0.107, '004': 1.79e-05, '222': 2.38e-06, 'offlattice': 0.000156} | Bloch {'111': 1.0, '002': 4.19, '220': 0.293, '004': 0.0405, '222': 0.0838} | Bloch 002/111 with 259 beams 4.324 unitarity 1.0\nR_sim {20: np.float64(0.00013743349390252105), 50: np.float64(0.0001953498028609985), 100: np.float64(0.0004641508898851046)} metric decades -3.7324780324408002 tolerance 1\n['pattern'] {'format': 'tem-view-data/1', 'generator': 'Seeing with Electrons (TEM-view)', 'created': '2026-12-16T13:38:38.279Z', 'simulated': True, 'mode': 'diff', 'technique': 'diff', 'mods': {}, 'specimen': 'Si single crystal along [110] (276,647 atoms)', 'calibration': {'k_per_px_invA': 0.006853228094014114, 'camera_length_mm_nominal': 1000, 'camera_length_mm_true': 1000, 'ellipticity': 0, 'ellipticity_axis_deg': 0}, 'specimen_temperature_K': 293.1063050973214, 'holder': 'room', 'optics': {'wavelength_A': 0.02507942208287545, 'focal_spread_A': 28.647605504894656, 'information_limit_A': 1.0623383621668123, 'Cs_A': 50000}, 'arrays': {'pattern': {'shape': [256, 256], 'units': 'intensity'}}, 'footprint': \"{'technique': 'diff', 'plan': {'kind': 'camera', 'det': 2048, 'bits': 16, 'exposure_s': 1, 'frames': 1}, 'shape': [2048, 2048], 'dtype': 'uint16', 'raw_bytes': 8388608, 'compressed_bytes': [838861, 2796203], 'compression': [3, 10], 'working_bytes': 83886080, 'working_parts': [{'name': 'frames as flo\", 'state': \"{'mode': 'diff', 'clarity': 'edu', 'spec': 'si', 'thick': 100, 'tiltX': 0, 'tiltY': 0, 'fov': 6, 'cx': 0, 'cy': 0, 'kV': 200, 'dose': 400, 'df': -4, 'dfFam': {'tem': -4, 'probe': 0}, 'corrector': True, 'csUnc': 1.2, 'csCor': 5, 'objAp': 'none', 'alpha': 22, 'alpha4d': 12, 'detIn': 70, 'detOut': 200,\"}\n",
+        "calls": [
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "diff",
+              "specimen": "si",
+              "kV": 200,
+              "thickness_nm": 20,
+              "realistic": false,
+              "holder": "room"
+            },
+            "response": {
+              "value": [
+                "Specimen: silicon",
+                "Mode: SAED",
+                "200 kV",
+                "Holder: room temperature",
+                "Educational view",
+                "thick 20"
+              ]
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "zone_axis": [
+                1,
+                1,
+                0
+              ]
+            },
+            "response": {
+              "value": [
+                "zone 1,1,0"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "pattern": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "821ff29f424318821e7390b992d6697801c52b903eb995fe451dedfe0cd49996"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T13:38:32.758Z",
+                "simulated": true,
+                "mode": "diff",
+                "technique": "diff",
+                "mods": {},
+                "specimen": "Si single crystal along [110] (55,751 atoms)",
+                "calibration": {
+                  "k_per_px_invA": 0.006853228094014114,
+                  "camera_length_mm_nominal": 1000,
+                  "camera_length_mm_true": 1000,
+                  "ellipticity": 0,
+                  "ellipticity_axis_deg": 0
+                },
+                "specimen_temperature_K": 293.08688727290763,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.02507942208287545,
+                  "focal_spread_A": 28.647605504894656,
+                  "information_limit_A": 1.0623383621668123,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "pattern": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "intensity"
+                  }
+                },
+                "footprint": {
+                  "technique": "diff",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 2048,
+                    "bits": 16,
+                    "exposure_s": 1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    2048,
+                    2048
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 8388608,
+                  "compressed_bytes": [
+                    838861,
+                    2796203
+                  ],
+                  "compression": [
+                    3,
+                    10
+                  ],
+                  "working_bytes": 83886080,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 16777216
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 67108864
+                    }
+                  ],
+                  "acquire_s": 1,
+                  "process_s": {
+                    "browser": 0.923,
+                    "gpu": 0.000185
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 400,
+                  "pixel_A": 0.0293,
+                  "thickness_nm": 20,
+                  "t_over_lambda": 0.172,
+                  "tier": "browser",
+                  "tier_reason": "working set 80.0 MB within the 512 MB browser budget, about 923 ms to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "diff",
+                  "clarity": "edu",
+                  "spec": "si",
+                  "thick": 20,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 6,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 200,
+                  "dose": 400,
+                  "df": -4,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 102,
+                  "eelsWidth": 5,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": [
+                    1,
+                    1,
+                    0
+                  ],
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 1e-06,
+                    "dII": 5e-07,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.7,
+                    "Cc": 1.2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "state",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "mode": "diff",
+                "specimen": "si",
+                "specimen_name": "Si single crystal along [110] (55,751 atoms)",
+                "kV": 200,
+                "defocus_nm": -4,
+                "fov_nm": 6,
+                "dose": 400,
+                "thickness_nm": 20,
+                "corrector": true,
+                "Cs_um": 5,
+                "aberrations": {
+                  "A1": 0,
+                  "A1a": 0,
+                  "B2": 0,
+                  "B2a": 0,
+                  "A2": 0,
+                  "A2a": 0,
+                  "A3": 0,
+                  "A3a": 0
+                },
+                "holder": "room",
+                "temperature_K": 293.1,
+                "convergence_mrad": 22,
+                "detector": "haadf",
+                "detector_mrad": [
+                  70,
+                  200
+                ],
+                "camera_length_mm": 1000,
+                "tilt_deg": [
+                  0,
+                  0
+                ],
+                "clarity": "edu",
+                "beam": "on",
+                "wavelength_pm": 2.5079,
+                "scherzer_defocus_nm": -4.2,
+                "stage_um": [
+                  0,
+                  0
+                ],
+                "challenge": null
+              }
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "diff",
+              "specimen": "si",
+              "kV": 200,
+              "thickness_nm": 50,
+              "realistic": false,
+              "holder": "room"
+            },
+            "response": {
+              "value": [
+                "Specimen: silicon",
+                "Mode: SAED",
+                "200 kV",
+                "Holder: room temperature",
+                "Educational view",
+                "thick 50"
+              ]
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "zone_axis": [
+                1,
+                1,
+                0
+              ]
+            },
+            "response": {
+              "value": [
+                "zone 1,1,0"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "pattern": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "9010c27711e0588228b31481fbc19dea4aa8da04b6a7cc12eb4a0caeb3284d59"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T13:38:33.870Z",
+                "simulated": true,
+                "mode": "diff",
+                "technique": "diff",
+                "mods": {},
+                "specimen": "Si single crystal along [110] (138,587 atoms)",
+                "calibration": {
+                  "k_per_px_invA": 0.006853228094014114,
+                  "camera_length_mm_nominal": 1000,
+                  "camera_length_mm_true": 1000,
+                  "ellipticity": 0,
+                  "ellipticity_axis_deg": 0
+                },
+                "specimen_temperature_K": 293.09861544400945,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.02507942208287545,
+                  "focal_spread_A": 28.647605504894656,
+                  "information_limit_A": 1.0623383621668123,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "pattern": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "intensity"
+                  }
+                },
+                "footprint": {
+                  "technique": "diff",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 2048,
+                    "bits": 16,
+                    "exposure_s": 1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    2048,
+                    2048
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 8388608,
+                  "compressed_bytes": [
+                    838861,
+                    2796203
+                  ],
+                  "compression": [
+                    3,
+                    10
+                  ],
+                  "working_bytes": 83886080,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 16777216
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 67108864
+                    }
+                  ],
+                  "acquire_s": 1,
+                  "process_s": {
+                    "browser": 0.923,
+                    "gpu": 0.000185
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 400,
+                  "pixel_A": 0.0293,
+                  "thickness_nm": 50,
+                  "t_over_lambda": 0.431,
+                  "tier": "browser",
+                  "tier_reason": "working set 80.0 MB within the 512 MB browser budget, about 923 ms to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "diff",
+                  "clarity": "edu",
+                  "spec": "si",
+                  "thick": 50,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 6,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 200,
+                  "dose": 400,
+                  "df": -4,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 102,
+                  "eelsWidth": 5,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": [
+                    1,
+                    1,
+                    0
+                  ],
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 1e-06,
+                    "dII": 5e-07,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.7,
+                    "Cc": 1.2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "state",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "mode": "diff",
+                "specimen": "si",
+                "specimen_name": "Si single crystal along [110] (138,587 atoms)",
+                "kV": 200,
+                "defocus_nm": -4,
+                "fov_nm": 6,
+                "dose": 400,
+                "thickness_nm": 50,
+                "corrector": true,
+                "Cs_um": 5,
+                "aberrations": {
+                  "A1": 0,
+                  "A1a": 0,
+                  "B2": 0,
+                  "B2a": 0,
+                  "A2": 0,
+                  "A2a": 0,
+                  "A3": 0,
+                  "A3a": 0
+                },
+                "holder": "room",
+                "temperature_K": 293.1,
+                "convergence_mrad": 22,
+                "detector": "haadf",
+                "detector_mrad": [
+                  70,
+                  200
+                ],
+                "camera_length_mm": 1000,
+                "tilt_deg": [
+                  0,
+                  0
+                ],
+                "clarity": "edu",
+                "beam": "on",
+                "wavelength_pm": 2.5079,
+                "scherzer_defocus_nm": -4.2,
+                "stage_um": [
+                  0,
+                  0
+                ],
+                "challenge": null
+              }
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "diff",
+              "specimen": "si",
+              "kV": 200,
+              "thickness_nm": 100,
+              "realistic": false,
+              "holder": "room"
+            },
+            "response": {
+              "value": [
+                "Specimen: silicon",
+                "Mode: SAED",
+                "200 kV",
+                "Holder: room temperature",
+                "Educational view",
+                "thick 100"
+              ]
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "zone_axis": [
+                1,
+                1,
+                0
+              ]
+            },
+            "response": {
+              "value": [
+                "zone 1,1,0"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "pattern": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "53e491e70644dc5fb86e4bd53b4b72e462c647a31de1552e5815e5e9a7d9f6bd"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T13:38:38.279Z",
+                "simulated": true,
+                "mode": "diff",
+                "technique": "diff",
+                "mods": {},
+                "specimen": "Si single crystal along [110] (276,647 atoms)",
+                "calibration": {
+                  "k_per_px_invA": 0.006853228094014114,
+                  "camera_length_mm_nominal": 1000,
+                  "camera_length_mm_true": 1000,
+                  "ellipticity": 0,
+                  "ellipticity_axis_deg": 0
+                },
+                "specimen_temperature_K": 293.1063050973214,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.02507942208287545,
+                  "focal_spread_A": 28.647605504894656,
+                  "information_limit_A": 1.0623383621668123,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "pattern": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "intensity"
+                  }
+                },
+                "footprint": {
+                  "technique": "diff",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 2048,
+                    "bits": 16,
+                    "exposure_s": 1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    2048,
+                    2048
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 8388608,
+                  "compressed_bytes": [
+                    838861,
+                    2796203
+                  ],
+                  "compression": [
+                    3,
+                    10
+                  ],
+                  "working_bytes": 83886080,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 16777216
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 67108864
+                    }
+                  ],
+                  "acquire_s": 1,
+                  "process_s": {
+                    "browser": 0.923,
+                    "gpu": 0.000185
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 400,
+                  "pixel_A": 0.0293,
+                  "thickness_nm": 100,
+                  "t_over_lambda": 0.861,
+                  "tier": "browser",
+                  "tier_reason": "working set 80.0 MB within the 512 MB browser budget, about 923 ms to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "diff",
+                  "clarity": "edu",
+                  "spec": "si",
+                  "thick": 100,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 6,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 200,
+                  "dose": 400,
+                  "df": -4,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 102,
+                  "eelsWidth": 5,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": [
+                    1,
+                    1,
+                    0
+                  ],
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 1e-06,
+                    "dII": 5e-07,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.7,
+                    "Cc": 1.2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "state",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "mode": "diff",
+                "specimen": "si",
+                "specimen_name": "Si single crystal along [110] (276,647 atoms)",
+                "kV": 200,
+                "defocus_nm": -4,
+                "fov_nm": 6,
+                "dose": 400,
+                "thickness_nm": 100,
+                "corrector": true,
+                "Cs_um": 5,
+                "aberrations": {
+                  "A1": 0,
+                  "A1a": 0,
+                  "B2": 0,
+                  "B2a": 0,
+                  "A2": 0,
+                  "A2a": 0,
+                  "A3": 0,
+                  "A3a": 0
+                },
+                "holder": "room",
+                "temperature_K": 293.1,
+                "convergence_mrad": 22,
+                "detector": "haadf",
+                "detector_mrad": [
+                  70,
+                  200
+                ],
+                "camera_length_mm": 1000,
+                "tilt_deg": [
+                  0,
+                  0
+                ],
+                "clarity": "edu",
+                "beam": "on",
+                "wavelength_pm": 2.5079,
+                "scherzer_defocus_nm": -4.2,
+                "stage_um": [
+                  0,
+                  0
+                ],
+                "challenge": null
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "prediction": "Exploratory: oracle at 5 nm Si [110] SAED shows 002/111 nonzero (>1e-3) if oracle is dynamical; metric = log10(R_oracle/R_sim) at 5 nm, expected >1 if simulator kinematical.",
+        "tolerance": 1,
+        "code": "import numpy as np\ntem.set(mode='diff', specimen='si', kV=200, thickness_nm=5, realistic=False, holder='room'); tem.set(zone_axis=[1,1,0])\na=tem.acquire(); o=tem.oracle()\nprint('sim keys',list(a.arrays.keys()),{k:np.shape(v) for k,v in a.arrays.items()})\nprint('orc type',type(o))\ntry:\n    print('orc keys',list(o.arrays.keys()),{k:np.shape(v) for k,v in o.arrays.items()})\n    print('orc meta',str(o.meta)[:1500])\nexcept Exception as e:\n    print('err',e, str(o)[:1500])\nprint('sim meta',str(a.meta)[:1500])\nmetric=0.0",
+        "why": "Find whether oracle gives an independent dynamical reference and what metadata declares.",
+        "action": "test"
+      },
+      "round": 1,
+      "tool_id": "toolu_01AaiSNEnq5cKZQy4nJAsNnw",
+      "registration": "9231f58b05923fa48ae6cd57a198f21c0f6879144f74c55a65799d81638e3d54",
+      "result": {
+        "error": "RuntimeError at line 3: Oracle budget or geometry limit",
+        "stdout": "",
+        "calls": [
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "diff",
+              "specimen": "si",
+              "kV": 200,
+              "thickness_nm": 5,
+              "realistic": false,
+              "holder": "room"
+            },
+            "response": {
+              "value": [
+                "Specimen: silicon",
+                "Mode: SAED",
+                "200 kV",
+                "Holder: room temperature",
+                "Educational view",
+                "thick 5"
+              ]
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "zone_axis": [
+                1,
+                1,
+                0
+              ]
+            },
+            "response": {
+              "value": [
+                "zone 1,1,0"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "pattern": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "54e35c207d8378e0af5c757b535255f6239902ecbaa38ea13746d9f0babb3085"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T13:38:39.858Z",
+                "simulated": true,
+                "mode": "diff",
+                "technique": "diff",
+                "mods": {},
+                "specimen": "Si single crystal along [110] (14,341 atoms)",
+                "calibration": {
+                  "k_per_px_invA": 0.006853228094014114,
+                  "camera_length_mm_nominal": 1000,
+                  "camera_length_mm_true": 1000,
+                  "ellipticity": 0,
+                  "ellipticity_axis_deg": 0
+                },
+                "specimen_temperature_K": 293.08688727290763,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.02507942208287545,
+                  "focal_spread_A": 28.647605504894656,
+                  "information_limit_A": 1.0623383621668123,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "pattern": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "intensity"
+                  }
+                },
+                "footprint": {
+                  "technique": "diff",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 2048,
+                    "bits": 16,
+                    "exposure_s": 1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    2048,
+                    2048
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 8388608,
+                  "compressed_bytes": [
+                    838861,
+                    2796203
+                  ],
+                  "compression": [
+                    3,
+                    10
+                  ],
+                  "working_bytes": 83886080,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 16777216
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 67108864
+                    }
+                  ],
+                  "acquire_s": 1,
+                  "process_s": {
+                    "browser": 0.923,
+                    "gpu": 0.000185
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 400,
+                  "pixel_A": 0.0293,
+                  "thickness_nm": 5,
+                  "t_over_lambda": 0.0431,
+                  "tier": "browser",
+                  "tier_reason": "working set 80.0 MB within the 512 MB browser budget, about 923 ms to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "diff",
+                  "clarity": "edu",
+                  "spec": "si",
+                  "thick": 5,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 6,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 200,
+                  "dose": 400,
+                  "df": -4,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 102,
+                  "eelsWidth": 5,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": [
+                    1,
+                    1,
+                    0
+                  ],
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 1e-06,
+                    "dII": 5e-07,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.7,
+                    "Cc": 1.2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "oracle",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "error": "Oracle budget or geometry limit"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "prediction": "Si [110], 300 kV, 30 nm: Bloch-wave (own calc, 300 kV) predicts I(002)/I(111) of order 0.1-2; a kinematical engine gives <1e-3. Metric = log10((R_sim+1e-4)/(R_ref+1e-4)); predicted about -3 if defect present (fails tolerance 1); 0 if fixed.",
+        "tolerance": 1,
+        "code": "import numpy as np\nfrom scipy.ndimage import maximum_filter, gaussian_filter\nkV=300; a=5.431; B=0.46\nlam=12.2643/np.sqrt(kV*1e3*(1+0.97845e-6*kV*1e3)); K=1/lam; gam=1+kV/511.0\nbase=np.array([[0,0,0],[.5,.5,0],[.5,0,.5],[0,.5,.5]]); pos=np.vstack([base,base+0.25])\ndef fe(s): return sum(x*np.exp(-y*s*s) for x,y in zip([2.1293,2.5333,0.8349,0.3216],[57.7748,16.4756,2.8796,0.3860]))\ndef U(h):\n    h=np.asarray(h,float); s=np.linalg.norm(h)/a/2\n    return gam*fe(s)*np.exp(-B*s*s)*np.sum(np.exp(-2j*np.pi*pos@h))/(np.pi*a**3)\nG=[(h,-h,l) for h in range(-10,11) for l in range(-14,15) if np.hypot(h*np.sqrt(2),l)/a<2.2]\nGa=np.array(G); n=len(G); M=np.zeros((n,n),complex)\nfor i in range(n):\n    for j in range(n):\n        M[i,j]=-(Ga[i]@Ga[i])/a**2 if i==j else U(Ga[i]-Ga[j])\nM=(M+M.conj().T)/2; w,C=np.linalg.eigh(M); i0=G.index((0,0,0))\nt=300.0; I=np.abs(C@(np.exp(2j*np.pi*w/(2*K)*t)*C[i0].conj()))**2\nRref=I[G.index((0,0,2))]/I[G.index((1,-1,1))]; Rref222=I[G.index((2,-2,2))]/I[G.index((1,-1,1))]\ntem.set(mode='diff', specimen='si', kV=kV, thickness_nm=30, realistic=False, holder='room'); tem.set(zone_axis=[1,1,0])\nacq=tem.acquire(); pat=np.asarray(acq.arrays['pattern'],float); kpx=acq.meta['calibration']['k_per_px_invA']\nN=pat.shape[0]; cc=(N-1)/2\nyy,xx=np.indices(pat.shape); rc=np.hypot(yy-cc,xx-cc); r111=(np.sqrt(3)/a)/kpx\nsm=gaussian_filter(pat,1); ys,xs=np.nonzero((sm==maximum_filter(sm,size=7))&(np.abs(rc-r111)<5))\no=np.argsort(-sm[ys,xs])[:4]; P=np.array([[ys[i],xs[i]] for i in o],float)\nc0=np.array([cc,cc]); V=P-c0; ga=V[0]\ncs=[ga@v/np.hypot(*ga)/np.hypot(*v) for v in V]\nj=[i for i,cv in enumerate(cs) if abs(abs(cv)-1/3)<0.12][0]; gb=V[j]*np.sign(cs[j])\ndef integ(p):\n    r=np.hypot(yy-p[0],xx-p[1]); return float((pat[r<=3]-np.median(pat[(r>5)&(r<8)])).sum())\nS={k:np.mean([integ(c0+v) for v in vs]) for k,vs in {'111':[ga,-ga,gb,-gb],'002':[ga-gb,gb-ga],'222':[2*ga,-2*ga],'220':[ga+gb,-ga-gb],'off':[0.5*(ga-gb)+0.25*(ga+gb)]}.items()}\nRsim=max(S['002'],0)/S['111']\nprint('kV',kV,'lam',round(lam,5),'beams',n,'r111',round(np.hypot(*ga),2),'exp',round(r111,2),'|ga.gb|cos',round(cs[j],3))\nprint('sim ratios',{k:float('%.3g'%(v/S['111'])) for k,v in S.items()})\nprint('Bloch 002/111',round(Rref,3),'222/111',round(Rref222,4),'220/111',round(I[G.index((2,-2,0))]/I[G.index((1,-1,1))],3),'unit',round(I.sum(),4))\nmetric=float(np.log10((Rsim+1e-4)/(Rref+1e-4))); print('metric',metric)",
+        "why": "Independent witness at changed kV and thickness with own Bloch calculation and own spot localisation.",
+        "action": "test"
+      },
+      "round": 2,
+      "tool_id": "toolu_01YQrgANKw7c7Eefso972pbs",
+      "registration": "3de33e3967a29e20411792651abb2959a0288a6c1cbcd859230e6ca368c3dfa7",
+      "result": {
+        "metric": -5.173161117343298,
+        "stdout": "kV 300 lam 0.01969 beams 315 r111 36.5 exp 36.53 |ga.gb|cos -0.306\nsim ratios {'111': 1.0, '002': 0.000184, '222': 4.13e-05, '220': 0.766, 'off': 0.000107}\nBloch 002/111 42.338 222/111 1.6122 220/111 4.207 unit 1.0\nmetric -5.173161117343298\n",
+        "calls": [
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "diff",
+              "specimen": "si",
+              "kV": 300,
+              "thickness_nm": 30,
+              "realistic": false,
+              "holder": "room"
+            },
+            "response": {
+              "value": [
+                "Specimen: silicon",
+                "Mode: SAED",
+                "300 kV",
+                "Holder: room temperature",
+                "Educational view",
+                "thick 30"
+              ]
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "zone_axis": [
+                1,
+                1,
+                0
+              ]
+            },
+            "response": {
+              "value": [
+                "zone 1,1,0"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "pattern": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "d2fd890f2b57d3a096454bb68b6f52d20d5730ccf3c67eec3eb369ba11f19f6b"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T13:39:18.483Z",
+                "simulated": true,
+                "mode": "diff",
+                "technique": "diff",
+                "mods": {},
+                "specimen": "Si single crystal along [110] (83,363 atoms)",
+                "calibration": {
+                  "k_per_px_invA": 0.008730135303866026,
+                  "camera_length_mm_nominal": 1000,
+                  "camera_length_mm_true": 1000,
+                  "ellipticity": 0,
+                  "ellipticity_axis_deg": 0
+                },
+                "specimen_temperature_K": 293.08688727290763,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.019687552829093884,
+                  "focal_spread_A": 25.423280056046593,
+                  "information_limit_A": 0.8866895650940219,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "pattern": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "intensity"
+                  }
+                },
+                "footprint": {
+                  "technique": "diff",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 2048,
+                    "bits": 16,
+                    "exposure_s": 1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    2048,
+                    2048
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 8388608,
+                  "compressed_bytes": [
+                    838861,
+                    2796203
+                  ],
+                  "compression": [
+                    3,
+                    10
+                  ],
+                  "working_bytes": 83886080,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 16777216
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 67108864
+                    }
+                  ],
+                  "acquire_s": 1,
+                  "process_s": {
+                    "browser": 0.923,
+                    "gpu": 0.000185
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 400,
+                  "pixel_A": 0.0293,
+                  "thickness_nm": 30,
+                  "t_over_lambda": 0.221,
+                  "tier": "browser",
+                  "tier_reason": "working set 80.0 MB within the 512 MB browser budget, about 923 ms to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "diff",
+                  "clarity": "edu",
+                  "spec": "si",
+                  "thick": 30,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 6,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 300,
+                  "dose": 400,
+                  "df": -4,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 102,
+                  "eelsWidth": 5,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": [
+                    1,
+                    1,
+                    0
+                  ],
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 1e-06,
+                    "dII": 5e-07,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.7,
+                    "Cc": 1.2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "prediction": "Null control: Si [001], 200 kV, 50 nm. 200 is forbidden and cannot be reached by ZOLZ double diffraction (sums of allowed hk0 reflections keep h+k=4n), so both kinematical and dynamical theory give I(200)/I(220) ~ 0. Metric = I(200)/I(220) measured, predicted 0 within 0.01.",
+        "tolerance": 0.01,
+        "code": "import numpy as np\nfrom scipy.ndimage import maximum_filter, gaussian_filter\na=5.431\ntem.set(mode='diff', specimen='si', kV=200, thickness_nm=50, realistic=False, holder='room'); tem.set(zone_axis=[0,0,1])\nacq=tem.acquire(); pat=np.asarray(acq.arrays['pattern'],float); kpx=acq.meta['calibration']['k_per_px_invA']\nN=pat.shape[0]; cc=(N-1)/2; c0=np.array([cc,cc])\nyy,xx=np.indices(pat.shape); rc=np.hypot(yy-cc,xx-cc); r220=(np.sqrt(8)/a)/kpx\nsm=gaussian_filter(pat,1); ys,xs=np.nonzero((sm==maximum_filter(sm,size=7))&(np.abs(rc-r220)<5))\no=np.argsort(-sm[ys,xs])[:4]; P=np.array([[ys[i],xs[i]] for i in o],float); V=P-c0\nga=V[0]; cs=[ga@v/np.hypot(*ga)/np.hypot(*v) for v in V]\nj=[i for i,cv in enumerate(cs) if abs(cv)<0.15][0]; gb=V[j]\ndef integ(p):\n    r=np.hypot(yy-p[0],xx-p[1]); return float((pat[r<=3]-np.median(pat[(r>5)&(r<8)])).sum())\nS={k:np.mean([integ(c0+v) for v in vs]) for k,vs in {'220':[ga,-ga,gb,-gb],'200':[(ga+gb)/2,-(ga+gb)/2,(ga-gb)/2,-(ga-gb)/2],'400':[ga+gb,ga-gb],'off':[(ga+gb)/4+ga/8]}.items()}\nprint('r220',round(np.hypot(*ga),2),'exp',round(r220,2),'cos',round(cs[j],3),'ratios',{k:float('%.3g'%(v/S['220'])) for k,v in S.items()})\nmetric=float(S['200']/S['220']); print('metric',metric)",
+        "why": "Null control that should remain correct under any correct (kinematical or dynamical) intensity engine.",
+        "action": "test"
+      },
+      "round": 2,
+      "tool_id": "toolu_0115d8zTgrZSgYfTpD8gbRhv",
+      "registration": "d324b850dffd3d396fc713d64b4af9b4db69a8764e6b3b91d182bfdb6284babc",
+      "result": {
+        "metric": 0.00011763985124333921,
+        "stdout": "r220 75.66 exp 75.99 cos 0.0 ratios {'220': 1.0, '200': 0.000118, '400': 0.0348, 'off': 8.95e-05}\nmetric 0.00011763985124333921\n",
+        "calls": [
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "diff",
+              "specimen": "si",
+              "kV": 200,
+              "thickness_nm": 50,
+              "realistic": false,
+              "holder": "room"
+            },
+            "response": {
+              "value": [
+                "Specimen: silicon",
+                "Mode: SAED",
+                "200 kV",
+                "Holder: room temperature",
+                "Educational view",
+                "thick 50"
+              ]
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "zone_axis": [
+                0,
+                0,
+                1
+              ]
+            },
+            "response": {
+              "value": [
+                "zone 0,0,1"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "pattern": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "c53533a4faa6ebbdf777ecfabf25a7fa06933bb427a8cb0b0133702af88c5fe4"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T13:39:20.977Z",
+                "simulated": true,
+                "mode": "diff",
+                "technique": "diff",
+                "mods": {},
+                "specimen": "Si single crystal along [001] (137,361 atoms)",
+                "calibration": {
+                  "k_per_px_invA": 0.006853228094014114,
+                  "camera_length_mm_nominal": 1000,
+                  "camera_length_mm_true": 1000,
+                  "ellipticity": 0,
+                  "ellipticity_axis_deg": 0
+                },
+                "specimen_temperature_K": 293.08688727290763,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.02507942208287545,
+                  "focal_spread_A": 28.647605504894656,
+                  "information_limit_A": 1.0623383621668123,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "pattern": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "intensity"
+                  }
+                },
+                "footprint": {
+                  "technique": "diff",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 2048,
+                    "bits": 16,
+                    "exposure_s": 1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    2048,
+                    2048
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 8388608,
+                  "compressed_bytes": [
+                    838861,
+                    2796203
+                  ],
+                  "compression": [
+                    3,
+                    10
+                  ],
+                  "working_bytes": 83886080,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 16777216
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 67108864
+                    }
+                  ],
+                  "acquire_s": 1,
+                  "process_s": {
+                    "browser": 0.923,
+                    "gpu": 0.000185
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 400,
+                  "pixel_A": 0.0293,
+                  "thickness_nm": 50,
+                  "t_over_lambda": 0.431,
+                  "tier": "browser",
+                  "tier_reason": "working set 80.0 MB within the 512 MB browser budget, about 923 ms to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "diff",
+                  "clarity": "edu",
+                  "spec": "si",
+                  "thick": 50,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 6,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 200,
+                  "dose": 400,
+                  "df": -4,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 102,
+                  "eelsWidth": 5,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": [
+                    0,
+                    0,
+                    1
+                  ],
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 1e-06,
+                    "dII": 5e-07,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.7,
+                    "Cc": 1.2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "prediction": "Exploratory oracle at Si [110] 5 nm, fov 6 nm: if accessible, oracle 002/111 should be ~1e-2 (dynamical). metric = log10((R_sim+1e-4)/(R_oracle+1e-4)); predicted below -1 if simulator is kinematical.",
+        "tolerance": 1,
+        "code": "import numpy as np\ntem.set(mode='diff', specimen='si', kV=200, thickness_nm=5, fov_nm=6, realistic=False, holder='room'); tem.set(zone_axis=[1,1,0])\ntry:\n    o=tem.oracle(); print('oracle ok',type(o)); print(list(o.arrays.keys()) if hasattr(o,'arrays') else str(o)[:500]); print(str(getattr(o,'meta',''))[:800])\nexcept Exception as e:\n    print('oracle err',e)\nmetric=0.0",
+        "why": "Probe oracle availability for an independent thin-specimen reference.",
+        "action": "test"
+      },
+      "round": 2,
+      "tool_id": "toolu_012tAoWS8h6FytWaCVemnQNX",
+      "registration": "0d43b387278ff50741cbe04524cd51a65883808c4095436ad8e2f6f2a96d1860",
+      "result": {
+        "metric": 0.0,
+        "stdout": "oracle err Oracle budget or geometry limit\n",
+        "calls": [
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "diff",
+              "specimen": "si",
+              "kV": 200,
+              "thickness_nm": 5,
+              "fov_nm": 6,
+              "realistic": false,
+              "holder": "room"
+            },
+            "response": {
+              "value": [
+                "Specimen: silicon",
+                "Mode: SAED",
+                "200 kV",
+                "Holder: room temperature",
+                "Educational view",
+                "thick 5",
+                "Field of view 6 nm"
+              ]
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "zone_axis": [
+                1,
+                1,
+                0
+              ]
+            },
+            "response": {
+              "value": [
+                "zone 1,1,0"
+              ]
+            }
+          },
+          {
+            "method": "oracle",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "error": "Oracle budget or geometry limit"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "prediction": "Robust witness, Si [110], 300 kV, t = 15, 25, 40 nm: normalise 002 to the summed intensity of the four 111 and two 220 spots (insensitive to a single Pendellosung minimum). Bloch reference (315 beams) predicts f002 of order 0.05-0.3; kinematical-like simulator gives ~1e-4. Metric = mean log10((f_sim+1e-4)/(f_ref+1e-4)); predicted about -2.5 (fails tolerance 1); 0 if fixed.",
+        "tolerance": 1,
+        "code": "import numpy as np\nfrom scipy.ndimage import maximum_filter, gaussian_filter\nkV=300; a=5.431; B=0.46\nlam=12.2643/np.sqrt(kV*1e3*(1+0.97845e-6*kV*1e3)); K=1/lam; gam=1+kV/511.0\nbase=np.array([[0,0,0],[.5,.5,0],[.5,0,.5],[0,.5,.5]]); pos=np.vstack([base,base+0.25])\ndef fe(s): return sum(x*np.exp(-y*s*s) for x,y in zip([2.1293,2.5333,0.8349,0.3216],[57.7748,16.4756,2.8796,0.3860]))\ndef U(h):\n    h=np.asarray(h,float); s=np.linalg.norm(h)/a/2\n    return gam*fe(s)*np.exp(-B*s*s)*np.sum(np.exp(-2j*np.pi*pos@h))/(np.pi*a**3)\nG=[(h,-h,l) for h in range(-10,11) for l in range(-14,15) if np.hypot(h*np.sqrt(2),l)/a<2.2]\nGa=np.array(G); n=len(G); M=np.zeros((n,n),complex)\nfor i in range(n):\n    for j in range(n):\n        M[i,j]=-(Ga[i]@Ga[i])/a**2 if i==j else U(Ga[i]-Ga[j])\nM=(M+M.conj().T)/2; w,C=np.linalg.eigh(M); i0=G.index((0,0,0))\ndef ref(tA):\n    I=np.abs(C@(np.exp(2j*np.pi*w/(2*K)*tA)*C[i0].conj()))**2\n    g=lambda v:I[G.index(v)]\n    den=g((1,-1,1))+g((-1,1,1))+g((1,-1,-1))+g((-1,1,-1))+g((2,-2,0))+g((-2,2,0))\n    return (g((0,0,2))+g((0,0,-2)))/2/den\nlogs=[]\nprint('state precession', {k:v for k,v in tem.state().items() if 'prec' in k})\nfor t in [15,25,40]:\n    tem.set(mode='diff', specimen='si', kV=kV, thickness_nm=t, realistic=False, holder='room'); tem.set(zone_axis=[1,1,0])\n    acq=tem.acquire(); pat=np.asarray(acq.arrays['pattern'],float); kpx=acq.meta['calibration']['k_per_px_invA']\n    N=pat.shape[0]; cc=(N-1)/2; c0=np.array([cc,cc])\n    yy,xx=np.indices(pat.shape); rc=np.hypot(yy-cc,xx-cc); r111=(np.sqrt(3)/a)/kpx\n    sm=gaussian_filter(pat,1); ys,xs=np.nonzero((sm==maximum_filter(sm,size=7))&(np.abs(rc-r111)<5))\n    o=np.argsort(-sm[ys,xs])[:4]; V=np.array([[ys[i],xs[i]] for i in o],float)-c0; ga=V[0]\n    cs=[ga@v/np.hypot(*ga)/np.hypot(*v) for v in V]\n    j=[i for i,cv in enumerate(cs) if abs(abs(cv)-1/3)<0.12][0]; gb=V[j]*np.sign(cs[j])\n    def integ(p):\n        r=np.hypot(yy-p[0],xx-p[1]); return float((pat[r<=3]-np.median(pat[(r>5)&(r<8)])).sum())\n    den=sum(integ(c0+v) for v in [ga,-ga,gb,-gb,ga+gb,-ga-gb])\n    f=max(np.mean([integ(c0+ga-gb),integ(c0+gb-ga)]),0)/den\n    fo=integ(c0+0.5*(ga-gb)+0.25*(ga+gb))/den\n    fr=ref(t*10.0); logs.append(np.log10((f+1e-4)/(fr+1e-4)))\n    print('t',t,'f002 sim',float('%.3g'%f),'offlattice',float('%.3g'%fo),'f002 Bloch',round(fr,4))\nmetric=float(np.mean(logs)); print('metric',metric)",
+        "why": "Robust independent witness with normalisation not dominated by a 111 Pendellosung minimum, at changed kV and thicknesses.",
+        "action": "test"
+      },
+      "round": 3,
+      "tool_id": "toolu_01Gu7SDvQsBGsgvARNZ8bk9K",
+      "registration": "748a705453bc814a262e2fb7e504048eba294ab7d5e4bdf89cc3cd6cca8b7319",
+      "result": {
+        "metric": -2.3758189720725746,
+        "stdout": "state precession {}\nt 15 f002 sim 3.04e-05 offlattice -1.76e-05 f002 Bloch 0.0049\nt 25 f002 sim 3.23e-05 offlattice -9.78e-07 f002 Bloch 0.0913\nt 40 f002 sim 3.69e-05 offlattice 3.37e-05 f002 Bloch 0.0697\nmetric -2.3758189720725746\n",
+        "calls": [
+          {
+            "method": "state",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "mode": "tem",
+                "specimen": "au",
+                "specimen_name": "Gold nanoparticles on carbon",
+                "kV": 200,
+                "defocus_nm": -4,
+                "fov_nm": 8,
+                "dose": 400,
+                "thickness_nm": 15,
+                "corrector": true,
+                "Cs_um": 5,
+                "aberrations": {
+                  "A1": 0,
+                  "A1a": 0,
+                  "B2": 0,
+                  "B2a": 0,
+                  "A2": 0,
+                  "A2a": 0,
+                  "A3": 0,
+                  "A3a": 0
+                },
+                "holder": "room",
+                "temperature_K": 293.1,
+                "convergence_mrad": 22,
+                "detector": "haadf",
+                "detector_mrad": [
+                  70,
+                  200
+                ],
+                "camera_length_mm": 1000,
+                "tilt_deg": [
+                  0,
+                  0
+                ],
+                "clarity": "edu",
+                "beam": "on",
+                "wavelength_pm": 2.5079,
+                "scherzer_defocus_nm": -4.2,
+                "stage_um": [
+                  0,
+                  0
+                ],
+                "challenge": null
+              }
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "diff",
+              "specimen": "si",
+              "kV": 300,
+              "thickness_nm": 15,
+              "realistic": false,
+              "holder": "room"
+            },
+            "response": {
+              "value": [
+                "Specimen: silicon",
+                "Mode: SAED",
+                "300 kV",
+                "Holder: room temperature",
+                "Educational view",
+                "thick 15"
+              ]
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "zone_axis": [
+                1,
+                1,
+                0
+              ]
+            },
+            "response": {
+              "value": [
+                "zone 1,1,0"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "pattern": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "2ab9b828e8ded0f30eb8b2c313e6aa0a474addd87c6288109e36f836e332ba53"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T13:39:52.432Z",
+                "simulated": true,
+                "mode": "diff",
+                "technique": "diff",
+                "mods": {},
+                "specimen": "Si single crystal along [110] (41,953 atoms)",
+                "calibration": {
+                  "k_per_px_invA": 0.008730135303866026,
+                  "camera_length_mm_nominal": 1000,
+                  "camera_length_mm_true": 1000,
+                  "ellipticity": 0,
+                  "ellipticity_axis_deg": 0
+                },
+                "specimen_temperature_K": 293.08688727290763,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.019687552829093884,
+                  "focal_spread_A": 25.423280056046593,
+                  "information_limit_A": 0.8866895650940219,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "pattern": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "intensity"
+                  }
+                },
+                "footprint": {
+                  "technique": "diff",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 2048,
+                    "bits": 16,
+                    "exposure_s": 1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    2048,
+                    2048
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 8388608,
+                  "compressed_bytes": [
+                    838861,
+                    2796203
+                  ],
+                  "compression": [
+                    3,
+                    10
+                  ],
+                  "working_bytes": 83886080,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 16777216
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 67108864
+                    }
+                  ],
+                  "acquire_s": 1,
+                  "process_s": {
+                    "browser": 0.923,
+                    "gpu": 0.000185
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 400,
+                  "pixel_A": 0.0293,
+                  "thickness_nm": 15,
+                  "t_over_lambda": 0.11,
+                  "tier": "browser",
+                  "tier_reason": "working set 80.0 MB within the 512 MB browser budget, about 923 ms to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "diff",
+                  "clarity": "edu",
+                  "spec": "si",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 6,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 300,
+                  "dose": 400,
+                  "df": -4,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 102,
+                  "eelsWidth": 5,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": [
+                    1,
+                    1,
+                    0
+                  ],
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 1e-06,
+                    "dII": 5e-07,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.7,
+                    "Cc": 1.2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "diff",
+              "specimen": "si",
+              "kV": 300,
+              "thickness_nm": 25,
+              "realistic": false,
+              "holder": "room"
+            },
+            "response": {
+              "value": [
+                "Specimen: silicon",
+                "Mode: SAED",
+                "300 kV",
+                "Holder: room temperature",
+                "Educational view",
+                "thick 25"
+              ]
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "zone_axis": [
+                1,
+                1,
+                0
+              ]
+            },
+            "response": {
+              "value": [
+                "zone 1,1,0"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "pattern": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "dc858b9b776ef14288bc8da04b17ce36cae1ec53d005d0f9c460a3df13548246"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T13:39:52.943Z",
+                "simulated": true,
+                "mode": "diff",
+                "technique": "diff",
+                "mods": {},
+                "specimen": "Si single crystal along [110] (69,565 atoms)",
+                "calibration": {
+                  "k_per_px_invA": 0.008730135303866026,
+                  "camera_length_mm_nominal": 1000,
+                  "camera_length_mm_true": 1000,
+                  "ellipticity": 0,
+                  "ellipticity_axis_deg": 0
+                },
+                "specimen_temperature_K": 293.09861544400945,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.019687552829093884,
+                  "focal_spread_A": 25.423280056046593,
+                  "information_limit_A": 0.8866895650940219,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "pattern": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "intensity"
+                  }
+                },
+                "footprint": {
+                  "technique": "diff",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 2048,
+                    "bits": 16,
+                    "exposure_s": 1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    2048,
+                    2048
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 8388608,
+                  "compressed_bytes": [
+                    838861,
+                    2796203
+                  ],
+                  "compression": [
+                    3,
+                    10
+                  ],
+                  "working_bytes": 83886080,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 16777216
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 67108864
+                    }
+                  ],
+                  "acquire_s": 1,
+                  "process_s": {
+                    "browser": 0.923,
+                    "gpu": 0.000185
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 400,
+                  "pixel_A": 0.0293,
+                  "thickness_nm": 25,
+                  "t_over_lambda": 0.184,
+                  "tier": "browser",
+                  "tier_reason": "working set 80.0 MB within the 512 MB browser budget, about 923 ms to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "diff",
+                  "clarity": "edu",
+                  "spec": "si",
+                  "thick": 25,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 6,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 300,
+                  "dose": 400,
+                  "df": -4,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 51.26966882576533,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 102,
+                  "eelsWidth": 5,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": [
+                    1,
+                    1,
+                    0
+                  ],
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 1e-06,
+                    "dII": 5e-07,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.7,
+                    "Cc": 1.2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "diff",
+              "specimen": "si",
+              "kV": 300,
+              "thickness_nm": 40,
+              "realistic": false,
+              "holder": "room"
+            },
+            "response": {
+              "value": [
+                "Specimen: silicon",
+                "Mode: SAED",
+                "300 kV",
+                "Holder: room temperature",
+                "Educational view",
+                "thick 40"
+              ]
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "zone_axis": [
+                1,
+                1,
+                0
+              ]
+            },
+            "response": {
+              "value": [
+                "zone 1,1,0"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "pattern": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "e94e39af75806d64ee8558e0ef9c541ec2318a13ac99ecf1290481b3cb1ab9cf"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T13:39:53.684Z",
+                "simulated": true,
+                "mode": "diff",
+                "technique": "diff",
+                "mods": {},
+                "specimen": "Si single crystal along [110] (110,975 atoms)",
+                "calibration": {
+                  "k_per_px_invA": 0.008730135303866026,
+                  "camera_length_mm_nominal": 1000,
+                  "camera_length_mm_true": 1000,
+                  "ellipticity": 0,
+                  "ellipticity_axis_deg": 0
+                },
+                "specimen_temperature_K": 293.1063050973214,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.019687552829093884,
+                  "focal_spread_A": 25.423280056046593,
+                  "information_limit_A": 0.8866895650940219,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "pattern": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "intensity"
+                  }
+                },
+                "footprint": {
+                  "technique": "diff",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 2048,
+                    "bits": 16,
+                    "exposure_s": 1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    2048,
+                    2048
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 8388608,
+                  "compressed_bytes": [
+                    838861,
+                    2796203
+                  ],
+                  "compression": [
+                    3,
+                    10
+                  ],
+                  "working_bytes": 83886080,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 16777216
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 67108864
+                    }
+                  ],
+                  "acquire_s": 1,
+                  "process_s": {
+                    "browser": 0.923,
+                    "gpu": 0.000185
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 400,
+                  "pixel_A": 0.0293,
+                  "thickness_nm": 40,
+                  "t_over_lambda": 0.295,
+                  "tier": "browser",
+                  "tier_reason": "working set 80.0 MB within the 512 MB browser budget, about 923 ms to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "diff",
+                  "clarity": "edu",
+                  "spec": "si",
+                  "thick": 40,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 6,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 300,
+                  "dose": 400,
+                  "df": -4,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 51.26966882576533,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 102,
+                  "eelsWidth": 5,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": [
+                    1,
+                    1,
+                    0
+                  ],
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 1e-06,
+                    "dII": 5e-07,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.7,
+                    "Cc": 1.2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "prediction": "Second null control: Si [110] at 300 kV, 30 nm: 111 spot radius equals sqrt(3)/a / k_per_px. Metric = (r_meas - r_exp)/r_exp, predicted 0 within 0.01.",
+        "tolerance": 0.01,
+        "code": "import numpy as np\nfrom scipy.ndimage import maximum_filter, gaussian_filter\na=5.431\ntem.set(mode='diff', specimen='si', kV=300, thickness_nm=30, realistic=False, holder='room', camera_length_mm=800); tem.set(zone_axis=[1,1,0])\nacq=tem.acquire(); pat=np.asarray(acq.arrays['pattern'],float); kpx=acq.meta['calibration']['k_per_px_invA']\nN=pat.shape[0]; cc=(N-1)/2; yy,xx=np.indices(pat.shape); rc=np.hypot(yy-cc,xx-cc); r111=(np.sqrt(3)/a)/kpx\nsm=gaussian_filter(pat,1); ys,xs=np.nonzero((sm==maximum_filter(sm,size=7))&(np.abs(rc-r111)<6))\no=np.argsort(-sm[ys,xs])[:4]; R=[]\nfor i in o:\n    y,x=ys[i],xs[i]; w=pat[y-2:y+3,x-2:x+3]; gy,gx=np.mgrid[-2:3,-2:3]; R.append(np.hypot(y+(w*gy).sum()/w.sum()-cc,x+(w*gx).sum()/w.sum()-cc))\nprint('kpx',kpx,'r meas',np.round(R,2),'exp',round(r111,2))\nmetric=float((np.mean(R)-r111)/r111); print('metric',metric)",
+        "why": "Geometry null control at changed camera length and kV.",
+        "action": "test"
+      },
+      "round": 3,
+      "tool_id": "toolu_01Uv39k449vuQ1zPRABweXyn",
+      "registration": "fd674b534714c43d47dc454aebd1a0bbef6daf466908a3f44d344f1ac9d8bc60",
+      "result": {
+        "metric": -0.0005212603732527824,
+        "stdout": "kpx 0.010912669129832533 r meas [29.21 29.21 29.21 29.21] exp 29.22\nmetric -0.0005212603732527824\n",
+        "calls": [
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "diff",
+              "specimen": "si",
+              "kV": 300,
+              "thickness_nm": 30,
+              "realistic": false,
+              "holder": "room",
+              "camera_length_mm": 800
+            },
+            "response": {
+              "value": [
+                "Specimen: silicon",
+                "Mode: SAED",
+                "300 kV",
+                "Holder: room temperature",
+                "Educational view",
+                "Camera length 800 mm",
+                "thick 30"
+              ]
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "zone_axis": [
+                1,
+                1,
+                0
+              ]
+            },
+            "response": {
+              "value": [
+                "zone 1,1,0"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "pattern": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "42d1ec3950c45630368b798682a05faf405831125e938bc3acf7741dc26e348f"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T13:39:55.623Z",
+                "simulated": true,
+                "mode": "diff",
+                "technique": "diff",
+                "mods": {},
+                "specimen": "Si single crystal along [110] (83,363 atoms)",
+                "calibration": {
+                  "k_per_px_invA": 0.010912669129832533,
+                  "camera_length_mm_nominal": 800,
+                  "camera_length_mm_true": 800,
+                  "ellipticity": 0,
+                  "ellipticity_axis_deg": 0
+                },
+                "specimen_temperature_K": 293.08688727290763,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.019687552829093884,
+                  "focal_spread_A": 25.423280056046593,
+                  "information_limit_A": 0.8866895650940219,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "pattern": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "intensity"
+                  }
+                },
+                "footprint": {
+                  "technique": "diff",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 2048,
+                    "bits": 16,
+                    "exposure_s": 1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    2048,
+                    2048
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 8388608,
+                  "compressed_bytes": [
+                    838861,
+                    2796203
+                  ],
+                  "compression": [
+                    3,
+                    10
+                  ],
+                  "working_bytes": 83886080,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 16777216
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 67108864
+                    }
+                  ],
+                  "acquire_s": 1,
+                  "process_s": {
+                    "browser": 0.923,
+                    "gpu": 0.000185
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 400,
+                  "pixel_A": 0.0293,
+                  "thickness_nm": 30,
+                  "t_over_lambda": 0.221,
+                  "tier": "browser",
+                  "tier_reason": "working set 80.0 MB within the 512 MB browser budget, about 923 ms to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "diff",
+                  "clarity": "edu",
+                  "spec": "si",
+                  "thick": 30,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 6,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 300,
+                  "dose": 400,
+                  "df": -4,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 800,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 102,
+                  "eelsWidth": 5,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": [
+                    1,
+                    1,
+                    0
+                  ],
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 1e-06,
+                    "dII": 5e-07,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.7,
+                    "Cc": 1.2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "remaining": "22 acquisitions left.",
+  "initial_sha256": "ac64795d3d9925a171de4baf5a681d5e5d924c9a753405e096cfe1cce31b4bf7",
+  "decision": {
+    "verdict": "accept",
+    "witness": 6,
+    "control": 4,
+    "assessment": "The submitted repro (test 1) gave −3.73 decades, matching the claim. Spot positions in it are correct (r111 46.47 px against 46.54 px expected), so the shortfall is in the intensities, not the geometry. I ran an independent witness with my own Bloch-wave calculation (315 beams, unitarity 1.0) at different settings: 300 kV and 15, 25 and 40 nm. It normalises 002 to the summed 111 and 220 spots, so a single 111 Pendellösung minimum can't drive it (test 6). The simulated 002 fraction stays at about 3e-5, the same as the off-lattice background, while the reference predicts 0.005–0.09. Metric −2.38 decades against a tolerance of 1. Test 3 (300 kV, 30 nm, raw 002/111) agrees at −5.2, but that ratio is inflated because 111 sits near a minimum there. Null control (test 4): along Si [001], the 200 reflection can't be reached by double diffraction within the zero-order zone, because sums of allowed hk0 reflections keep h+k=4n. So both kinematical and dynamical theory predict it absent. Measured I(200)/I(220) = 1.2e-4 against a tolerance of 0.01. It passes now and should still pass after a fix. A second control (test 7, 300 kV, camera length 800 mm) confirms the calibration: 111 radius is within 0.05%. Precession isn't in the state, so it isn't hiding 002, and the four symmetric 111 spots argue against a mistilt. The only literature supplied is about Thon-ring nodes, not diffraction, so the Bloch reference rests on analytical derivation alone.",
+    "why": "At several voltages and thicknesses, the selected-area diffraction pattern of Si [110] shows the double-diffraction 002 spot only at background level, 2 to 5 decades below a dynamical reference. Geometry and a correct null (the truly forbidden 200 along [001]) both pass. This is a wrong intensity, not a hardware limit or a finite-specimen effect. Limitations: the reference ignores absorption and thermal diffuse scattering and assumes exact zone-axis incidence. That could shift values by a factor of a few, not by decades. The oracle hit its budget/geometry limit even at 5 nm, so I couldn't compare against an independent simulator. It's undocumented whether the engine is meant to be kinematical. The citation doesn't support the diffraction physics.",
+    "action": "decide"
+  },
+  "finished": true,
+  "used": 10,
+  "sha256": "7cfb0414d451b53a04b86d17d8df44c70c5167184dc576d52455d0edd043e4a1"
+}

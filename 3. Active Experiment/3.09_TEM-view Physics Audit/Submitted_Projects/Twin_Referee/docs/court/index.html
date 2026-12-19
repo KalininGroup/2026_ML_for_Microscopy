@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Twin Referee: the court</title>
+<meta name="description" content="An AI agent runs experiments on TEM-view, a digital twin of an electron microscope; plain code decides whether the laws of physics hold, and your browser can check every step.">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<meta property="og:title" content="Twin Referee: the court">
+<meta property="og:description" content="An AI agent audits a digital twin of an electron microscope. Plain code gives the verdicts, and your browser can check every step.">
+<meta property="og:image" content="https://tammy357.github.io/microscopy-challenge-3.9/court/og.png">
+<meta property="og:url" content="https://tammy357.github.io/microscopy-challenge-3.9/court/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="court.css?v=20261217d">
+</head>
+<body>
+<header class="top">
+  <div class="brandrow">
+    <div class="brand">
+      <img class="mark" src="logo.svg" alt="" width="48" height="48">
+      <div>
+        <h1>Twin Referee</h1>
+        <p class="tag">An AI agent runs experiments on a digital twin of an electron microscope. Plain code decides whether the laws of physics hold. Your browser can check every step.</p>
+      </div>
+    </div>
+    <div class="ask" role="search">
+      <label for="askBox" class="sr">Ask the record</label>
+      <input id="askBox" type="search" placeholder="Ask the record, e.g. why can't Cc and dE be recovered?" autocomplete="off" spellcheck="false">
+      <span class="askkey" aria-hidden="true">/</span>
+      <div id="askResults" class="askres" hidden></div>
+    </div>
+    <div id="askTry" class="asktry" hidden></div>
+    <div id="askPanel" class="askpanel" hidden aria-live="polite"></div>
+  </div>
+  <div id="facts" class="facts"></div>
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="replay" class="on">Replay</button>
+    <button role="tab" data-tab="laws">The 14 laws</button>
+    <button role="tab" data-tab="play">Your turn</button>
+    <button role="tab" data-tab="robust">How good is the referee?</button>
+    <button role="tab" data-tab="calib" id="calibTab" hidden>Calibration (3.7)</button>
+  </nav>
+</header>
+
+<main>
+<!-- ======================================================== REPLAY -->
+<section id="replay" class="tab on">
+  <div class="bar">
+    <label>Session <select id="sessionPick"></select></label>
+    <span class="ctl">
+      <button id="bFirst" title="Start">⏮</button>
+      <button id="bPrev" title="Back one step">◀</button>
+      <button id="bPlay" title="Play">Play</button>
+      <button id="bNext" title="Forward one step">▶</button>
+      <button id="bLast" title="End">⏭</button>
+      <span id="stepInfo" class="muted"></span>
+    </span>
+  </div>
+  <p id="sessionNote" class="note"></p>
+  <div class="court">
+    <div class="col">
+      <h2>The agent <span class="muted">proposes</span></h2>
+      <div id="agentCol" class="stream"></div>
+    </div>
+    <div class="col">
+      <h2>The record <span class="muted">every line carries the fingerprint of the one before</span></h2>
+      <div class="verify">
+        <button id="bVerify">Verify the record in this browser</button>
+        <button id="bTamper" class="ghost">Change one number</button>
+        <button id="bUndo" class="ghost" hidden>Undo the change</button>
+        <div id="verifyMsg" class="vmsg"></div>
+      </div>
+      <div id="recordCol" class="stream chain"></div>
+    </div>
+    <div class="col">
+      <h2>The referee <span class="muted">plain code decides</span></h2>
+      <div id="refCol"></div>
+      <div class="accuse">
+        <label>Try an accusation <select id="accuseLaw"></select></label>
+        <button id="bAccuse">Accuse</button>
+        <div id="accuseMsg" class="amsg"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================== LAWS -->
+<section id="laws" class="tab">
+  <div class="bar">
+    <label><input type="checkbox" id="onlyBroken"> Only the laws TEM-view breaks</label>
+    <span class="muted" id="bondNote"></span>
+  </div>
+  <div class="legend"><span class="dot sup"></span> TEM-view as supplied <span class="dot rep"></span> the repaired twin <span class="band-key"></span> allowed range, fixed before testing</div>
+  <div id="lawGrid" class="grid"></div>
+</section>
+
+<!-- ======================================================== YOUR TURN -->
+<section id="play" class="tab">
+  <div class="playwrap">
+    <div>
+      <h2>Take the agent's seat</h2>
+      <p>This is the task Claude Sonnet 5.5 was given in our pre-registered test, with the same menu of doses, the same limit of eight tests and the same answers, which are the organisers' own autofocus scores on ten misaligned microscopes. Choose the lowest dose that works.</p>
+      <blockquote id="taskPrompt" class="prompt"></blockquote>
+      <div class="twinpick">
+        <span>Test on:</span>
+        <label><input type="radio" name="twin" value="original" checked> TEM-view as supplied</label>
+        <label><input type="radio" name="twin" value="repaired"> the repaired twin (shot noise restored)</label>
+      </div>
+      <div id="doseMenu" class="doses"></div>
+      <p class="muted" id="testsLeft"></p>
+      <div id="testLog" class="testlog"></div>
+      <div class="submit">
+        <label>Your dose <select id="doseSubmit"></select></label>
+        <button id="bSubmitDose">Submit</button>
+        <button id="bResetGame" class="ghost">Start again</button>
+      </div>
+      <div id="gameResult" class="result"></div>
+    </div>
+    <div>
+      <h2>What the images look like at 0.5 e/Å²</h2>
+      <div class="saw">
+        <figure><img id="saw1" alt="autofocus image as supplied, 0.5 electrons per square angstrom"><figcaption>As supplied: no noise at all</figcaption></figure>
+        <figure><img id="saw2" alt="the same image with TEM-view's own noise switched on"><figcaption>TEM-view's own noise switched on</figcaption></figure>
+        <figure><img id="saw3" alt="with noise at 20 electrons per square angstrom"><figcaption>With noise, at 20 e/Å²</figcaption></figure>
+      </div>
+      <div id="claudeRuns"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================== ROBUSTNESS -->
+<section id="robust" class="tab">
+  <div class="cards2">
+    <div><h2>Twenty repeat audits of each twin</h2><div id="repeatTable"></div></div>
+    <div><h2>Eight sealed rounds</h2><div id="sealedTable"></div></div>
+  </div>
+  <h2>Twenty-five planted faults, one at a time</h2>
+  <div id="faultTable"></div>
+  <div class="cards2">
+    <div><h2>Could a language model referee instead?</h2><div id="m2Table"></div></div>
+    <div><h2>Sources checked live through Valency MCP Bond</h2><div id="bondTable"></div></div>
+  </div>
+</section>
+
+<!-- ======================================================== CALIBRATION -->
+<section id="calib" class="tab"><div id="calibBody"></div></section>
+</main>
+
+<footer>
+  <p>Twin Referee, entry for challenge 3.9 (TEM-view Physics Audit) of the Machine Learning for Microscopy Hackathon 3.
+  This page holds recorded results only: no simulator code and no API key. Questions to Claude go through a small server that holds
+  the key and receives only the question. Every verdict and fingerprint comes from the logs in the <a id="repoLink" href="#">repository</a>. TEM-view is the work of Roberto dos Reis and stays under its own licence.</p>
+</footer>
+<script src="data.js?v=20261217d"></script>
+<script src="calib-data.js?v=20261217d"></script>
+<script src="calib.js?v=20261217d"></script>
+<script src="court.js?v=20261217d"></script>
+<script src="config.js?v=20261217d"></script>
+<script src="record.js?v=20261217d"></script>
+<script src="referee.js?v=20261217d"></script>
+<script src="ask.js?v=20261217d"></script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+diff --git a/js/sim.js b/js/sim.js
+index 9ac9d2f..6c2ff32 100644
+--- a/js/sim.js
++++ b/js/sim.js
+@@ -375,20 +375,24 @@ export class Sim {
+     } else {
+       // Probe intensity on this grid, then convolve with the scattering-power map.
+       const kAp = a / lam, df = this.dfA(), Cs = this.CsA(), ab = this.abA();
+-      const pr = new Float64Array(n * n), pi = new Float64Array(n * n);
+-      for (let y = 0; y < n; y++)
+-        for (let x = 0; x < n; x++) {
+-          const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;
+-          const A = clamp((kAp - Math.sqrt(k2)) * n * dx + 0.5, 0, 1);
+-          if (!A) continue;
+-          const ch = P.chiFull(kx, ky, lam, df, Cs, ab);
+-          pr[y * n + x] = A * Math.cos(-ch);
+-          pi[y * n + x] = A * Math.sin(-ch);
+-        }
+-      P.fft2(pr, pi, n, true);
+-      const pre = new Float64Array(n * n), pim = new Float64Array(n * n);
++      const pre = new Float64Array(n * n), pim = new Float64Array(n * n), D = this.focalSpread();
++      // the energy spread gives each electron its own focus (standard deviation D): add the probes' intensities
++      for (let q = -5; q <= 5; q++) {
++        const pr = new Float64Array(n * n), pi = new Float64Array(n * n), w = Math.exp(-0.5 * (q / 2) ** 2);
++        for (let y = 0; y < n; y++)
++          for (let x = 0; x < n; x++) {
++            const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;
++            const A = clamp((kAp - Math.sqrt(k2)) * n * dx + 0.5, 0, 1);
++            if (!A) continue;
++            const ch = P.chiFull(kx, ky, lam, df + (q / 2) * D, Cs, ab);
++            pr[y * n + x] = A * Math.cos(-ch);
++            pi[y * n + x] = A * Math.sin(-ch);
++          }
++        P.fft2(pr, pi, n, true);
++        for (let i = 0; i < n * n; i++) pre[i] += w * (pr[i] * pr[i] + pi[i] * pi[i]);
++      }
+       let ps = 0;
+-      for (let i = 0; i < n * n; i++) { pre[i] = pr[i] * pr[i] + pi[i] * pi[i]; ps += pre[i]; }
++      for (let i = 0; i < n * n; i++) ps += pre[i];
+       if (ps === 0) { pre[0] = 1; ps = 1; }
+       for (let i = 0; i < n * n; i++) pre[i] /= ps;
+       P.fft2(pre, pim, n);

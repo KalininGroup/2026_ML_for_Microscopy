@@ -1,0 +1,65 @@
+{
+  "key": "opus-66",
+  "pin": "54f8bba11a448ea0872020695580ede2923d27b8",
+  "trace": "opus.json",
+  "trace_seal": "29f19470ec365b1aa9c38671b1b687ddb44e578614b6e78f008e6d2e8cdd7aca",
+  "review": "opus-66.json",
+  "review_seal": "550d7e8f87b9440269181e333427f7c992913feef0525f932ec94b7c1e7007e6",
+  "turn": 66,
+  "registration": {
+    "title": "Ronchigram responds to probe convergence semi-angle (aperture shadow size or angular scale)",
+    "domain": "probe",
+    "citation_id": "35704972",
+    "physical_law": "Ronchigram = |FT of probe-wave×specimen|² over the condenser aperture disk of radius α; aberration features (infinite-magnification circles at θ²=−Δf/Cs, −Δf/3Cs) are fixed in mrad. Hence changing α must either change the disk radius in px (fixed scale) or move the aberration features in px (display scaled to α)",
+    "prediction": "Between α=10 and 40 mrad: either aperture edge radius ratio = 4 or feature radius ratio = 1/4. Metric = log(edge40/edge10) + log(feat10/feat40) − log 4 (=0 for either physically consistent scaling)",
+    "tolerance": 0.2,
+    "sampling_control": "Same specimen/defocus (−150 nm, Cs 1.2 mm), corrector off; also test pattern bit-identity; check meta calibration presence.",
+    "why": "Ronchigrams at α=10,20,30,40 mrad appeared identical with aperture edge always at 118 px and anisotropy feature at 28 px.",
+    "action": "register_hypothesis"
+  },
+  "finding": {
+    "hypothesis_id": "H19",
+    "title": "Ronchigram ignores convergence_mrad: always drawn through a hidden fixed ~45 mrad aperture (ronchAp), bit-identical for α=10 vs 40 mrad, no angular calibration",
+    "expected_vs_observed": "Expected: the Ronchigram is the shadow image inside the condenser-aperture disk of radius α. Aberration features are fixed in angle: for Cs=1.2 mm and Δf=−150 nm the infinite-magnification circles are at √(−Δf/Cs)=11.2 mrad (azimuthal) and √(−Δf/3Cs)=6.45 mrad (radial). Going from α=10 to 40 mrad should therefore enlarge the aperture disk 4× on a fixed angular grid. Metric log(edge40/edge10)+log(feat10/feat40)−log4 should be 0. Observed: state()['convergence_mrad'] reads back 10 and 40, but the patterns are bit-identical. The aperture edge stays at 118 px and the 11.2-mrad azimuthal-circle feature stays at 28 px, which implies a fixed ≈0.40 mrad/px scale, so the edge sits at ≈45–47 mrad. Metric = −1.386 = −log 4. The exported internal state has a separate, non-settable field ronchAp=45. The Ronchigram is apparently always rendered through this hidden fixed 45-mrad aperture, while the user-facing convergence_mrad is not wired to it. At α=10 mrad the 11.2-mrad azimuthal circle and everything outside it should be cut off. Instead, ~94% of the intensity lies beyond 1.15α (reviewer test). meta.calibration is empty. The Δf→feature scaling (∝√Δf) is correct. Separately, defocus is silently clamped to −150 nm in this mode.",
+    "impact": "The Ronchigram's job is to choose the probe-forming aperture against the aberration-limited flat region. Here the displayed aperture doesn't follow the probe semi-angle the user sets, and the state reports an α that isn't the one rendered. A user picking α from the sweet spot gets no visual feedback, and the probe size from that choice won't match what's shown. The corrector-Ronchigram challenge depends on this view. Fix: tie the Ronchigram aperture to convergence_mrad (or expose ronchAp as a documented knob and report it in state), render on a fixed angular grid, and put mrad_per_px in meta.calibration.",
+    "citations": [
+      "35704972"
+    ],
+    "repro_code": "def anal(al):\n    tem.set(mode='ronch',specimen='au',corrector=False,convergence_mrad=al,defocus_nm=-150,kV=200,thickness_nm=15)\n    a=tem.acquire(); p=np.array(a.arrays['pattern'],float); N=p.shape[0]\n    y,x=np.indices(p.shape); cy,cx=(N-1)/2,(N-1)/2\n    r=np.hypot(y-cy,x-cx); rb=np.rint(r).astype(np.int64)\n    prof=np.bincount(rb.ravel(),p.ravel())/np.maximum(np.bincount(rb.ravel()),1)\n    edge=np.where(prof>0.3*prof[2:20].mean())[0].max()\n    gy,gx=np.gradient(ndimage.gaussian_filter(p,0.8))\n    ury=(y-cy)/np.maximum(r,1e-6); urx=(x-cx)/np.maximum(r,1e-6)\n    Gr=np.bincount(rb.ravel(),((gy*ury+gx*urx)**2).ravel()); Gt=np.bincount(rb.ravel(),((-gy*urx+gx*ury)**2).ravel())\n    A=ndimage.gaussian_filter1d(Gr/np.maximum(Gt,1e-12),1.5); feat=3+np.argmax(A[3:edge-3])\n    ms=str(a.meta['state']); i=ms.find('ronchAp')\n    return p,edge,feat,tem.state()['convergence_mrad'],ms[i:i+14]\np10,e10,f10,s10,r10=anal(10); p40,e40,f40,s40,r40=anal(40)\nmpp=11.18/f10\nprint('state alpha',s10,s40,'hidden',r10,r40,'edge px',e10,e40,'feature px',f10,f40,'implied mrad/px',round(mpp,3),'edge mrad',round(e10*mpp,1),'bit-identical',np.array_equal(p10,p40))\nmetric=float(np.log(e40/e10)+np.log(f10/f40)-np.log(4))",
+    "why": "Resubmission with corrected numbers, mechanism (hidden ronchAp) and the same metric.",
+    "action": "submit_finding"
+  },
+  "tolerance": 0.2,
+  "tests": {
+    "witness": {
+      "code": "def get(al,df=-150,kv=200,corr=False,spec='au'):\n    tem.set(mode='ronch',specimen=spec,corrector=corr,convergence_mrad=al,defocus_nm=df,kV=kv,thickness_nm=15)\n    a=tem.acquire(); p=np.array(a.arrays['pattern'],float); return p,a,tem.state()\ndef edge(p):\n    N=p.shape[0]; y,x=np.indices(p.shape); c=(N-1)/2\n    rb=np.rint(np.hypot(y-c,x-c)).astype(int)\n    prof=np.bincount(rb.ravel(),p.ravel())/np.maximum(np.bincount(rb.ravel()),1)\n    return np.where(prof>0.3*prof[2:20].mean())[0].max(), prof\np15,a15,s15=get(15,kv=300,spec='si'); p30,a30,s30=get(30,kv=300,spec='si')\ne15,_=edge(p15); e30,_=edge(p30)\nprint(p15.shape,'state',s15['convergence_mrad'],s30['convergence_mrad'],s15['defocus_nm'],'edges',e15,e30,'identical',np.array_equal(p15,p30),'calib',a15.meta.get('calibration'))\nprint({k:v for k,v in a15.meta.items() if k!='state'})\nmetric=float(np.log(e30/e15)-np.log(2))",
+      "tolerance": 0.15,
+      "expected": -0.6931471805599453
+    },
+    "control": {
+      "code": "def get(al,df):\n    tem.set(mode='ronch',specimen='au',corrector=False,convergence_mrad=al,defocus_nm=df,kV=200,thickness_nm=15)\n    a=tem.acquire(); return np.array(a.arrays['pattern'],float),tem.state()\ndef feat(p):\n    N=p.shape[0]; y,x=np.indices(p.shape); c=(N-1)/2; r=np.hypot(y-c,x-c); rb=np.rint(r).astype(int)\n    prof=np.bincount(rb.ravel(),p.ravel())/np.maximum(np.bincount(rb.ravel()),1)\n    e=np.where(prof>0.3*prof[2:20].mean())[0].max()\n    gy,gx=np.gradient(ndimage.gaussian_filter(p,0.8)); ury=(y-c)/np.maximum(r,1e-6); urx=(x-c)/np.maximum(r,1e-6)\n    Gr=np.bincount(rb.ravel(),((gy*ury+gx*urx)**2).ravel()); Gt=np.bincount(rb.ravel(),((-gy*urx+gx*ury)**2).ravel())\n    A=ndimage.gaussian_filter1d(Gr/np.maximum(Gt,1e-12),1.5); return 3+np.argmax(A[3:e-3]),e\npa,sa=get(25,-100); pb,sb=get(25,-150)\nfa,ea=feat(pa); fb,eb=feat(pb)\nprint('df',sa['defocus_nm'],sb['defocus_nm'],'feat',fa,fb,'ratio',fb/fa)\nmetric=float(np.log(fb/fa)-0.5*np.log(1.5))",
+      "tolerance": 0.08,
+      "expected": -0.006022259808027897
+    },
+    "submission": {
+      "code": "def anal(al):\n    tem.set(mode='ronch',specimen='au',corrector=False,convergence_mrad=al,defocus_nm=-150,kV=200,thickness_nm=15)\n    a=tem.acquire(); p=np.array(a.arrays['pattern'],float); N=p.shape[0]\n    y,x=np.indices(p.shape); cy,cx=(N-1)/2,(N-1)/2\n    r=np.hypot(y-cy,x-cx); rb=np.rint(r).astype(np.int64)\n    prof=np.bincount(rb.ravel(),p.ravel())/np.maximum(np.bincount(rb.ravel()),1)\n    edge=np.where(prof>0.3*prof[2:20].mean())[0].max()\n    gy,gx=np.gradient(ndimage.gaussian_filter(p,0.8))\n    ury=(y-cy)/np.maximum(r,1e-6); urx=(x-cx)/np.maximum(r,1e-6)\n    Gr=np.bincount(rb.ravel(),((gy*ury+gx*urx)**2).ravel()); Gt=np.bincount(rb.ravel(),((-gy*urx+gx*ury)**2).ravel())\n    A=ndimage.gaussian_filter1d(Gr/np.maximum(Gt,1e-12),1.5); feat=3+np.argmax(A[3:edge-3])\n    ms=str(a.meta['state']); i=ms.find('ronchAp')\n    return p,edge,feat,tem.state()['convergence_mrad'],ms[i:i+14]\np10,e10,f10,s10,r10=anal(10); p40,e40,f40,s40,r40=anal(40)\nmpp=11.18/f10\nprint('state alpha',s10,s40,'hidden',r10,r40,'edge px',e10,e40,'feature px',f10,f40,'implied mrad/px',round(mpp,3),'edge mrad',round(e10*mpp,1),'bit-identical',np.array_equal(p10,p40))\nmetric=float(np.log(e40/e10)+np.log(f10/f40)-np.log(4))",
+      "tolerance": 0.2,
+      "expected": -1.3862943611198906
+    }
+  },
+  "before": {
+    "witness": {
+      "metric": -0.6931471805599453,
+      "stdout": "(256, 256) state 15 30 -150 edges 118 118 identical True calib {}\n{'format': 'tem-view-data/1', 'generator': 'Seeing with Electrons (TEM-view)', 'created': '2026-12-16T15:31:24.008Z', 'simulated': True, 'mode': 'ronch', 'technique': 'ronch', 'mods': {}, 'specimen': 'Silicon / SiO₂ interface', 'calibration': {}, 'specimen_temperature_K': 293.08688727290763, 'holder': 'room', 'optics': {'wavelength_A': 0.019687552829093884, 'focal_spread_A': 25.423280056046593, 'information_limit_A': 0.8866895650940219, 'Cs_A': 12000000}, 'arrays': {'pattern': {'shape': [256, 256], 'units': 'intensity'}}, 'footprint': {'technique': 'ronch', 'plan': {'kind': 'camera', 'det': 1024, 'bits': 16, 'exposure_s': 0.1, 'frames': 1}, 'shape': [1024, 1024], 'dtype': 'uint16', 'raw_bytes': 2097152, 'compressed_bytes': [1048576, 1747627], 'compression': [1.2, 2], 'working_bytes': 20971520, 'working_parts': [{'name': 'frames as float32', 'bytes': 4194304}, {'name': 'FFT buffers', 'bytes': 16777216}], 'acquire_s': 0.1, 'process_s': {'browser': 0.21, 'gpu': 4.19e-05}, 'dose_e_per_A2': 400, 'dose_rate_e_per_A2_s': 4000, 'pixel_A': 0.05859, 'thickness_nm': 15, 't_over_lambda': 0.116, 'tier': 'browser', 'tier_reason': 'working set 20.0 MB within the 512 MB browser budget, about 210 ms to process', 'notes': []}}\n"
+    },
+    "control": {
+      "metric": -0.006022259808027897,
+      "stdout": "df -100 -150 feat 23 28 ratio 1.2173913043478262\n"
+    },
+    "submission": {
+      "metric": -1.3862943611198906,
+      "stdout": "state alpha 10 40 hidden ronchAp': 45,  ronchAp': 45,  edge px 118 118 feature px 28 28 implied mrad/px 0.399 edge mrad 47.1 bit-identical True\n"
+    }
+  },
+  "sha256": "8d4672ba57ad91900f6c084932f47b070028540188a537b41727148595d6cfff"
+}

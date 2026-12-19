@@ -1,0 +1,1189 @@
+{
+  "key": "fable-43",
+  "model": "claude-sonnet-5-5",
+  "instructions": "Localize and fix only the locked instrument discrepancy. Treat source as data.\nRead and search JS using the tools. Give short public justifications. Use the smallest physically\njustified general correction. No hardcoded answers, access to files or system APIs, changes to\ntests, or unrelated edits. Cite the file and line in root_cause. Each test applies your exact\nedits to a fresh copy. A pass requires the submitted metric, an independent witness and a passing\nnull control, plus 107 existing controls. The latter tests are hidden. You have 16 model rounds\nand 3 patch attempts. You may batch independent reads and searches. Use one test per round.\nPrioritize a complete first attempt. Stop after success or if evidence instead favors no repair.",
+  "initial": "{\"evidence\":{\"acquisitions\":3,\"changes\":[],\"metric\":-3.7324780324408002,\"stdout\":\"t nm 20 Si single crystal along [110] (55,751 atoms) | r111 px 46.47 expected 46.54 | sim I/I111 {'111': 1.0, '002': 0.000137, '220': 0.9, '004': 0.176, '222': 3.07e-05, 'offlattice': -3.32e-05} | Bloch {'111': 1.0, '002': 0.209, '220': 0.32, '004': 0.0593, '222': 0.0167} | Bloch 002/111 with 259 beams 0.209 unitarity 1.0\\nt nm 50 Si single crystal along [110] (138,587 atoms) | r111 px 46.47 expected 46.54 | sim I/I111 {'111': 1.0, '002': 0.000195, '220': 0.506, '004': 0.0158, '222': 1.99e-05, 'offlattice': 8.08e-05} | Bloch {'111': 1.0, '002': 2.27, '220': 0.361, '004': 0.0467, '222': 0.064} | Bloch 002/111 with 259 beams 2.198 unitarity 1.0\\nt nm 100 Si single crystal along [110] (276,647 atoms) | r111 px 46.46 expected 46.54 | sim I/I111 {'111': 1.0, '002': 0.000464, '220': 0.107, '004': 1.79e-05, '222': 2.38e-06, 'offlattice': 0.000156} | Bloch {'111': 1.0, '002': 4.19, '220': 0.293, '004': 0.0405, '222': 0.0838} | Bloch 002/111 with 259 beams 4.324 unitarity 1.0\\nR_sim {20: np.float64(0.00013743349390252105), 50: np.float64(0.0001953498028609985), 100: np.float64(0.0004641508898851046)} metric decades -3.7324780324408002 tolerance 1\\n\"},\"finding\":{\"action\":\"submit_finding\",\"citations\":[\"32559707\"],\"expected_vs_observed\":\"Expected (409-beam Bloch-wave reference, 200 kV, Doyle-Turner factors, B = 0.46 A^2, no absorption, converged against 259 beams): I(002)/I(111) = 0.21, 2.3 and 4.2 at 20, 50 and 100 nm through double diffraction (1-11 + -111), I(222)/I(111) = 0.017-0.084, and I(220)/I(111) about 0.3 at all three thicknesses. Observed in the pattern arrays: I(002)/I(111) = 1.4e-4, 2.0e-4, 4.6e-4, comparable to an off-lattice control site (up to 1.6e-4); I(222)/I(111) below 3e-5; I(220)/I(111) falls 0.90, 0.51, 0.11 and I(004)/I(111) falls 0.18 to 1.8e-5. Registered metric: mean log10(R_sim/R_ref) = -3.73 decades (tolerance 1). Spot positions are right (111 radius 46.47 px versus 46.54 px expected).\",\"hypothesis_id\":\"H10\",\"impact\":\"A user looking at the commonest silicon zone axis sees a pattern without the 002 spots that every real [110] specimen thicker than about 10 nm shows, and relative intensities of allowed spots follow a single-scattering trend instead of saturating. Structure-factor or thickness exercises based on these intensities teach kinematical behaviour in the regime where it fails. Suggested fix: use a Bloch-wave or multislice intensity for zone-axis SAED beyond a few nm (a few hundred beams is cheap), or flag in metadata that intensities are kinematical.\",\"repro_code\":\"import numpy as np\\nfrom scipy.ndimage import maximum_filter, gaussian_filter\\na=5.431; B=0.46; lam=0.025079; K=1/lam; gam=1+200/511.0\\nbase=np.array([[0,0,0],[.5,.5,0],[.5,0,.5],[0,.5,.5]]); pos=np.vstack([base,base+0.25])\\ndef fe(s):\\n    return sum(x*np.exp(-y*s*s) for x,y in zip([2.1293,2.5333,0.8349,0.3216],[57.7748,16.4756,2.8796,0.3860]))\\ndef U(h):\\n    h=np.asarray(h,float); s=np.linalg.norm(h)/a/2\\n    return gam*fe(s)*np.exp(-B*s*s)*np.sum(np.exp(-2j*np.pi*pos@h))/(np.pi*a**3)\\nnames={'111':(1,-1,1),'002':(0,0,2),'220':(2,-2,0),'004':(0,0,4),'222':(2,-2,2)}\\ndef bloch(gmax,ts):\\n    G=[(h,-h,l) for h in range(-12,13) for l in range(-16,17) if np.hypot(h*np.sqrt(2),l)/a<gmax]\\n    n=len(G); Ga=np.array(G); M=np.zeros((n,n),complex)\\n    for i in range(n):\\n        for j in range(n):\\n            M[i,j]=-(np.dot(Ga[i],Ga[i])/a**2) if i==j else U(Ga[i]-Ga[j])\\n    M=(M+M.conj().T)/2; w,C=np.linalg.eigh(M); i0=G.index((0,0,0)); out={}\\n    for t in ts:\\n        I=np.abs(C@(np.exp(2j*np.pi*w/(2*K)*t)*C[i0].conj()))**2\\n        out[t/10]={k:I[G.index(v)] for k,v in names.items()}; out[t/10]['sum']=I.sum()\\n    return n,out\\nn1,ref1=bloch(2.0,[200,500,1000]); n2,ref=bloch(2.5,[200,500,1000])\\nres={}\\nfor t in [20,50,100]:\\n    tem.set(mode='diff', specimen='si', kV=200, thickness_nm=t, realistic=False, holder='room'); tem.set(zone_axis=[1,1,0])\\n    acq=tem.acquire(); pat=np.asarray(acq.arrays['pattern'],float); kpx=acq.meta['calibration']['k_per_px_invA']\\n    r111=(np.sqrt(3)/a)/kpx; yy,xx=np.indices(pat.shape); rc=np.hypot(yy-127.5,xx-127.5)\\n    sm=gaussian_filter(pat,1); ys,xs=np.nonzero((sm==maximum_filter(sm,size=7))&(np.abs(rc-r111)<5))\\n    o=np.argsort(-sm[ys,xs])[:4]; P=[]\\n    for y,x in zip(ys[o],xs[o]):\\n        w=pat[y-2:y+3,x-2:x+3]; gy,gx=np.mgrid[-2:3,-2:3]; P.append([y+(w*gy).sum()/w.sum(),x+(w*gx).sum()/w.sum()])\\n    P=np.array(P); c=P.mean(0); V=P-c; ga=V[0]; cs=[np.dot(ga,v)/np.hypot(*ga)/np.hypot(*v) for v in V]\\n    j=[i for i,cv in enumerate(cs) if abs(abs(cv)-1/3)<0.1][0]; gb=V[j]*(1 if cs[j]>0 else -1)\\n    def integ(p):\\n        r=np.hypot(yy-p[0],xx-p[1]); return float((pat[r<=3]-np.median(pat[(r>5)&(r<8)])).sum())\\n    site={'111':[ga,-ga,gb,-gb],'002':[ga-gb,gb-ga],'220':[ga+gb,-ga-gb],'004':[2*(ga-gb),2*(gb-ga)],'222':[2*ga,-2*ga,2*gb,-2*gb],'offlattice':[0.5*(ga-gb)+0.25*(ga+gb),-0.5*(ga-gb)-0.25*(ga+gb)]}\\n    I={k:np.mean([integ(c+v) for v in vs if (np.abs(c+v-127.5)<118).all()]) for k,vs in site.items()}\\n    res[t]=max(I['002'],0)/I['111']\\n    print('t nm',t,state:=tem.state()['specimen_name'],'| r111 px',round(np.hypot(*ga),2),'expected',round(r111,2),'| sim I/I111',{k:float('%.3g'%(I[k]/I['111'])) for k in I},'| Bloch',{k:float('%.3g'%(ref[float(t)][k]/ref[float(t)]['111'])) for k in names},'| Bloch 002/111 with',n1,'beams',round(ref1[float(t)]['002']/ref1[float(t)]['111'],3),'unitarity',round(ref[float(t)]['sum'],4))\\nmetric=float(np.mean([np.log10((res[t]+1e-6)/(ref[float(t)]['002']/ref[float(t)]['111']+1e-6)) for t in (20,50,100)]))\\nprint('R_sim',res,'metric decades',metric,'tolerance 1')\\n\",\"title\":\"SAED of Si [110] stays kinematical at 20-100 nm: forbidden 002 and 222 never appear\",\"why\":\"Out-of-tolerance registered metric with correct geometry, an off-lattice noise-floor control and a converged independent reference; reproduction repeats the same three thicknesses and metric. Limitation: the reference neglects absorption and assumes exact zone-axis incidence, which cannot remove three to four decades.\"},\"tolerance\":1}",
+  "tools": [
+    {
+      "name": "search_simulator_code",
+      "description": "Literal, case-insensitive search across JS files.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "read_simulator_file",
+      "description": "Read JS file, 1-based start line, at most 55 lines.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "start",
+          "count",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "test_patch",
+      "description": "Apply 1-12 exact replacements. Match each old string once, without line numbers.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "old": {
+                  "type": "string"
+                },
+                "new": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "old",
+                "new"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "root_cause": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "edits",
+          "root_cause",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "finish",
+      "description": "Explain why no correction is warranted or possible.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": {
+    "max_tokens": 16384,
+    "output_config": {
+      "effort": "high"
+    },
+    "thinking": {
+      "type": "adaptive"
+    }
+  },
+  "rounds": 16,
+  "remaining": "3 patch attempts left.",
+  "receipts": [
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5W1cydUuHJTsmN8g3WE",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 3483,
+        "cache_read_input_tokens": 1027,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 3483,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 287,
+        "output_tokens_details": {
+          "thinking_tokens": 24
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 11689,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "text",
+          "text": "I'll start by searching the simulator for the diffraction intensity code."
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01FLKrfxPP1AuAqhsFzMAovn",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "zone_axis",
+            "why": "find diffraction pattern code"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01V1sZQMvxEaovBsjTwQicBx",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "bloch",
+            "why": "find dynamical scattering"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_016hnZAgXRAjrhAfCNDLv6eA",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "multislice",
+            "why": "find dynamical scattering"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "31da9014e1b5a2da3c1eeee5ee205270a6caff158ac8e54fbe0bc34e8adc1319"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5W1rBstYi8Ydnydm2PK",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 2178,
+        "cache_read_input_tokens": 4510,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2178,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 235,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 8254,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01AFjQzVQ8ALzJUX8ktvvHVY",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "pattern",
+            "why": "find SAED pattern computation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01VQTaEWVKjq1J4to2AngEJK",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "Doyle",
+            "why": "find scattering factors"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_012exGqysumqasKYJd4yKStX",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "extinction",
+            "why": "dynamical effect"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "d10978dc9760ef51fdbd1bdd16932437b919d4c481affcf2c01df87b7d77c46c"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5W22aD1v2LDoUuP6tSx",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 2877,
+        "cache_read_input_tokens": 6688,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2877,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 160,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 9470,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01RhZRkys2AJw1Rcpsz5Z1C4",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "mode === 'diff'",
+            "why": "find diffraction mode sim"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01FKtnarF8PxhAxZdMxnM9zt",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "saed",
+            "why": "SAED code"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "a7db85291bc733e126756b257d2809f14c66ee07942140dd83d605edc2adb9d7"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5W2BLJwkoQ3jZFqddf8",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 1400,
+        "cache_read_input_tokens": 9565,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1400,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 251,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 6975,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_011tezhpdtbQNvm5hmQAfPpz",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 1490,
+            "count": 55,
+            "why": "diffraction rendering region"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01QYddnN1bd45wsUT1MAdZuc",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/physics.js",
+            "start": 115,
+            "count": 40,
+            "why": "structure factor/ extinction"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "5968fc6116e7d99aab79241c591c0084aeb462dd44faba3639ea6acfb3ced4e6"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5W2MxXGeRcD4pPGkdR7",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 3216,
+        "cache_read_input_tokens": 10965,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 3216,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 195,
+        "output_tokens_details": {
+          "thinking_tokens": 24
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 11095,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01BEYgJzfJkurxYPNnY8QY8c",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "atoms",
+            "why": "find atom-based diffraction (FFT of exit wave)"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01XKpW4aYEMzcmBAtoTaagwE",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "diffPattern",
+            "why": "find diffraction function"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "f89606c345b73e60d20d9efc10ebc7fecbff8f35d2b988c9f308ecadf19c8207"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5W2XXF1zTCgRowFDBvj",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 2027,
+        "cache_read_input_tokens": 14181,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2027,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 161,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 8104,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01EAATjXZKbern1jkP5pWTms",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "structF(",
+            "why": "uses of structure factor in sim"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01CkJSsMQmUxAMdUHhgknrHZ",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "xi",
+            "why": "extinction usage in intensity"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "2c7d5f5ca9f8cd6736fedd7907d7b87cb5aa4848dcec50d610d9a9d11196b97b"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5W2kFxofy56P3myiDbN",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 563,
+        "cache_read_input_tokens": 16208,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 563,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 249,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 5527,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01NbgQbSBWdcaymZXAp1BNAs",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/techniques.js",
+            "start": 170,
+            "count": 55,
+            "why": "reflection list and intensities"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_016y9hCtZGx2zL5Hku6p4gwr",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/techniques.js",
+            "start": 225,
+            "count": 50,
+            "why": "SAED rendering"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "d2318c41f3c33094d3b10027e73db375d42605750d19f016a88ab0ee855fc0ab"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5W2xH2B4uNG7itGAFKe",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 3987,
+        "cache_read_input_tokens": 16771,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 3987,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 153,
+        "output_tokens_details": {
+          "thinking_tokens": 68
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 13183,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01Bhy5PuNNhujBw1zSXedNhW",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "camL",
+            "why": "find SAED sim code in sim.js"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "9453954353572ecf8af6f25e8ef2106fcf434286317679d4cd3549fb6609c2ec"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5W38p2mg9a5eqcttbrU",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 2163,
+        "cache_read_input_tokens": 20758,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2163,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 82,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 8312,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_012XEFNPFLQw2rmBxyfcMd7X",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "diffDisp =",
+            "why": "find SAED compute"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "adb34e026f95514fb2dfc8315b0348e1b59b52fa2db167111eca1f2d9761f01a"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5W3HxhBariGyLYF5uvU",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 151,
+        "cache_read_input_tokens": 22921,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 151,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 123,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 3908,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01FCQR94L52jru2tRU1GhQuH",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 545,
+            "count": 90,
+            "why": "SAED computation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "cefcafe82a4a7c46dd960e2754d49d8816b01734aeb694a5d23df465e3682ddf"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5W3RswiH7dMUWk5iN6T",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 2208,
+        "cache_read_input_tokens": 23072,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2208,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 151,
+        "output_tokens_details": {
+          "thinking_tokens": 23
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 9346,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_011t8jergm3AQGdQuzV9a5Jc",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 455,
+            "count": 90,
+            "why": "SAED exit wave construction"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "1fbcafae006f5b6a9fd80b7839078b51a041f9d21b000c1a829d723382716bae"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5W3e2CLeh5Lr2j3qSNJ",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 2389,
+        "cache_read_input_tokens": 25280,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2389,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 124,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 9749,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_017vjG4ijhAnTTg6tVWygb7m",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 395,
+            "count": 62,
+            "why": "SAED main computation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "2f19b07d3353d520105ede09808ce45d7dc3c25e8b55516242821fc5500b397f"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5W3msivtGQwGzUXkLym",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 1661,
+        "cache_read_input_tokens": 27669,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1661,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 365,
+        "output_tokens_details": {
+          "thinking_tokens": 160
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 10578,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_013r4sJRbwSgygQV5fZtjkzW",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "export function transmission",
+            "why": "check transmission function"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_019PZ4osFKUaKUTD4yubKomb",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 449,
+            "count": 10,
+            "why": "rest of kinematic loop"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "c6785c9870f24d5e1ab02e4e24f5d41b911fff2cbcfb6fb24e08886aa68f7faa"
+    }
+  ],
+  "turns": [
+    {
+      "round": 1,
+      "tool_id": "toolu_01FLKrfxPP1AuAqhsFzMAovn",
+      "request": {
+        "query": "zone_axis",
+        "why": "find diffraction pattern code",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/scripting.js:45   zone_axis: '[u, v, w] of the crystal along the beam (SrTiO₃, Au, Si, perovskites), or None for the specimen as built',",
+          "js/scripting.js:103   if (a.zone_axis !== undefined) { const z = a.zone_axis; if (z !== null && !(Array.isArray(z) && z.length === 3 && z.every((v) => Number.isInteger(+v)) && z.some((v) => +v !== 0))) throw "
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "tool_id": "toolu_01V1sZQMvxEaovBsjTwQicBx",
+      "request": {
+        "query": "bloch",
+        "why": "find dynamical scattering",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/lorentz.js:31 K the spins twist into 70 nm helices; a field along the beam turns them into a hexagonal lattice of Bloch skyrmions, and a stronger field aligns them all.' },"
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "tool_id": "toolu_016hnZAgXRAjrhAfCNDLv6eA",
+      "request": {
+        "query": "multislice",
+        "why": "find dynamical scattering",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/abtem.js:3 // a reference multislice simulation and get the result back in TEM-view's own data format.",
+          "js/abtem.js:30 export function abtemRequest(S, sim, { preset = 'quick', algorithm = 'multislice', seed = 0 } = {}) {",
+          "js/abtem.js:74     run: { algorithm: probe && m !== 'cbed' ? algorithm : 'multislice', seed },",
+          "js/abtem.js:124     <p>Send the microscope's current state to <b>abTEM</b>, an open-source multislice code by Jacob Madsen and Toma Susi, and get back the",
+          "js/abtem.js:143 equest(S, ctx.sim, { preset: S._abPreset ?? 'quick', algorithm: $('#abPrism')?.checked ? 'prism' : 'multislice' });",
+          "js/explain.js:332       mptycho: '<b>Multislice ptychography</b>: the specimen is treated as a stack of thin slices, with the wave Fresnel-propagated from one to the next, exactly as the patterns here were simulated (",
+          "js/gpu.js:5 //   g.fdScan(job)                           4D-STEM multislice (transmit × propagate, far field), a batch of probe",
+          "js/gpu.js:47 // multislice pieces: a batch of n × n waves (one per probe position)",
+          "js/gpu.js:257 // ---------------------------------------------------------------- 4D-STEM multislice (kernels.fdStep)",
+          "js/kernels.js:77 // ---------------------------------------------------------------- 4D-STEM forward multislice",
+          "js/kernels.js:84 // one probe position: multislice through the K slices and the far field, as intensities into out (n4², centred)",
+          "js/kernels.js:268 // ---------------------------------------------------------------- multislice ePIE (MS-ePIE / 3PIE)",
+          "js/main.js:448  && S.gpu !== 'off' ? 'Precessed scans (SPED) run in JavaScript: the GPU kernels do the unprecessed multislice.' : ''}`;",
+          "js/main.js:772 , 'Disk (DF)'], ['dpc', 'DPC'], ['com', 'Center of mass'], ['ptycho', 'Ptychography'], ['mptycho', 'Multislice ptycho'], ['orient', 'Orientation'], ['phase', 'Phase map']] },",
+          "js/main.js:1324 n', com: 'Center-of-mass · electric field', ptycho: 'Ptychography · reconstructed phase', mptycho: 'Multislice ptychography · slice phases', orient: 'Orientation map (template matching)', phase: 'Phase map (crystal / amorphous / vacuum)' })[S.vdet], 'Direct electron detector · pa",
+          "js/narration.js:13 Ptychography goes further, solving for the specimen's full phase from the overlapping patterns. And multislice ptychography slices the specimen in depth, recovering what single-slice methods blur together.`,",
+          "js/narration.js:57 rgest scattering angle recorded, not by the aperture, so it can exceed twice the convergence angle. Multislice ptychography represents the specimen as a stack of thin transmission functions joined by Fresnel propagators, and back-propagates each update through the stack. Its dept",
+          "js/render2d.js:823       label(ctx, `${ms ? `multislice (${f.K} × ${(f.dz / 10).toFixed(1)} nm)` : 'single-slice'} ePIE · iteration ${T.iter}${T.iter < maxIt ? ` · ${Math.round((100 * T.k) / (N * N))}%` : ' · done'}`, 10 * dp",
+          "js/render2d.js:958   // multislice: one reconstructed phase image per slice, entrance to exit",
+          "js/resources.js:20 // a quick benchmark: the median time of a 256 × 256 complex FFT (the kernel behind multislice, 4D-STEM and SPA)",
+          "js/scripting.js:264 / the current state as an abTEM request (tools/abtem-bridge): preset quick|standard|full, algorithm multislice|prism",
+          "js/scripting.js:265   abtem_request({ preset = 'quick', algorithm = 'multislice', seed = 0 } = {}) {"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01AFjQzVQ8ALzJUX8ktvvHVY",
+      "request": {
+        "query": "pattern",
+        "why": "find SAED pattern computation",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/abtem.js:17 'STEM (annular detector)', '4d': '4D-STEM datacube', diff: 'selected-area diffraction', cbed: 'CBED pattern' };",
+          "js/abtem.js:203   const key = ['image', 'pattern', 'virtual_image'].find((k) => files[`${k}.npy`]);",
+          "js/abtem.js:209   const log = key === 'pattern', scale = (d) => (log ? d.map((x) => Math.log1p(x * 1e4)) : d);",
+          "js/acquire.js:39  above the detector image, or the <kbd>I</kbd> key) to record what the detector shows: the image or pattern, its data and the settings used.</p>';",
+          "js/analyze.js:63       const p = data.arrays.pattern, kPerPx = data.meta.calibration.k_per_px_invA;",
+          "js/calibrate.js:155   // 2) refine defocus and astigmatism together (pattern search on df, A1·cos2φ, A1·sin2φ), from each defocus",
+          "js/calibrate.js:331 // ---------------------------------------------------------------- ring pattern → camera length and ellipticity",
+          "js/calibrate.js:411 // Synthetic polycrystalline ring pattern of a standard (for trying the camera-length fit without data).",
+          "js/calibrate.js:426 // A pattern recorded through vacuum (or the central disk of any pattern): its radius in pixels for a known",
+          "js/calibui.js:196     <p>A ring pattern of a <b>polycrystalline standard</b> (evaporated gold or aluminum). Matching its rings to the known spacings gives the true <b>camera length</b>, which also sets the STEM d",
+          "js/calibui.js:197     ${fileRow('Pattern (.mrc, .npy, .png, .tif)', '.mrc,.mrcs,.npy,.png,.jpg,.jpeg,.tif,.tiff', 'Use a simulated mystery instrument')}",
+          "js/calibui.js:205 , ellipAng: mys.ellipAng }), w: W, h: W, pixMM, Lnom: L, kV: S.kV, std: 'Au', name: 'simulated ring pattern of an evaporated gold standard', source: 'simulated', truth: `camera length ×${mys.camLCal}, ellipticity ${mys.ellip} at ${mys.ellipAng}°` };",
+          "js/calibui.js:231     <p>A pattern recorded <b>through vacuum</b> (or the central disk of any pattern) with a known convergence semi-angle. The disk's radius in pixels gives the true <b>milliradians per pixe",
+          "js/calibui.js:232     ${fileRow('Pattern (.mrc, .npy, .png, .tif)', '.mrc,.mrcs,.npy,.png,.jpg,.jpeg,.tif,.tiff', 'Use a simulated mystery instrument')}",
+          "js/calibui.js:239     data.disk = { data: img, w: n, h: n, alpha: a, nom: nomS, name: 'simulated vacuum pattern (bright-field disk)', source: 'simulated', truth: `camera length ×${cl}` };",
+          "js/components.js:45 n C2 changes slightly. α is calibrated by measuring the <b>bright-field disk diameter</b> in a CBED pattern against a known Bragg spacing: α = θ<sub>B</sub> × (disk radius / spot spacing).',",
+          "js/components.js:70 is</b> at every position (a telecentric scan). Descan coils below the specimen keep the diffraction pattern stationary on the detector, which is critical for 4D-STEM.',",
+          "js/components.js:93 >total</sub>/I<sub>0</sub>) or from CBED Kossel–Möllenstedt fringes. Orientation comes from Kikuchi patterns; dose is logged in e⁻/Å².',",
+          "js/components.js:147 here every electron leaving the sample in the same direction meets at one point: the <b>diffraction pattern</b>.',",
+          "js/components.js:151     limits: 'Descan errors move the pattern as the probe scans, which is critical for DPC and 4D-STEM.',",
+          "js/components.js:156 the first image plane and limits <b>which region of the specimen</b> contributes to the diffraction pattern.',",
+          "js/components.js:177 attice fringes at high mag. Camera length is calibrated with a <b>polycrystalline Au or Al</b> ring pattern. Image-versus-diffraction rotation is calibrated with MoO₃ crystals.',"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01VQTaEWVKjq1J4to2AngEJK",
+      "request": {
+        "query": "Doyle",
+        "why": "find scattering factors",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": []
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_012exGqysumqasKYJd4yKStX",
+      "request": {
+        "query": "extinction",
+        "why": "dynamical effect",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/analyze.js:34 // allowed reflections (Å) of each specimen: structure-factor extinctions applied (fcc, diamond, perovskite)",
+          "js/explain.js:125 l <b>Kossel–Möllenstedt fringes</b> whose spacing measures the specimen <b>thickness</b> and the <b>extinction distance</b>. The disks’ symmetry gives the crystal’s <b>point and space group</b>. The fine dark lines in the central disk are <b>HOLZ lines</b> from higher-order Laue ",
+          "js/explain.js:128 sk radius'], ['Fitted thickness', f ? `${(f.t / 10).toFixed(1)} nm` : '—', `true ${S.thick} nm`], ['Extinction distance', f ? `${(f.xi / 10).toFixed(0)} nm` : '—', 'from the same fit']],",
+          "js/narration.js:58 . In practice electrons scatter many times, coupling the beams dynamically over a length called the extinction distance. Kikuchi lines come from electrons that were first scattered inelastically and diffusely, then Bragg diffracted. They sit at plus and minus the Bragg angle abou",
+          "js/narration.js:59 quared of pi t times the effective excitation error, the square root of s squared plus one over the extinction distance squared. These are the Kossel–Möllenstedt fringes. Plotting the fringe positions, s over n all squared, against one over n squared gives a straight line, whose ",
+          "js/physics.js:125 // damped by a Debye–Waller factor (B ≈ 0.4 Å²). Adequate for trends, extinction distances and HOLZ visibility.",
+          "js/physics.js:136 // Extinction distance (Å), two-beam theory: ξ_g = π V_c / (λ γ F_g), calibrated to Au(111) ≈ 18 nm at 200 kV.",
+          "js/physics.js:137 export const extinction = (cr, F, kV) => (3.7 * cr.Vc) / (wavelength(kV) * gammaOf(kV) * Math.max(F, 1e-6));",
+          "js/sim.js:559     // crystal reflections: their extinction distance and FFT peak over each spot's footprint",
+          "js/techniques.js:223 z) => { const F = z.F * dw(z.g); return { ...z, F, gx: z.gx / sc, gy: z.gy / sc, g: z.g / sc, xi: P.extinction(B.cr, F, S.kV) }; });"
+        ]
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_01RhZRkys2AJw1Rcpsz5Z1C4",
+      "request": {
+        "query": "mode === 'diff'",
+        "why": "find diffraction mode sim",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/explain.js:439   if (S.mode === 'diff') rows.push(['Camera constant λL', `${(o.lam * S.camL).toFixed(1)} Å·mm`]);",
+          "js/main.js:1895     if (S.mode === 'diff' || S.mode === 'ronch') {",
+          "js/main.js:1910     if (S.mode === 'diff') { e.preventDefault(); set('camL', clamp(S.camL * Math.pow(1.0015, -e.deltaY), 80, 2000), 'camL'); return; }",
+          "js/main.js:2081       if ((S.mode === 'tem' || S.mode === 'diff') && S.camera === 'screen') { scene.screenTex.image = mainCv; scene.screenTex.needsUpdate = true; }",
+          "js/main.js:2082       if (((S.mode === 'tem' || S.mode === 'diff') && S.camera === 'ded') || ['ronch', 'cbed', 'oah', 'ilh', 'ltem', 'lstem'].includes(S.mode)) { scene.camTex.image = mainCv; scene.camTex.needsUpdate = true; }",
+          "js/sim.js:1520       const stop = this.S.mode === 'diff' && this.S.beamStop;"
+        ]
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_01FKtnarF8PxhAxZdMxnM9zt",
+      "request": {
+        "query": "saed",
+        "why": "SAED code",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/connect.js:14 const MODE_NAMES = { tem: 'TEM', stem: 'STEM', '4d': '4D-STEM', diff: 'SAED', cbed: 'CBED', eds: 'EDS', eels: 'EELS' };",
+          "js/registry.js:15   { id: 'diff', name: 'SAED', sub: 'selected-area diffraction', group: 'Diffraction', family: 'tem', key: '4', caps: ['diffraction'] },",
+          "js/scripting.js:46   precession_mrad: 'precession semi-angle φ in mrad, 0 for off (SAED, CBED)', precession_steps: 'azimuth steps around the cone', descan_error_pct: 'descan error, % of φ',",
+          "js/state.js:35   // precession (modifier ped, on SAED and CBED): on/off, cone semi-angle φ (mrad), azimuth steps, descan error (% of φ)",
+          "js/techniques.js:313 ? Math.min(ped.steps, 12) : 0; // 12 azimuths are enough for disks and HOLZ lines (spots need more: SAED)",
+          "js/voice.js:20   ['diff', /\\b(saed|diffraction|selected\\s*area)\\b/],",
+          "js/voice.js:40 const MODE_NAMES = { tem: 'TEM', stem: 'STEM', '4d': '4D-STEM', diff: 'SAED', cbed: 'CBED', eds: 'EDS', eels: 'EELS', ronch: 'Ronchigram', oah: 'off-axis holography', ilh: 'in-line holography', ltem: 'Lorentz TEM', lstem: 'Lorentz STEM' };",
+          "js/voice.js:197 const EXTRA = ['tem', 'stem', 'eels', 'eds', 'saed', 'cbed', 'ronchigram', 'holography', 'diffraction', 'graphene', 'gold', 'silicon', 'titanate', 'strontium', 'protein', 'mof',"
+        ]
+      }
+    },
+    {
+      "round": 4,
+      "tool_id": "toolu_011tezhpdtbQNvm5hmQAfPpz",
+      "request": {
+        "file": "js/sim.js",
+        "start": 1490,
+        "count": 55,
+        "why": "diffraction rendering region",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "1490   resetSingle() {\n1491     if (this.single) this.single = { hits: null, count: 0, t: 0, cdf: null, key: null, recent: [] };\n1492   }\n1493   startSingle(on) {\n1494     this.single = on ? { hits: null, count: 0, t: 0, cdf: null, key: null, recent: [] } : null;\n1495   }\n1496   singleTarget() {\n1497     const S = this.S;\n1498     if (S.mode === '4d') {\n1499       const f = this.fd;\n1500       if (!f || !f.done) return null;\n1501       const arr = this.cbedAt(S.fdSel >= 0 ? S.fdSel : f.done - 1);\n1502       return { arr, w: f.n4, h: f.n4, key: `4d${S.fdSel}` };\n1503     }\n1504     if (S.mode === 'eds' || S.mode === 'eels' || S.mode === 'ilh') return null;\n1505     return this.main ? { ...this.main, key: S.mode + this.version } : null;\n1506   }\n1507   stepSingle(dt) {\n1508     const sg = this.single;\n1509     if (!sg) return;\n1510     const tg = this.singleTarget();\n1511     if (!tg) return;\n1512     if (!sg.cdf || sg.w !== tg.w || sg.src !== tg.arr) {\n1513       const cdf = new Float64Array(tg.w * tg.h);\n1514       let s = 0, mn = Infinity;\n1515       for (let i = 0; i < cdf.length; i++) mn = Math.min(mn, tg.arr[i]);\n1516       if (this.S.mode === 'tem' || (this.S.mode === 'stem' && this.stemImg?.type === 'BF')) mn = 0;\n1517       else if (this.S.mode === 'stem') mn = mn * 0.6;\n1518       else mn = 0;\n1519       // a beam stop physically blocks the direct beam, so those electrons never reach the camera\n1520       const stop = this.S.mode === 'diff' && this.S.beamStop;\n1521       for (let i = 0; i < cdf.length; i++) {\n1522         let v = Math.max(0, tg.arr[i] - mn);\n1523         if (stop) { const x = (i % tg.w) - tg.w / 2, y = ((i / tg.w) | 0) - tg.h / 2; if (Math.hypot(x, y) < 5 || (y > 0 && Math.abs(x) < 2)) v = 0; }\n1524         s += v; cdf[i] = s;\n1525       }\n1526       sg.cdf = cdf; sg.w = tg.w; sg.h = tg.h; sg.src = tg.arr;\n1527       if (!sg.hits || sg.hits.length !== cdf.length) { sg.hits = new Float32Array(cdf.length); sg.count = 0; sg.t = 0; }\n1528     }\n1529     sg.t += dt;\n1530     const want = Math.min(6000, Math.floor(1 + 0.6 * Math.pow(sg.t, 2.4)));\n1531     const cdf = sg.cdf, tot = cdf[cdf.length - 1];\n1532     if (!tot) return;\n1533     sg.recent = [];\n1534     for (let k = 0; k < want; k++) {\n1535       const r = Math.random() * tot;\n1536       let lo = 0, hi = cdf.length - 1;\n1537       while (lo < hi) { const mid = (lo + hi) >> 1; if (cdf[mid] < r) lo = mid + 1; else hi = mid; }\n1538       sg.hits[lo] += 1; sg.count++;\n1539       if (k < 40) sg.recent.push(lo);\n1540     }\n1541     this.version++;\n1542   }\n1543 \n1544   // ------------------------------------------------------------ main update"
+      }
+    },
+    {
+      "round": 4,
+      "tool_id": "toolu_01QYddnN1bd45wsUT1MAdZuc",
+      "request": {
+        "file": "js/physics.js",
+        "start": 115,
+        "count": 40,
+        "why": "structure factor/ extinction",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "115   const n = (v) => { const l = Math.hypot(...v); return v.map((x) => x / l); };\n116   c.x = n(c.xAx); c.y = n(c.yAx);\n117   c.z = [c.x[1] * c.y[2] - c.x[2] * c.y[1], c.x[2] * c.y[0] - c.x[0] * c.y[2], c.x[0] * c.y[1] - c.x[1] * c.y[0]];\n118   c.Vc = c.a ** 3;\n119   if (c.twoD) { // hexagonal net, one layer 3.35 Å thick\n120     c.b = reciprocal([c.a, 0], [c.a / 2, (c.a * Math.sqrt(3)) / 2]);\n121     c.Vc = ((c.a * c.a * Math.sqrt(3)) / 2) * 3.35;\n122   }\n123 }\n124 // Electron scattering factor (Å): screened core at low s plus the Mott–Bethe ~Z/s² tail at high s,\n125 // damped by a Debye–Waller factor (B ≈ 0.4 Å²). Adequate for trends, extinction distances and HOLZ visibility.\n126 export const fElec = (Z, s) => (0.3 * Math.pow(Z, 0.8) * Math.exp(-3.5 * s * s) + (0.0239 * Z) / (s * s + 1)) * Math.exp(-0.4 * s * s);\n127 export function structF(cr, h, k, l, scale = 1) {\n128   const a = cr.a * scale, s = cr.twoD ? Math.hypot(...zoneG(cr, h, k, 0, scale)) / 2 : Math.hypot(h, k, l) / (2 * a);\n129   let re = 0, im = 0;\n130   for (const [x, y, z, Z] of cr.basis) {\n131     const f = fElec(Z, s), p = 2 * Math.PI * (h * x + k * y + l * z);\n132     re += f * Math.cos(p); im += f * Math.sin(p);\n133   }\n134   return Math.hypot(re, im);\n135 }\n136 // Extinction distance (Å), two-beam theory: ξ_g = π V_c / (λ γ F_g), calibrated to Au(111) ≈ 18 nm at 200 kV.\n137 export const extinction = (cr, F, kV) => (3.7 * cr.Vc) / (wavelength(kV) * gammaOf(kV) * Math.max(F, 1e-6));\n138 // Reciprocal vector of hkl in the zone frame (gx, gy in-plane, gz along the beam), before grain rotation.\n139 export function zoneG(cr, h, k, l, scale = 1) {\n140   if (cr.twoD) return [(h * cr.b[0][0] + k * cr.b[1][0]) / scale, (h * cr.b[0][1] + k * cr.b[1][1]) / scale, 0];\n141   const a = cr.a * scale, G = [h / a, k / a, l / a];\n142   const d = (u) => G[0] * u[0] + G[1] * u[1] + G[2] * u[2];\n143   return [d(cr.x), d(cr.y), d(cr.z)];\n144 }\n145 \n146 // ---------------------------------------------------------------- elements\n147 export const EL = [\n148   { sym: 'C', Z: 6, name: 'Carbon', color: '#b5bfcc' },\n149   { sym: 'O', Z: 8, name: 'Oxygen', color: '#ff7d7d' },\n150   { sym: 'Si', Z: 14, name: 'Silicon', color: '#5cb4ff' },\n151   { sym: 'Si', key: 'SiOx', Z: 14, name: 'Silicon in oxide', color: '#a7d6ff', pseudo: true },\n152   { sym: 'Ti', Z: 22, name: 'Titanium', color: '#c99bff' },\n153   { sym: 'Sr', Z: 38, name: 'Strontium', color: '#5fe3a8' },\n154   { sym: 'Au', Z: 79, name: 'Gold', color: '#ffcf5a' },"
+      }
+    },
+    {
+      "round": 5,
+      "tool_id": "toolu_01BEYgJzfJkurxYPNnY8QY8c",
+      "request": {
+        "query": "atoms",
+        "why": "find atom-based diffraction (FFT of exit wave)",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/abtem.js:56     const A = sp.atoms, half = fovA / 2 + 12, atoms = [];",
+          "js/abtem.js:59       atoms.push([+A.x[i].toFixed(3), +A.y[i].toFixed(3), A.g[i] * 3.35, P.EL[A.e[i]].Z]);",
+          "js/abtem.js:61     recipe.atoms = atoms;",
+          "js/abtem.js:215   if (st) st.textContent = `Done: ${meta.abtem.atoms.toLocaleString()} atoms, sampling ${meta.abtem.sampling_A.toFixed(3)} Å, ${meta.abtem.algorithm}.`;",
+          "js/analyze.js:147       if (!e || e.none) throw new Error('3D ED needs a crystal or a structure of atoms (load an XYZ or CIF)');",
+          "js/bundle.js:62   try { // the specimen's 3D model as the structure viewer builds it (atoms; amorphous layers are described in job.json)",
+          "js/bundle.js:63  `TEM-view specimen ${S.spec}: ${st.name ?? ''}${st.truncated ? ` (first ${st.count} of ${st.total} atoms)` : ''} (Å; beam along −z)`];",
+          "js/components.js:139 temperature changes in milliseconds and the specimen drifts far less than in a furnace-type holder. Atoms vibrate more (u_rms ∝ √T when hot), which weakens high-order diffraction through the Debye–Waller factor, adds thermal-diffuse scattering, and blurs atomic columns slightly. ",
+          "js/components.js:211 to a small TEM illumination aperture. An annular version collecting the outer rim (ABF) shows light atoms such as O, N and Li.',",
+          "js/ed3d.js:170 a structure with no lattice (amorphous, molecular): the frame is the kinematical diffraction of its atoms",
+          "js/environment.js:18 // window membranes: projected-potential material (physics.js MAT), atoms per Å³, mean Z, Z^1.7 per atom (HAADF),",
+          "js/environment.js:75 // EDS: the windows' atoms per Å² by element (to weigh their lines against the specimen's)",
+          "js/environment.js:76 export function windowAtoms(S, liq = null) {",
+          "js/environment.js:80   if (g) for (const [Z, el] of GAS.GASES[g.cell.gas].atoms) if (Z > 1) out[el] = (out[el] ?? 0) + g.col.N; // the gas's atoms (no H line)",
+          "js/explain.js:28       body: `A broad, parallel electron wave floods the specimen. Atoms hardly absorb electrons; instead they <b>shift the phase</b> of the wave passing through them. The objective lens turns those invisible phase shifts into light and dark by re",
+          "js/explain.js:72       title: 'Atoms that <em>glow in X-rays</em>',",
+          "js/explain.js:116           : [['Specimen', 'no atoms', 'choose a crystal or load an XYZ / CIF']],",
+          "js/explain.js:199   const heal = spec.twoD && T > 750 ? ' Hot graphene heals: vacancies fill with carbon from adatoms, and hydrocarbon contamination has desorbed (above ~450 K).' : spec.twoD && T > 450 ? ' The hydrocarbon contamination has desorbed from the hot graphene.' : '';",
+          "js/explain.js:206   return [H[0], `${H[1]} Specimen now <b>${fT(T)}</b> (${Math.round(T - 273.15)} °C). Atoms vibrate with u_rms ≈ <b>${u} Å</b>${T < 30 ? ', almost only zero-point motion' : ''}: this broadens each atom, weakens high-order diffraction (Debye–Waller factor) and ${th.u",
+          "js/explain.js:221 You are above the knock-on threshold for carbon.${spec.twoD ? ' Watch the graphene: in TEM or STEM, atoms are being sputtered and holes grow.' : ''}${spec.beamSensitive ? ` For ${spec.short} the danger is radiolysis, not knock-on: the critical dose is now ${sim.critDose().toFixed",
+          "js/explain.js:230 Near <b>Scherzer defocus (${f1(o.sch)} nm, underfocus)</b> a broad band transfers with one sign, so atoms look consistently dark.` : `With <b>negative C<sub>s</sub></b> the optimum flips to <b>overfocus (${sgn(o.sch)} nm)</b>: negative-C<sub>s</sub> imaging (NCSI). The transfer r",
+          "js/explain.js:250       ABF: 'Annular bright field is the outer rim of the bright-field disk. It’s sensitive to light atoms, so <b>oxygen</b> columns appear as dark dots next to the heavy ones.',"
+        ]
+      }
+    },
+    {
+      "round": 5,
+      "tool_id": "toolu_01XKpW4aYEMzcmBAtoTaagwE",
+      "request": {
+        "query": "diffPattern",
+        "why": "find diffraction function",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": []
+      }
+    },
+    {
+      "round": 6,
+      "tool_id": "toolu_01EAATjXZKbern1jkP5pWTms",
+      "request": {
+        "query": "structF(",
+        "why": "uses of structure factor in sim",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/ed3d.js:40     const F = P.structF(cr, h, k, l);",
+          "js/physics.js:127 export function structF(cr, h, k, l, scale = 1) {",
+          "js/techniques.js:182         const F = P.structF(cr, h, k, 0);",
+          "js/techniques.js:190       if (g[2] > 1e-6 && g[2] < H && P.structF(cr, h, k, l) > 0.01) H = g[2];",
+          "js/techniques.js:198         const F = P.structF(cr, h, k, l);",
+          "js/techniques.js:201         const F = P.structF(cr, h, k, l);",
+          "js/zone.js:44     if (!(h || k || l) || h * cr.zone[0] + k * cr.zone[1] + l * cr.zone[2] !== 0 || P.structF(cr, h, k, l) < 0.05) continue;"
+        ]
+      }
+    },
+    {
+      "round": 6,
+      "tool_id": "toolu_01CkJSsMQmUxAMdUHhgknrHZ",
+      "request": {
+        "query": "xi",
+        "why": "extinction usage in intensity",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "error": "Specify a more precise query"
+      }
+    },
+    {
+      "round": 7,
+      "tool_id": "toolu_01NbgQbSBWdcaymZXAp1BNAs",
+      "request": {
+        "file": "js/techniques.js",
+        "start": 170,
+        "count": 55,
+        "why": "reflection list and intensities",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "170 export class CBED {\n171   constructor(sim) { this.sim = sim; this.stale = true; }\n172   // Reflection lists are built once per crystal (unstrained); strain and voltage only rescale and re-filter them.\n173   base(spec) {\n174     const bid = spec.zoneKey ?? spec.id; // a zone-axis crystal brings its own rotated table\n175     if (this._base?.id === bid) return this._base;\n176     const cr = spec.cryst ?? P.CRYST[spec.id], zolz = [], folz = [];\n177     if (cr.twoD) {\n178       // a single atomic layer: reflections are continuous rods along the beam, so there are no HOLZ layers\n179       for (let h = -9; h <= 9; h++) for (let k = -9; k <= 9; k++) {\n180         const g = P.zoneG(cr, h, k, 0), g2 = Math.hypot(g[0], g[1]);\n181         if (!g2 || g2 > 2.2) continue;\n182         const F = P.structF(cr, h, k, 0);\n183         if (F > 0.05) zolz.push({ h, k, l: 0, gx: g[0], gy: g[1], g: g2, F });\n184       }\n185       return (this._base = { id: bid, cr, zolz, folz, H: Infinity });\n186     }\n187     let H = Infinity;\n188     for (let h = -4; h <= 4; h++) for (let k = -4; k <= 4; k++) for (let l = -4; l <= 4; l++) {\n189       const g = P.zoneG(cr, h, k, l);\n190       if (g[2] > 1e-6 && g[2] < H && P.structF(cr, h, k, l) > 0.01) H = g[2];\n191     }\n192     const gMax = Math.sqrt((2 * H) / P.wavelength(300)) + 1.2, gMin = Math.sqrt((2 * H) / P.wavelength(60)) - 1.2;\n193     const hm = Math.ceil(gMax * cr.a * 1.5) + 1;\n194     for (let h = -hm; h <= hm; h++) for (let k = -hm; k <= hm; k++) for (let l = -hm; l <= hm; l++) {\n195       const g = P.zoneG(cr, h, k, l), g2 = Math.hypot(g[0], g[1]);\n196       if (Math.abs(g[2]) < 1e-6) {\n197         if (g2 === 0 || g2 > 2.2) continue;\n198         const F = P.structF(cr, h, k, l);\n199         if (F > 0.05) zolz.push({ h, k, l, gx: g[0], gy: g[1], g: g2, F });\n200       } else if (Math.abs(g[2] - H) < 1e-6 && g2 > Math.min(gMin, 2) && g2 < gMax) {\n201         const F = P.structF(cr, h, k, l);\n202         if (F > 0.02) folz.push({ h, k, l, gx: g[0], gy: g[1], g: g2, F });\n203       }\n204     }\n205     // a doubled cell (SrTiO₃ below 105 K) adds a half-order Laue zone: superlattice reflections ½(odd odd odd)\n206     const half = [];\n207     if (spec.phase && 'sl' in spec.phase) {\n208       const H2 = H / 2, g0 = Math.sqrt((2 * H2) / P.wavelength(60)) - 1.2, g1 = Math.sqrt((2 * H2) / P.wavelength(300)) + 1.2, m = Math.ceil(g1 * cr.a) + 1;\n209       for (let h = -m - 0.5; h <= m; h++) for (let k = -m - 0.5; k <= m; k++) {\n210         const g = P.zoneG(cr, h, k, 0.5), g2 = Math.hypot(g[0], g[1]);\n211         if (Math.abs(g[2] - H2) < 1e-6 && g2 > g0 && g2 < g1) half.push({ h, k, l: 0.5, gx: g[0], gy: g[1], g: g2, F: P.fElec(8, g2 / 2) });\n212       }\n213     }\n214     return (this._base = { id: bid, cr, zolz, folz, H, half });\n215   }\n216   lists() {\n217     // strain = the set strain plus thermal expansion; Debye–Waller: F·exp(−ΔB·s²), B = 8π²⟨u²⟩ relative to 293 K\n218     const sim = this.sim, S = sim.S, spec = sim.spec, th = sim.thermal(), sc = 1 + sim.strainPct() / 100, lam = sim.lam;\n219     const sl = spec.phase?.sl ?? 0, key = [spec.zoneKey ?? spec.id, sc, S.kV, th.u2r, sl].join('|');\n220     if (this._key === key) return this._lists;\n221     const dw = (g) => Math.exp(-0.4 * (th.u2r - 1) * (g / 2) ** 2);\n222     const B = this.base(spec), H = B.H / sc, GH = Math.sqrt((2 * H) / lam);\n223     const zolz = B.zolz.map((z) => { const F = z.F * dw(z.g); return { ...z, F, gx: z.gx / sc, gy: z.gy / sc, g: z.g / sc, xi: P.extinction(B.cr, F, S.kV) }; });\n224     const layers = [];"
+      }
+    },
+    {
+      "round": 7,
+      "tool_id": "toolu_016y9hCtZGx2zL5Hku6p4gwr",
+      "request": {
+        "file": "js/techniques.js",
+        "start": 225,
+        "count": 50,
+        "why": "SAED rendering",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "225     for (const o of B.folz) {\n226       const g = o.g / sc;\n227       if (Math.abs(g - GH) > 1.1) continue;\n228       layers.push({ ...o, F: o.F * dw(o.g), gx: o.gx / sc, gy: o.gy / sc, g, d: (H - (lam * (g * g + H * H)) / 2) / g });\n229     }\n230     const Fm = Math.max(1e-6, ...layers.map((x) => x.F));\n231     for (const x of layers) x.w = x.F / Fm;\n232     if (sl && B.half?.length) { // weak superlattice lines, growing with the octahedral rotation\n233       const H2 = H / 2, G2 = Math.sqrt((2 * H2) / lam), sup = B.half.map((o) => ({ ...o, g: o.g / sc })).filter((o) => Math.abs(o.g - G2) < 1.1);\n234       const Fh = Math.max(1e-6, ...sup.map((o) => o.F));\n235       for (const o of sup) layers.push({ ...o, gx: o.gx / sc, gy: o.gy / sc, d: (H2 - (lam * (o.g * o.g + H2 * H2)) / 2) / o.g, w: 0.55 * sl * (o.F / Fh) });\n236     }\n237     this._key = key;\n238     this._lists = { zolz, holz: layers.filter((x) => x.w > 0.08), H, GH };\n239     return this._lists;\n240   }\n241   compute() {\n242     const sim = this.sim, S = sim.S, spec = sim.spec, lam = sim.lam, t = spec.fixedT ?? S.thick * 10;\n243     if (spec.noCBED) { // a MOF is amorphized long before a focused-probe pattern can be recorded\n244       const W = 256, a0 = sim.alpha(), span = a0 * 1.3, out = new Float32Array(W * W);\n245       for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) { const tx = ((i + 0.5) / W * 2 - 1) * span, ty = ((j + 0.5) / W * 2 - 1) * span; if (Math.hypot(tx, ty) <= a0) out[j * W + i] = 0.9; }\n246       this.disp = { arr: out, W, span, a: a0, lac: S.cbedKind === 'lacbed', grainC: -1, noCBED: true };\n247       this.fit = null; this.rot = []; this.stale = false;\n248       return;\n249     }\n250     const L = this.lists(), lac = S.cbedKind === 'lacbed', a = sim.alpha();\n251     const W = lac ? 200 : 256, span = lac ? a * 1.12 : Math.max(a * 1.3, 0.022 * (1000 / (S.camL * S.profile.camLCal)));\n252     const tx0 = S.tiltX * DEG, ty0 = S.tiltY * DEG;\n253     const rotated = spec.grainRot.map((r) => {\n254       const c = Math.cos(r), s = Math.sin(r), rot = (o) => ({ ...o, gx: o.gx * c - o.gy * s, gy: o.gx * s + o.gy * c });\n255       const zolz = L.zolz.map(rot);\n256       return {\n257         zolz,\n258         near: zolz.filter((z) => z.g * lam < 2.6 * a + 0.004), // reflections whose Bragg lines fall inside the disk\n259         holz: L.holz.filter((o) => Math.abs(o.d) < span * 1.05).map(rot).map((o) => ({ ...o, ux: o.gx / o.g, uy: o.gy / o.g })),\n260       };\n261     });\n262     const Ig = (z, tx, ty) => {\n263       const s = -(z.gx * tx + z.gy * ty) - (lam * z.g * z.g) / 2, xs = z.xi * s;\n264       // far from the Bragg condition the fringes are finer than a pixel: use their average, ½/(ξs)²\n265       if (xs > 6 || xs < -6) return 0.5 / (xs * xs);\n266       const se = Math.sqrt(s * s + 1 / (z.xi * z.xi)), sn = Math.sin(Math.PI * t * se);\n267       return (sn * sn) / (z.xi * z.xi * se * se);\n268     };\n269     const lw = 0.00011;\n270     const I0 = (R, tx, ty) => {\n271       let v = 1;\n272       for (const z of R.near) v *= 1 - Ig(z, tx, ty);\n273       if (S.holz) for (const G of R.holz) {\n274         const dd = tx * G.ux + ty * G.uy - G.d;"
+      }
+    },
+    {
+      "round": 8,
+      "tool_id": "toolu_01Bhy5PuNNhujBw1zSXedNhW",
+      "request": {
+        "query": "camL",
+        "why": "find SAED sim code in sim.js",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/acquire.js:66   if (m === 'diff') return `${base}, camera length ${S.camL} mm, area ${S.sa} nm`;",
+          "js/calibrate.js:402   return { L: Lc, camLCal: Lc / Lnom, rings, ellip: e, ellipAng: ang, center: [cx, cy], prof: Array.from(prof), score: best.s, sectors: rs };",
+          "js/calibrate.js:434   return { r, center: [sx / n, sy / n], mradPx, camLCal: mradPxNom / mradPx, threshold: half };",
+          "js/calibui.js:198 'Detector pixel size (mm)', d?.pixMM ?? 0.1)}${num('cL', 'Nominal camera length (mm)', d?.Lnom ?? S.camL)}${num('cKV', 'Voltage (kV)', d?.kV ?? S.kV)}",
+          "js/calibui.js:203     const mys = { camLCal: +rnd(0.95, 1.05).toFixed(4), ellip: +rnd(0.005, 0.04).toFixed(4), ellipAng: Math.round(rnd(-90, 90)) };",
+          "js/calibui.js:204     const W = 512, pixMM = 0.1, L = S.camL;",
+          "js/calibui.js:205     data.rings = { data: synthRings({ W, pixMM, L: L * mys.camLCal, kV: S.kV, d: STANDARDS.Au.d, ellip: mys.ellip, ellipAng: mys.ellipAng }), w: W, h: W, pixMM, Lnom: L, kV: S.kV, std: 'Au', name: 'simulated ring pattern of an evaporated g",
+          "js/calibui.js:215 iffraction, STEM detectors, 4D-STEM, CBED) and the projector ellipticity.', () => ({ type: 'rings', camLCal: r.camLCal, ellip: r.ellip, ellipAng: r.ellipAng, source: d.source }));",
+          "js/calibui.js:217     ${table([['True camera length', `<b>${r.L.toFixed(1)} mm</b> (×${r.camLCal.toFixed(4)} of nominal)`], ['Camera constant λL', `${(P.wavelength(d.kV) * r.L).toFixed(2)} Å·mm`], ['Ellipticity', `${(r.ellip * 100).toFixed(2)} % at ${r.ellipAng.toFixed",
+          "js/calibui.js:249 the angular scale of 4D-STEM, CBED, the Ronchigram and the STEM detectors.', () => ({ type: 'disk', camLCal: r.camLCal, mradPx: r.mradPx, source: d.source }));",
+          "js/calibui.js:250 'True angular scale', `<b>${r.mradPx.toFixed(4)} mrad/px</b>`], ['Camera-length calibration', `×${r.camLCal.toFixed(4)}`]])}</div></div>${ap.html}`;",
+          "js/components.js:152 pe(S.detIn, S.detOut, S.alpha)} ${S.detIn}–${S.detOut} mrad`]] : [['Camera length', `${Math.round(S.camL)} mm`]]),",
+          "js/components.js:179     live: (S) => [['Camera constant λL', `${f1(lamOf(S) * S.camL)} Å·mm`]],",
+          "js/connect.js:21     convergence_mrad: S.mode === '4d' ? S.alpha4d : S.alpha, camera_length_mm: S.camL, objective_aperture: S.objAp,",
+          "js/explain.js:65           ['Camera constant', `${f1(o.lam * S.camL)} Å·mm`, 'λL, used to index patterns'],",
+          "js/explain.js:267     case 'camL': return ['Camera length', `<b>L = ${Math.round(S.camL)} mm.</b> The intermediate lens magnifies the diffraction pattern: a spot sits at R = λL/d from the center. Longer L spr",
+          "js/explain.js:312       if (c.rings) parts.push(`<b>Diffraction</b>: camera length ×${pr.camLCal.toFixed(4)} and ${(pr.ellip * 100).toFixed(2)} % ellipticity from a ring standard`);",
+          "js/explain.js:439   if (S.mode === 'diff') rows.push(['Camera constant λL', `${(o.lam * S.camL).toFixed(1)} Å·mm`]);",
+          "js/export.js:54 _step_A: f.step, detector_mrad_per_px: f.mradPx, detector_mrad_per_px_nominal: f.mradPx * S.profile.camLCal, positions_recorded: f.done });",
+          "js/export.js:63     Object.assign(cal, { k_per_px_invA: sim.diffDisp.kPerPx, camera_length_mm_nominal: S.camL, camera_length_mm_true: sim.camLTrue(), ellipticity: S.profile.ellip, ellipticity_axis_deg: S.profile.ellipAng });",
+          "js/main.js:709   { slider: 'camL', label: 'Camera length', min: 80, max: 6000, log: true, fmt: (v) => `${Math.round(v)} mm`, modes: 'diff cbed ed3d', show: () => S.mode !== 'cbed' || S.cbedKind === 'cbed', en",
+          "js/main.js:1397       else if (op.k === 'camL') { set('camL', Math.round(clamp(op.v, 80, 6000)), 'camL'); op.v = S.camL; }"
+        ]
+      }
+    },
+    {
+      "round": 9,
+      "tool_id": "toolu_012XEFNPFLQw2rmBxyfcMd7X",
+      "request": {
+        "query": "diffDisp =",
+        "why": "find SAED compute",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/sim.js:629     this.diffDisp = { arr: out, W, kPerPx };"
+        ]
+      }
+    },
+    {
+      "round": 10,
+      "tool_id": "toolu_01FCQR94L52jru2tRU1GhQuH",
+      "request": {
+        "file": "js/sim.js",
+        "start": 545,
+        "count": 90,
+        "why": "SAED computation",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "545   // cone, and descanned below the specimen, so each pattern is an average over N azimuths θ of the excitation\n546   // error s(θ) = ½λk² + k·(tilt + φ(cos θ, sin θ)). Each crystal reflection gets its two-beam intensity,\n547   //   I_g = sin²(πt·s_eff) / (ξ_g² s_eff²),   s_eff² = s² + ξ_g⁻²,\n548   // with ξ_g from the structure factors (CBED.lists); the FFT supplies the spot shapes and anything that is not a\n549   // crystal reflection (amorphous rings, defects), weighted kinematically. Averaging over the cone integrates\n550   // through each reflection's rocking curve, which damps the thickness (Pendellösung) oscillation and excites\n551   // reflections far from the Ewald sphere. A descan error leaves each azimuth's pattern shifted by δφ/λ, so\n552   // spots smear into small rings.\n553   precessDiff(re, im, I, n, dk, tEff, tx, ty, ped) {\n554     const S = this.S, spec = this.spec, lam = this.lam, t = spec.fixedT ?? S.thick * 10;\n555     const phi = ped.phi * 1e-3, N = ped.steps, del = ped.descan / 100;\n556     const A = new Float32Array(n * n);\n557     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const i = y * n + x; A[((y + n / 2) % n) * n + ((x + n / 2) % n)] = re[i] * re[i] + im[i] * im[i]; }\n558     const c0 = (n / 2) * n + n / 2, W2 = A[c0] || 1;\n559     // crystal reflections: their extinction distance and FFT peak over each spot's footprint\n560     let xiMap = null, pkMap = null;\n561     const crystal = !spec.poly && !spec.twoD && !!(spec.cryst ?? P.CRYST[spec.id]);\n562     if (crystal) {\n563       const L = this.cbed.lists(), rp = Math.max(2, Math.ceil(2 / (S.sa * 10 * dk)));\n564       xiMap = new Float32Array(n * n); pkMap = new Float32Array(n * n);\n565       for (const r of spec.grainRot) {\n566         const cr = Math.cos(r), sr = Math.sin(r);\n567         for (const z of L.zolz) {\n568           const gx = z.gx * cr - z.gy * sr, gy = z.gx * sr + z.gy * cr, px = Math.round(gx / dk + n / 2), py = Math.round(gy / dk + n / 2);\n569           if (px < rp || py < rp || px >= n - rp || py >= n - rp) continue;\n570           let pk = 0;\n571           for (let v = -rp; v <= rp; v++) for (let u = -rp; u <= rp; u++) if (u * u + v * v <= rp * rp) pk = Math.max(pk, A[(py + v) * n + px + u]);\n572           if (!(pk > 0)) continue;\n573           for (let v = -rp; v <= rp; v++) for (let u = -rp; u <= rp; u++) {\n574             if (u * u + v * v > rp * rp) continue;\n575             const j = (py + v) * n + px + u;\n576             if (!xiMap[j] || z.xi < xiMap[j]) { xiMap[j] = z.xi; pkMap[j] = pk; }\n577           }\n578         }\n579       }\n580     }\n581     const shift = (del * phi) / lam / dk, thr = 1e-12 * W2;\n582     for (let q = 0; q < N; q++) {\n583       const th = (2 * Math.PI * (q + 0.5)) / N, ct = Math.cos(th), st = Math.sin(th), ex = tx + phi * ct, ey = ty + phi * st, sx = shift * ct, sy = shift * st;\n584       for (let y = 0; y < n; y++) {\n585         const ky = (y - n / 2) * dk;\n586         for (let x = 0; x < n; x++) {\n587           const j = y * n + x, a = A[j];\n588           if (a < thr) continue;\n589           const kx = (x - n / 2) * dk, s = 0.5 * lam * (kx * kx + ky * ky) + kx * ex + ky * ey;\n590           let v;\n591           if (xiMap && xiMap[j]) { const xi = xiMap[j], se2 = s * s + 1 / (xi * xi), sn = Math.sin(Math.PI * t * Math.sqrt(se2)); v = ((a / pkMap[j]) * W2 * sn * sn) / (xi * xi * se2); }\n592           else v = j === c0 || !crystal ? a : a * Math.exp(-Math.pow(1.6 * tEff * s, 2));\n593           if (!sx && !sy) { I[j] += v; continue; }\n594           const fx = x + sx, fy = y + sy, x0 = Math.floor(fx), y0 = Math.floor(fy);\n595           if (x0 < 0 || y0 < 0 || x0 >= n - 1 || y0 >= n - 1) continue;\n596           const ax = fx - x0, ay = fy - y0, b = y0 * n + x0;\n597           I[b] += v * (1 - ax) * (1 - ay); I[b + 1] += v * ax * (1 - ay); I[b + n] += v * (1 - ax) * ay; I[b + n + 1] += v * ax * ay;\n598         }\n599       }"
+      }
+    },
+    {
+      "round": 11,
+      "tool_id": "toolu_011t8jergm3AQGdQuzV9a5Jc",
+      "request": {
+        "file": "js/sim.js",
+        "start": 455,
+        "count": 90,
+        "why": "SAED exit wave construction",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "455           const s = 0.5 * lam * (kx * kx + ky * ky) + kx * tx + ky * ty;\n456           v *= Math.exp(-Math.pow(1.6 * tEff * s, 2));\n457         }\n458         I[j] = v;\n459       }\n460     this.gasDiffuse(I, n, dk);\n461     // azimuthal average (skip the direct beam)\n462     const nb = 220, prof = new Float32Array(nb), cnt = new Float32Array(nb), kStep = 1.9 / nb;\n463     for (let y = 0; y < n; y++)\n464       for (let x = 0; x < n; x++) {\n465         const k = Math.hypot(x - n / 2, y - n / 2) * dk;\n466         const b = Math.floor(k / kStep);\n467         if (b < nb && k > 0.12) { prof[b] += I[y * n + x]; cnt[b]++; }\n468       }\n469     for (let b = 0; b < nb; b++) prof[b] = cnt[b] ? prof[b] / cnt[b] : 0;\n470     this.diff = { I, n, dk, prof, kStep, lam };\n471     this.resampleDiff();\n472   }\n473 \n474   // ------------------------------------------------------------ 3D ED / MicroED (ed3d.js)\n475   // The detector: 56 mm across (512 × 512 binned pixels of 0.11 mm) at the camera length; its edge sets the resolution.\n476   edParams() {\n477     const S = this.S, spec = this.spec, lim = ENV.maxTilt(S); // the holder's tilt range bounds the rotation\n478     return { method: S.edMethod, start: Math.max(-lim, S.edStart), end: Math.min(lim, S.edEnd), speed: S.edSpeed, fps: S.edFps, step: S.edStep, exposure: S.edExp, doseRate: S.edDoseRate, axis: S.edAxis,\n479       pedPhi: S.pedPhi, t: (spec.slabT ?? S.thick * 10), lam: this.lam, Dc: spec.beamSensitive ? this.critDose() : Infinity, crystalArea: Math.PI * 1000 ** 2, mosaic: 0.05,\n480       bgScale: 1 + 25 * ENV.scatteredFraction(S) }; // the windows' diffuse scattering under the spots\n481   }\n482   computeED3D() {\n483     const S = this.S, spec = this.spec, cr = spec.cryst ?? P.CRYST[spec.id], o = this.edParams();\n484     const det = { W: 512, pix: 0.11, L: this.camLTrue() }, gMax = Math.min(2, ((det.W / 2) * det.pix) / det.L / this.lam);\n485     let refl, name, cubic = true, lattice = null;\n486     if (cr && !cr.twoD) { refl = ED.reflections(cr, gMax, S.kV, o.t); name = `${cr.name}${spec.zone && spec.zone !== '—' ? ` along ${spec.zone}` : ''}`; }\n487     else if (spec.xyz3) {\n488       // any structure of explicit atoms (an uploaded XYZ): find its lattice from the atoms (lattice.js), once\n489       spec._lattice ??= LAT.findLattice(spec.xyz3.sym, spec.xyz3.P3) ?? false;\n490       lattice = spec._lattice || null;\n491       const P3 = spec.xyz3.P3; let z0 = Infinity, z1 = -Infinity; for (let i = 2; i < P3.length; i += 3) { z0 = Math.min(z0, P3[i]); z1 = Math.max(z1, P3[i]); }\n492       o.t = Math.max(10, z1 - z0); // the structure's own thickness along the beam\n493       if (!lattice) { // no lattice: amorphous or molecular, the series shows diffuse scattering\n494         const plan = ED.plan(o);\n495         this.ed = { diffuse: true, series: { plan, frames: Array.from({ length: plan.frames }, () => []) }, refl: [], gMax, det, o, collected: 0, running: false, img: null, imgF: -1, name: `${spec.short ?? 'structure'}: no lattice found (amorphous or molecular)`, stats: { completeness: 0, shells: [], unique: 0, observed: 0, dLimit: null }, full: { completeness: 0, shells: [], unique: 0, observed: 0, dLimit: null } };\n496         return;\n497       }\n498       refl = LAT.cellReflections(lattice, gMax);\n499       const p = lattice.params; cubic = false; // hkl refer to the found (primitive) cell: Friedel merging only\n500       name = `${spec.short ?? 'structure'} · cell ${p.a.toFixed(2)} ${p.b.toFixed(2)} ${p.c.toFixed(2)} Å, ${p.alpha.toFixed(1)}° ${p.beta.toFixed(1)}° ${p.gamma.toFixed(1)}°`;\n501     } else { this.ed = { none: true, key: '' }; return; }\n502     const series = ED.collect(refl, o);\n503     this.ed = { refl, series, gMax, det, o, cr, lattice, cubic, collected: 0, running: false, img: null, imgF: -1, name };\n504     this.edStats();\n505   }\n506   edStats() { const e = this.ed; if (!e || e.none || e.diffuse) return; const merge = e.cubic ? this.S.edMerge : 'friedel'; e.merge = merge; e.stats = ED.statistics(e.refl, e.series, { merge, gMax: e.gMax, upTo: Math.max(1, e.collected) }); e.full = ED.statistics(e.refl, e.series, { merge, gMax: e.gMax }); }\n507   // the goniometer angle now (during or after a series)\n508   edPhi() { const e = this.ed; if (!e || e.none) return 0; const p = e.series.plan; return e.o.start + Math.min(p.frames, Math.max(0, e.collected)) * p.wedge; }\n509   // the series for the current settings, then record it"
+      }
+    },
+    {
+      "round": 12,
+      "tool_id": "toolu_017vjG4ijhAnTTg6tVWygb7m",
+      "request": {
+        "file": "js/sim.js",
+        "start": 395,
+        "count": 62,
+        "why": "SAED main computation",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "395       let src;\n396       if (type === 'ABF') src = maps.phase;\n397       else {\n398         // collection angles scale as 1/L: a longer true camera length than nominal means smaller angles\n399         const f = clamp((S.detIn / S.profile.camLCal / S.alpha - 1) / 2, 0, 1);\n400         let mh = 0, ml = 0;\n401         for (let i = 0; i < n * n; i++) { if (maps.zHi[i] > mh) mh = maps.zHi[i]; if (maps.zLo[i] > ml) ml = maps.zLo[i]; }\n402         src = new Float32Array(n * n);\n403         for (let i = 0; i < n * n; i++) src[i] = (1 - f) * (maps.zLo[i] / (ml || 1)) + f * (maps.zHi[i] / (mh || 1));\n404       }\n405       const sr = Float64Array.from(src), si = new Float64Array(n * n);\n406       P.fft2(sr, si, n);\n407       for (let i = 0; i < n * n; i++) {\n408         const a1 = sr[i], b1 = si[i], a2 = pre[i], b2 = pim[i];\n409         sr[i] = a1 * a2 - b1 * b2; si[i] = a1 * b2 + b1 * a2;\n410       }\n411       P.fft2(sr, si, n, true);\n412       img = new Float32Array(n * n);\n413       let mx = 0;\n414       for (let i = 0; i < n * n; i++) if (sr[i] > mx) mx = sr[i];\n415       for (let i = 0; i < n * n; i++) img[i] = type === 'ABF' ? 1 - 0.55 * (sr[i] / (mx || 1)) : Math.max(0, sr[i]);\n416     }\n417     // finite effective source size (~0.7 Å FWHM) blurs every real STEM image a little\n418     blur(img, n, S.profile.sourceSize / 2.355 / dx);\n419     this.liquidSTEM(img, n, dx);\n420     this.scanDrift(img, n, dx);\n421     this.scanDistort(img, n);\n422     this.stemImg = { img: cropArr(img, n, c), c, dx, type };\n423     this.gasContrast(this.stemImg.img);\n424     this._stemPass = this.frameNoise;\n425     this.main = { arr: this.stemImg.img, w: c, h: c };\n426   }\n427 \n428   computeDiff() {\n429     const S = this.S, n = 512, dx = 0.25, spec = this.spec, lam = this.lam;\n430     const maps = this.maps({ n, dx, noTilt: true });\n431     const { re, im } = P.transmission(maps.phase, S.kV, 1.0);\n432     const R = (S.sa * 10) / 2, edge = 6;\n433     for (let y = 0; y < n; y++)\n434       for (let x = 0; x < n; x++) {\n435         const r = Math.hypot(x - n / 2 + 0.5, y - n / 2 + 0.5) * dx;\n436         const f = 0.5 + 0.5 * Math.cos(Math.PI * clamp((r - R + edge) / edge, 0, 1));\n437         re[y * n + x] *= f; im[y * n + x] *= f;\n438       }\n439     P.fft2(re, im, n);\n440     const I = new Float32Array(n * n);\n441     // a specimen that rotates its own atoms with the stage (zone-axis crystals) is already projected along the\n442     // tilted beam: its FFT is the tilted reciprocal plane, so only the Ewald curvature remains in s\n443     const tx = spec.ownTilt ? 0 : (S.tiltX * Math.PI) / 180, ty = spec.ownTilt ? 0 : (S.tiltY * Math.PI) / 180;\n444     const tEff = 30 + 0.25 * S.thick * 10;\n445     const dk = 1 / (n * dx);\n446     const ped = this.pedParams();\n447     if (ped) this.precessDiff(re, im, I, n, dk, tEff, tx, ty, ped);\n448     else for (let y = 0; y < n; y++)\n449       for (let x = 0; x < n; x++) {"
+      }
+    },
+    {
+      "round": 13,
+      "tool_id": "toolu_013r4sJRbwSgygQV5fZtjkzW",
+      "request": {
+        "query": "export function transmission",
+        "why": "check transmission function",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/physics.js:1418 export function transmission(phase, kV, strength = 1) {"
+        ]
+      }
+    },
+    {
+      "round": 13,
+      "tool_id": "toolu_019PZ4osFKUaKUTD4yubKomb",
+      "request": {
+        "file": "js/sim.js",
+        "start": 449,
+        "count": 10,
+        "why": "rest of kinematic loop",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "449       for (let x = 0; x < n; x++) {\n450         const i = y * n + x, j = ((y + n / 2) % n) * n + ((x + n / 2) % n);\n451         const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx);\n452         let v = re[i] * re[i] + im[i] * im[i];\n453         if (!spec.poly && !spec.twoD) {\n454           // Excitation error: distance of the reflection from the Ewald sphere.\n455           const s = 0.5 * lam * (kx * kx + ky * ky) + kx * tx + ky * ty;\n456           v *= Math.exp(-Math.pow(1.6 * tEff * s, 2));\n457         }\n458         I[j] = v;"
+      }
+    }
+  ],
+  "attempts": 0,
+  "lock": "81f5190f67f5f2d7d83b280432cdd582cbbdeeb1a4348860834ca009a8869677",
+  "finished": false,
+  "interrupted": "Batch stopped with Anthropic HTTP 403. No completed trial. Individual error not captured.",
+  "sha256": "1a1d3cf720fbedbce233a1663f1dfb40e39fb49f52d3301b0db52f4c6cceb4e6"
+}

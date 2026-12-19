@@ -1,0 +1,1020 @@
+{
+  "model": "claude-opus-5-5",
+  "session": "sonnet-72",
+  "instructions": "You are an independent black-box peer reviewer evaluating ONE microscopy audit submission.\nYou cannot see simulator source code. Test the submitted claim with independent public measurements.\nChallenge physical premises, sampling, signal conventions, saturation, finite-size effects, and confounds.\nRun an independent defect witness (a second quantitative test at changed settings or an independent contrast\nthat should PASS once the bug is fixed) AND a null control (something that already passes and must stay\ncorrect after the fix).\n\nUse `test` with a predeclared prediction, positive absolute tolerance, and signed discrepancy `metric`\n(expected 0 under the null). Each test runs from scratch on a fresh instrument with np, scipy, fft,\nndimage, optimize, signal, special, stats, and tem predefined.\n\nReturn one of three verdicts via `decide`:\n- \"accept\": the empirical defect is genuine, the submitted claim and framing are physically accurate,\n  and you verified both an independent out-of-tolerance `witness` and an in-tolerance `control`.\n- \"revise\": the underlying empirical discrepancy is REAL, but the claim is overbroad, imprecise, or\n  missing a key control/distinction (for example, claiming an optical equation is broken when the true\n  issue is an unlabelled coherent/alignment export, or needing a narrower scope or cleaner metric).\n  Explain clearly in `assessment` what is real and what exact reframing or control would make it acceptable.\n- \"reject\": the apparent anomaly is a confounder, artifact, or physical misunderstanding (for example,\n  detector saturation, finite-slab diffraction, aliasing, or an invalid physical premise). Explain the\n  confounder quantitatively in `assessment` so the investigator can verify and withdraw the claim.\n\nKeep your review focused (up to 6 rounds, 28 acquisitions). Batch independent tests when helpful.",
+  "tools": [
+    {
+      "name": "test",
+      "description": "Preregister then run a fresh black-box witness or control experiment.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "prediction": {
+            "type": "string"
+          },
+          "tolerance": {
+            "type": "number"
+          },
+          "code": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "prediction",
+          "tolerance",
+          "code",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "decide",
+      "description": "Issue peer-review verdict. Supply 1-based witness and control test numbers for accept; 0 otherwise.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "accept",
+              "revise",
+              "reject"
+            ]
+          },
+          "witness": {
+            "type": "integer"
+          },
+          "control": {
+            "type": "integer"
+          },
+          "assessment": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdict",
+          "witness",
+          "control",
+          "assessment",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": {
+    "max_tokens": 16384,
+    "output_config": {
+      "effort": "high"
+    },
+    "thinking": {
+      "type": "adaptive"
+    }
+  },
+  "rounds": 6,
+  "receipts": [
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5cxPXz3UktKEeaUPZyG",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 5167,
+        "cache_read_input_tokens": 1193,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 5167,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1366,
+        "output_tokens_details": {
+          "thinking_tokens": 382
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 53410,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01WVwD53JNY1Cnq1a4pikvFQ",
+          "name": "test",
+          "input": {
+            "prediction": "At β=5 mrad, Si 100 nm 300 kV, the meta t_over_lambda exceeds the spectrum log-ratio by >15% (metric = meta/spec - 1 ≈ +0.25)",
+            "tolerance": 0.1,
+            "code": "tem.set(mode=\"eels\",specimen=\"si\",realistic=False,eels_range=\"low\",eels_dispersion=0.25,thickness_nm=100,kV=300,eels_beta_mrad=5,eels_detector=\"direct\",eels_current_pA=1)\na=tem.acquire();S=np.array(a.arrays['spectrum'],float);c=a.meta['calibration']\nE=c['energy_start_eV']+np.arange(len(S))*c['energy_eV_per_channel']\nzl=S[(E>-4)&(E<3.5)].sum(); tot=S[E>-4].sum()\ntl=np.log(tot/zl)\nmetric=c['t_over_lambda']/tl-1\nprint(tl,c['t_over_lambda'],metric,c['collection_semi_angle_mrad'],E.min(),E.max())\nprint({k:v for k,v in c.items() if not isinstance(v,(list,dict))})\nprint(list(a.meta.keys()))",
+            "why": "Independent witness at different kV, thickness, β"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01TkEnWQTx14eXCtgiHiAUEH",
+          "name": "test",
+          "input": {
+            "prediction": "At β=20 mrad, Si 100 nm 80 kV, meta t_over_lambda agrees with spectrum log-ratio within 10%",
+            "tolerance": 0.1,
+            "code": "tem.set(mode=\"eels\",specimen=\"si\",realistic=False,eels_range=\"low\",eels_dispersion=0.25,thickness_nm=100,kV=80,eels_beta_mrad=20,eels_detector=\"direct\",eels_current_pA=1)\na=tem.acquire();S=np.array(a.arrays['spectrum'],float);c=a.meta['calibration']\nE=c['energy_start_eV']+np.arange(len(S))*c['energy_eV_per_channel']\nzl=S[(E>-4)&(E<3.5)].sum(); tot=S[E>-4].sum()\ntl=np.log(tot/zl)\nmetric=c['t_over_lambda']/tl-1\nprint(tl,c['t_over_lambda'],metric,c['collection_semi_angle_mrad'],E.min(),E.max())",
+            "why": "Null control: at β=20 the meta and spectrum should agree"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "5d768bc54c9f7025fa8dd467da417af57d7186136547f6bb7736c254b6ba7920"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5cyXGqmVdVFcSG4sDyA",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1858,
+        "cache_read_input_tokens": 6360,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1858,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1340,
+        "output_tokens_details": {
+          "thinking_tokens": 399
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 37370,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01PBFAQzmvLP1pNHnm5eJrnd",
+          "name": "decide",
+          "input": {
+            "verdict": "accept",
+            "witness": 1,
+            "control": 2,
+            "assessment": "I'm accepting this. The defect is real: the reported calibration['t_over_lambda'] ignores the collection semi-angle β, while the spectrum's own log-ratio follows Malis λ(β).\n\n**Witness (test 1).** Si, 100 nm, 300 kV, β = 5 mrad, realistic=False, no saturated channels.\n- The spectrum gives ln(It/I0) = 0.593.\n- Malis predicts 0.605: Em = 19.65 eV, F = 0.5135, ln(2βE0/Em) = 5.03, so λ = 165 nm.\n- The meta reports 0.7426, which is +25% above the spectrum and far outside the 0.1 tolerance.\n- 0.7426 is the Malis value at β = 20 mrad (λ = 129.6 nm, t/λ = 0.772) divided by about 1.04. That is the same β = 20 value with the same ~1.04 offset the submitter found at 200 kV. So the label is frozen at β = 20 rather than being a different physical quantity.\n\n**Control (test 2).** Si, 100 nm, 80 kV, β = 20 mrad: the meta gives 1.411 against a spectrum value of 1.468. The metric is −0.039, inside tolerance. The meta is consistent with the spectrum when β = 20, so the zero-loss window and integration aren't the cause.\n\n**Confounders ruled out.**\n- Saturation: none (0 saturated channels).\n- Noise: realistic=False.\n- Spectrum range: it runs to 507 eV, so it includes the Si L edge. Truncating there only removes a tiny core-loss fraction, which can't produce a ±25% swing that tracks β.\n- Physical framing: the submitter's description is correct. Log-ratio thickness uses an effective λ that depends on β, so any reported t/λ meant to go with a given acquisition has to use the same β.\n\n**Fix should restore.** The meta t/λ should match the spectrum log-ratio within a few percent at both β = 5 and β = 100. The existing agreement at β = 20 across kV and thickness should be kept.",
+            "why": "Both tests came out as I predicted beforehand. The witness at a different kV, thickness and β shows the meta value stays locked to its β = 20 value (+25% error at β = 5). The control at β = 20 stays inside tolerance (−3.9%). I found no saturation, noise or truncation effect that could explain it."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "7dccc957f018add8a19ab3ca4234e1f250a88a1762573c2cdfb806e46512a9f8"
+    }
+  ],
+  "tests": [
+    {
+      "request": {
+        "prediction": "At β=5 mrad, Si 100 nm 300 kV, the meta t_over_lambda exceeds the spectrum log-ratio by >15% (metric = meta/spec - 1 ≈ +0.25)",
+        "tolerance": 0.1,
+        "code": "tem.set(mode=\"eels\",specimen=\"si\",realistic=False,eels_range=\"low\",eels_dispersion=0.25,thickness_nm=100,kV=300,eels_beta_mrad=5,eels_detector=\"direct\",eels_current_pA=1)\na=tem.acquire();S=np.array(a.arrays['spectrum'],float);c=a.meta['calibration']\nE=c['energy_start_eV']+np.arange(len(S))*c['energy_eV_per_channel']\nzl=S[(E>-4)&(E<3.5)].sum(); tot=S[E>-4].sum()\ntl=np.log(tot/zl)\nmetric=c['t_over_lambda']/tl-1\nprint(tl,c['t_over_lambda'],metric,c['collection_semi_angle_mrad'],E.min(),E.max())\nprint({k:v for k,v in c.items() if not isinstance(v,(list,dict))})\nprint(list(a.meta.keys()))",
+        "why": "Independent witness at different kV, thickness, β",
+        "action": "test"
+      },
+      "round": 1,
+      "tool_id": "toolu_01WVwD53JNY1Cnq1a4pikvFQ",
+      "registration": "3a0d63a61d51995858b2fe4e84aee0c05ac85e049e73b40de0b637e6aa911e79",
+      "result": {
+        "metric": 0.2516339337443436,
+        "stdout": "0.5933044638526732 0.7426 0.2516339337443436 5 -5.0 506.75\n{'energy_start_eV': -5, 'energy_eV_per_channel': 0.25, 'exposure_s': 0.001, 'probe_current_pA': 5, 'saturated_channels': 0, 'readouts': 600, 'map_pixel_A': 0.46875, 'collection_semi_angle_mrad': 5, 'convergence_semi_angle_mrad': 22, 'beam_energy_keV': 300, 'source': 'profile', 'zero_loss_fwhm_eV': 0.7018, 'detector': 'Direct electron (counting)', 'probe_pixel': None, 't_over_lambda': 0.7426}\n['format', 'generator', 'created', 'simulated', 'mode', 'technique', 'mods', 'specimen', 'calibration', 'specimen_temperature_K', 'holder', 'optics', 'arrays', 'footprint', 'state']\n",
+        "calls": [
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "eels",
+              "specimen": "si",
+              "realistic": false,
+              "eels_range": "low",
+              "eels_dispersion": 0.25,
+              "thickness_nm": 100,
+              "kV": 300,
+              "eels_beta_mrad": 5,
+              "eels_detector": "direct",
+              "eels_current_pA": 1
+            },
+            "response": {
+              "value": [
+                "Specimen: silicon",
+                "Mode: EELS",
+                "300 kV",
+                "Educational view",
+                "EELS range: low loss",
+                "thick 100",
+                "eelsBeta 5",
+                "eelsCurrent 5",
+                "eelsDisp 0.25",
+                "eelsDet direct"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "spectrum": {
+                  "dtype": "<f4",
+                  "shape": [
+                    2048
+                  ],
+                  "sha256": "4397eaed1a76c15d82e383d95855d6152319bfe9af9222d551c7fa037418f8d5"
+                },
+                "map": {
+                  "dtype": "<f4",
+                  "shape": [
+                    128,
+                    128
+                  ],
+                  "sha256": "c8c34133281c2af720678ed86e1ecc2b94d6857675a32fe4f543f25068f84b79"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:12:54.734Z",
+                "simulated": true,
+                "mode": "eels",
+                "technique": "eels",
+                "mods": {},
+                "specimen": "Silicon / SiO₂ interface",
+                "calibration": {
+                  "energy_start_eV": -5,
+                  "energy_eV_per_channel": 0.25,
+                  "exposure_s": 0.001,
+                  "probe_current_pA": 5,
+                  "saturated_channels": 0,
+                  "readouts": 600,
+                  "map_pixel_A": 0.46875,
+                  "collection_semi_angle_mrad": 5,
+                  "convergence_semi_angle_mrad": 22,
+                  "beam_energy_keV": 300,
+                  "source": "profile",
+                  "zero_loss_fwhm_eV": 0.7018,
+                  "detector": "Direct electron (counting)",
+                  "probe_pixel": null,
+                  "t_over_lambda": 0.7426,
+                  "hyperspy": {
+                    "axes": [
+                      {
+                        "name": "Energy loss",
+                        "units": "eV",
+                        "offset": -4.875,
+                        "scale": 0.25,
+                        "size": 2048
+                      }
+                    ],
+                    "signal_type": "EELS",
+                    "Acquisition_instrument": {
+                      "TEM": {
+                        "beam_energy": 300,
+                        "convergence_angle": 22,
+                        "Detector": {
+                          "EELS": {
+                            "collection_angle": 5,
+                            "exposure": 0.001
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "specimen_temperature_K": 293.08688727290763,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.019687552829093884,
+                  "focal_spread_A": 25.423280056046593,
+                  "information_limit_A": 0.8866895650940219,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "spectrum": {
+                    "shape": [
+                      2048
+                    ],
+                    "units": "electrons per channel per readout"
+                  },
+                  "map": {
+                    "shape": [
+                      128,
+                      128
+                    ],
+                    "units": "window signal"
+                  }
+                },
+                "footprint": {
+                  "technique": "eels",
+                  "plan": {
+                    "kind": "si",
+                    "scan": 32,
+                    "channels": 1024,
+                    "bits": 32,
+                    "dwell_us": 20000,
+                    "flyback_us": 100,
+                    "frames": 1
+                  },
+                  "shape": [
+                    32,
+                    32,
+                    1024
+                  ],
+                  "dtype": "float32",
+                  "raw_bytes": 4194304,
+                  "compressed_bytes": [
+                    2097152,
+                    3495253
+                  ],
+                  "compression": [
+                    1.2,
+                    2
+                  ],
+                  "working_bytes": 4718592,
+                  "working_parts": [
+                    {
+                      "name": "spectrum image as float32",
+                      "bytes": 4194304
+                    },
+                    {
+                      "name": "fit / PCA workspace",
+                      "bytes": 524288
+                    }
+                  ],
+                  "acquire_s": 20.4832,
+                  "process_s": {
+                    "browser": 0.021,
+                    "gpu": 0.00021
+                  },
+                  "dose_e_per_A2": 177500,
+                  "dose_rate_e_per_A2_s": 8669,
+                  "pixel_A": 1.875,
+                  "probe_current_pA": 5,
+                  "dose_from": "beam current",
+                  "thickness_nm": 100,
+                  "t_over_lambda": 0.772,
+                  "tier": "browser",
+                  "tier_reason": "working set 4.50 MB within the 512 MB browser budget, about 21 ms to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "eels",
+                  "clarity": "edu",
+                  "spec": "si",
+                  "thick": 100,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 6,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 300,
+                  "dose": 400,
+                  "df": 0,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "low",
+                  "eelsWin": 22,
+                  "eelsWidth": 12,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": -5,
+                  "eelsExp": 0.001,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 5,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 5,
+                  "eelsDet": "direct",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 1e-06,
+                    "dII": 5e-07,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.7,
+                    "Cc": 1.2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "prediction": "At β=20 mrad, Si 100 nm 80 kV, meta t_over_lambda agrees with spectrum log-ratio within 10%",
+        "tolerance": 0.1,
+        "code": "tem.set(mode=\"eels\",specimen=\"si\",realistic=False,eels_range=\"low\",eels_dispersion=0.25,thickness_nm=100,kV=80,eels_beta_mrad=20,eels_detector=\"direct\",eels_current_pA=1)\na=tem.acquire();S=np.array(a.arrays['spectrum'],float);c=a.meta['calibration']\nE=c['energy_start_eV']+np.arange(len(S))*c['energy_eV_per_channel']\nzl=S[(E>-4)&(E<3.5)].sum(); tot=S[E>-4].sum()\ntl=np.log(tot/zl)\nmetric=c['t_over_lambda']/tl-1\nprint(tl,c['t_over_lambda'],metric,c['collection_semi_angle_mrad'],E.min(),E.max())",
+        "why": "Null control: at β=20 the meta and spectrum should agree",
+        "action": "test"
+      },
+      "round": 1,
+      "tool_id": "toolu_01TkEnWQTx14eXCtgiHiAUEH",
+      "registration": "caf726ef3af84d4314294d647777367372d2e9ad4f06d248b8e018ddfa83edec",
+      "result": {
+        "metric": -0.0387574587030215,
+        "stdout": "1.4678917540376188 1.411 -0.0387574587030215 20 -5.0 506.75\n",
+        "calls": [
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "eels",
+              "specimen": "si",
+              "realistic": false,
+              "eels_range": "low",
+              "eels_dispersion": 0.25,
+              "thickness_nm": 100,
+              "kV": 80,
+              "eels_beta_mrad": 20,
+              "eels_detector": "direct",
+              "eels_current_pA": 1
+            },
+            "response": {
+              "value": [
+                "Specimen: silicon",
+                "Mode: EELS",
+                "80 kV",
+                "Educational view",
+                "EELS range: low loss",
+                "thick 100",
+                "eelsBeta 20",
+                "eelsCurrent 5",
+                "eelsDisp 0.25",
+                "eelsDet direct"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "spectrum": {
+                  "dtype": "<f4",
+                  "shape": [
+                    2048
+                  ],
+                  "sha256": "85c164af5492ea621f41e7cedfd82669e76fa4223e7a74a8ea9d0c5478829a9b"
+                },
+                "map": {
+                  "dtype": "<f4",
+                  "shape": [
+                    128,
+                    128
+                  ],
+                  "sha256": "e845543a252fc53fe2f8812dca3c17e5a7264eb2fdb951e6c0e66b35acadca51"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:12:56.193Z",
+                "simulated": true,
+                "mode": "eels",
+                "technique": "eels",
+                "mods": {},
+                "specimen": "Silicon / SiO₂ interface",
+                "calibration": {
+                  "energy_start_eV": -5,
+                  "energy_eV_per_channel": 0.25,
+                  "exposure_s": 0.001,
+                  "probe_current_pA": 5,
+                  "saturated_channels": 0,
+                  "readouts": 600,
+                  "map_pixel_A": 0.46875,
+                  "collection_semi_angle_mrad": 20,
+                  "convergence_semi_angle_mrad": 22,
+                  "beam_energy_keV": 80,
+                  "source": "profile",
+                  "zero_loss_fwhm_eV": 0.7018,
+                  "detector": "Direct electron (counting)",
+                  "probe_pixel": null,
+                  "t_over_lambda": 1.411,
+                  "hyperspy": {
+                    "axes": [
+                      {
+                        "name": "Energy loss",
+                        "units": "eV",
+                        "offset": -4.875,
+                        "scale": 0.25,
+                        "size": 2048
+                      }
+                    ],
+                    "signal_type": "EELS",
+                    "Acquisition_instrument": {
+                      "TEM": {
+                        "beam_energy": 80,
+                        "convergence_angle": 22,
+                        "Detector": {
+                          "EELS": {
+                            "collection_angle": 20,
+                            "exposure": 0.001
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "specimen_temperature_K": 293.08688727290763,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.04175729748411802,
+                  "focal_spread_A": 51.16977471163689,
+                  "information_limit_A": 1.8320312724421435,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "spectrum": {
+                    "shape": [
+                      2048
+                    ],
+                    "units": "electrons per channel per readout"
+                  },
+                  "map": {
+                    "shape": [
+                      128,
+                      128
+                    ],
+                    "units": "window signal"
+                  }
+                },
+                "footprint": {
+                  "technique": "eels",
+                  "plan": {
+                    "kind": "si",
+                    "scan": 32,
+                    "channels": 1024,
+                    "bits": 32,
+                    "dwell_us": 20000,
+                    "flyback_us": 100,
+                    "frames": 1
+                  },
+                  "shape": [
+                    32,
+                    32,
+                    1024
+                  ],
+                  "dtype": "float32",
+                  "raw_bytes": 4194304,
+                  "compressed_bytes": [
+                    2097152,
+                    3495253
+                  ],
+                  "compression": [
+                    1.2,
+                    2
+                  ],
+                  "working_bytes": 4718592,
+                  "working_parts": [
+                    {
+                      "name": "spectrum image as float32",
+                      "bytes": 4194304
+                    },
+                    {
+                      "name": "fit / PCA workspace",
+                      "bytes": 524288
+                    }
+                  ],
+                  "acquire_s": 20.4832,
+                  "process_s": {
+                    "browser": 0.021,
+                    "gpu": 0.00021
+                  },
+                  "dose_e_per_A2": 177500,
+                  "dose_rate_e_per_A2_s": 8669,
+                  "pixel_A": 1.875,
+                  "probe_current_pA": 5,
+                  "dose_from": "beam current",
+                  "thickness_nm": 100,
+                  "t_over_lambda": 1.46,
+                  "tier": "browser",
+                  "tier_reason": "working set 4.50 MB within the 512 MB browser budget, about 21 ms to process",
+                  "notes": [
+                    "t/λ ≈ 1.46 along the beam: plural scattering dominates; spectra and phase need a thinner region"
+                  ]
+                },
+                "state": {
+                  "mode": "eels",
+                  "clarity": "edu",
+                  "spec": "si",
+                  "thick": 100,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 6,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 80,
+                  "dose": 400,
+                  "df": 0,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "low",
+                  "eelsWin": 22,
+                  "eelsWidth": 12,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": -5,
+                  "eelsExp": 0.001,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 5,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "direct",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 1e-06,
+                    "dII": 5e-07,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.7,
+                    "Cc": 1.2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "remaining": "26 acquisitions left.",
+  "initial_sha256": "64d50ae97daf685c5c445f6d8114b26164b9438e6e1e80489ab26a777855ee38",
+  "decision": {
+    "verdict": "accept",
+    "witness": 1,
+    "control": 2,
+    "assessment": "I'm accepting this. The defect is real: the reported calibration['t_over_lambda'] ignores the collection semi-angle β, while the spectrum's own log-ratio follows Malis λ(β).\n\n**Witness (test 1).** Si, 100 nm, 300 kV, β = 5 mrad, realistic=False, no saturated channels.\n- The spectrum gives ln(It/I0) = 0.593.\n- Malis predicts 0.605: Em = 19.65 eV, F = 0.5135, ln(2βE0/Em) = 5.03, so λ = 165 nm.\n- The meta reports 0.7426, which is +25% above the spectrum and far outside the 0.1 tolerance.\n- 0.7426 is the Malis value at β = 20 mrad (λ = 129.6 nm, t/λ = 0.772) divided by about 1.04. That is the same β = 20 value with the same ~1.04 offset the submitter found at 200 kV. So the label is frozen at β = 20 rather than being a different physical quantity.\n\n**Control (test 2).** Si, 100 nm, 80 kV, β = 20 mrad: the meta gives 1.411 against a spectrum value of 1.468. The metric is −0.039, inside tolerance. The meta is consistent with the spectrum when β = 20, so the zero-loss window and integration aren't the cause.\n\n**Confounders ruled out.**\n- Saturation: none (0 saturated channels).\n- Noise: realistic=False.\n- Spectrum range: it runs to 507 eV, so it includes the Si L edge. Truncating there only removes a tiny core-loss fraction, which can't produce a ±25% swing that tracks β.\n- Physical framing: the submitter's description is correct. Log-ratio thickness uses an effective λ that depends on β, so any reported t/λ meant to go with a given acquisition has to use the same β.\n\n**Fix should restore.** The meta t/λ should match the spectrum log-ratio within a few percent at both β = 5 and β = 100. The existing agreement at β = 20 across kV and thickness should be kept.",
+    "why": "Both tests came out as I predicted beforehand. The witness at a different kV, thickness and β shows the meta value stays locked to its β = 20 value (+25% error at β = 5). The control at β = 20 stays inside tolerance (−3.9%). I found no saturation, noise or truncation effect that could explain it.",
+    "action": "decide"
+  },
+  "finished": true,
+  "used": 2,
+  "sha256": "50a7e124e81d8a426c51e3c9a3ee9eb842d7f99adf8b6e61755e75fef2c078c4"
+}

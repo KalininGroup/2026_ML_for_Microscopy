@@ -1,0 +1,95 @@
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=1.7cm,top=1.5cm,bottom=1.1cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,graphicx,booktabs,xcolor,enumitem,caption}
+\usepackage[hidelinks]{hyperref}
+\definecolor{accent}{HTML}{A31515}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\setlist{nosep,leftmargin=1.2em}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\section}[1]{\par\medskip{\large\bfseries\color{accent}#1}\par\smallskip}
+\newcommand{\todo}[1]{\colorbox{yellow}{\textbf{#1}}}
+\newcommand{\um}{\,\textmu m}
+\pagestyle{plain}
+\begin{document}
+{\LARGE\bfseries Finding defects with a virtual SEM, without an operator}\par\smallskip
+{\small Challenge 3.2, Universal SEM defect hunt agent (INL) \quad Team: UCMerced-Team \quad Code: \href{https://github.com/teolima99/UCMerced-Team-microscopy-hackathon-3/tree/main/challenges/c3_02_sem_defect_hunt}{GitHub folder}}\par
+\medskip
+\textbf{In one sentence:} one program starts from a badly set scanning electron microscope (SEM) and finds a microscopic defect alone; in the official scored run it gave \textbf{9 right answers out of 9, 7892 of 9000 points}. Before it, on new practice samples graded by the same server, 59 of 61 answers were right. Everything is simulated, on the organisers' virtual SEM.
+
+\section{The problem}
+Searching a large sample for a rare defect takes an operator's time. Here the microscope starts with the sample tilted, rotated and off centre, the column (the electron optics that shape the beam) misaligned and the image out of focus. The program receives a task, must find or measure the defect, and gives one answer.
+There are nine tasks on four specimens: a chip, a MEMS sensor (a tiny mechanical device), a metalens (a flat lens made of tiny pillars) and a photonic chip. A scored run allows one answer, 600 seconds of real time and 150 actions. Each operator can do it once per task. The virtual SEM draws a new random sample at each run.
+
+\section{What we did}
+\begin{enumerate}[leftmargin=1.4em]
+\item \textbf{Align the column from three read-outs on the panel:} transmitted current, image swing when the focus wobbles, and image shift when the stigmator (the lens that corrects astigmatism, a blur stronger in one direction) is modulated. Five known trial settings give the centre of source, aperture and stigmator; setting it is the sixth action.
+\item \textbf{Use a 1.5\,kV beam.} At 5\,kV (the beam energy, in kilovolts) insulators charge up and the image drifts; at a lower energy, near the point where the sample emits as many electrons as it receives, it charges little (Postek and Vladár 2015). On the photonic chip we measured, after 8 images, 270\,nm of drift at 5\,kV and 4\,nm at 1.5\,kV.
+\item \textbf{Focus on a place with edges in two directions.} On parallel lines a focus error and an astigmatism error look the same. On the chip we use the alignment cross. Seven images per round (focus and both stigmators, up and down) show how detail fades in each direction.
+\item \textbf{Take one overview at 100$\times$, then recognise the target} with one rule per task. Examples: a loose particle is the brightest round body with a darker ring, and its size is the circle through its steepest edge; for tracks we subtract the typical track, and in a break the whole width of one track is as dark as the trench (a short is the same, bright); a patch on the lens is the darkest or brightest square after removing the ring pattern; the pillar wall angle comes from above, as the distance between top edge and foot divided by the height (0.6\um, as given in the task).
+\end{enumerate}
+There is no training, and no language model drives the microscope: what matters here is recognising the target. The price is that each defect needs its own hand-written rule.
+
+\section{Results}
+Points per task are $1000\cdot q\cdot \exp(-t/900\,\mathrm{s})$: $q$ is 1 for an exact answer and 0.5 at the limit of the allowed error, $t$ is the time counted by the server. Doing nothing gives 0 points. Answering the typical value of the other samples, without a microscope, is worth about 80 points for the pillar angle and 0 for the particle diameter, the patch side and the positions.
+
+\begin{center}\small
+\begin{tabular}{@{}llrrrrc@{}}
+\toprule
+ & & \multicolumn{4}{c}{Scored run (one attempt)} & Practice runs\\
+\cmidrule(lr){3-6}\cmidrule(l){7-7}
+Task & Allowed error & Answer & Time & $q$ & Points & right answers\\
+\midrule
+Etched patch, position & 3\um & right & 26\,s & 0.99 & 964 & 4 of 4\\
+Crack in a gold pad & 1.5\um & right & 46\,s & 1.00 & 948 & 6 of 6\\
+Particle, position & 2\um & right & 44\,s & 0.98 & 936 & 5 of 5\\
+Particle between comb fingers & 0.45\um & right & 58\,s & 0.99 & 928 & 5 of 5\\
+Broken track & 0.6\um & right & 60\,s & 0.99 & 926 & 5 of 5\\
+Short between tracks & 0.6\um & right & 86\,s & 0.95 & 867 & 5 of 5\\
+Pillar wall angle & 10\,\% & right & 65\,s & 0.87 & 807 & 20 of 22\\
+Unetched patch, side & 3\,\% & right & 29\,s & 0.79 & 762 & 4 of 4\\
+Particle, diameter & 4\,\% & right & 43\,s & 0.79 & 755 & 5 of 5\\
+\midrule
+\textbf{Sum} & & \textbf{9 of 9} & & & \textbf{7892 of 9000} & \textbf{59 of 61}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The points are lost in two ways. The three measured values are less precise than the positions: $q$ corresponds to an error of 1.7\,\% on the particle diameter, 1.3\,\% on the patch and 2.7\,\% on the angle (we work it out from the points; the server does not say the true value). And every second costs about 0.1\,\%: we took 26 to 86\,s per task.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.62\linewidth]{result.png}
+\caption{The last image of one practice run per task, with the centre of the image marked: for position tasks it is the answer. All images are simulated, by the organisers' virtual SEM (D. Aguiam, J. Santos, INL).}
+\end{figure}
+
+\newpage
+\section{Why we believe it}
+\begin{itemize}
+\item \textbf{Graded by the server, not by us,} on samples never seen by the code.
+\item \textbf{Samples used to write or correct the code are not counted.} Earlier versions failed on the broken track (0 of 7), the pad crack and the pillar angle; we counted again from zero after each correction.
+\item \textbf{The answers are not only just inside the limit.} In 24 more runs of eight tasks we moved the answer on purpose by 60\,\% of the allowed error, in a random direction: all 24 were still accepted. Moved by 150\,\%, it was refused. These runs also used the final version of the shared focusing code, which changed slightly after some of the practice runs in the table.
+\item \textbf{But the practice samples are few.} 5 of 5 is still compatible with a true success rate of 55\,\%.
+\end{itemize}
+
+\section{Limits and open questions}
+\begin{itemize}
+\item \textbf{Simulated only.} All data are simulated, by the organisers' virtual SEM.
+\item \textbf{Pillar angle: solved for the simulator only.} The glow of the top edge makes steep walls look wider than they are. We corrected it with a straight line fitted to 25 graded practice answers. On 22 later samples, none used for the fit, all 20 measured angles were accepted (0.055 to 0.25\,rad); in the other two no wall was found, or the beam was lost. It is a calibration of this simulator, not a law: on a real SEM the angle should probably be measured with the sample tilted or in cross-section, not from above.
+\item \textbf{Lost beam.} In two practice runs the images suddenly turned into noise; in the second only 2\,\% of the beam arrived, although we had not touched the column. We do not know why. The program now notices it and starts again inside the same run. Of seven runs started again on purpose, six were right; one gave a wrong place for the short between tracks.
+\item \textbf{Known layouts only.} The places of the pads, the window and the cross are those of these specimens. On another layout the program would fail.
+\item \textbf{Charging.} 1.5\,kV works in this simulator; we did not test it on a real chip or sensor. The exact neutral energy (where the sample neither gains nor loses charge) still depends on material, coating and contamination.
+\item \textbf{Marks and dose.} Repeated scans leave visible rectangles. We did not check whether they can hide a faint defect.
+\end{itemize}
+\textbf{Next step:} find why the three measured values are off by 1--3\,\% and where the time goes.
+
+\section{Sources and credits}
+{\small
+\begin{itemize}
+\item Virtual SEM, client and tasks: D. Aguiam, J. Santos (INL); the client is under the CeCILL-B licence.
+\item Choosing the beam energy at which an insulator does not charge: Postek, Vladár 2015, \href{https://pmc.ncbi.nlm.nih.gov/articles/PMC5486231}{PMC5486231}.
+\item Comparison of a chip image with a clean reference, the idea behind our track rules: Ofir et al.\ 2023, \href{https://arxiv.org/abs/2303.11971}{arXiv 2303.11971}.
+\item Evidence that recognising the target matters more than a clever path: Polat et al.\ 2026, STEMGym, \href{https://arxiv.org/abs/2606.29592}{arXiv 2606.29592}.
+\end{itemize}}
+ {\scriptsize\textit{Use of AI:} the code, the analyses and this text were written with an AI coding assistant (Claude Opus 5.5, Anthropic), directed by the team; the team set the goals, reviewed the results and approved this write-up.}
+\end{document}

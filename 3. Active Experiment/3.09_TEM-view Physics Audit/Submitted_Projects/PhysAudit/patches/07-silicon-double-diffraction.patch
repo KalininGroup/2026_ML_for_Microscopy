@@ -1,0 +1,87 @@
+--- a/js/sim.js
++++ b/js/sim.js
+@@ -425,10 +425,74 @@
+     this.main = { arr: this.stemImg.img, w: c, h: c };
+   }
+ 
++  // Zero-order Laue-zone propagation for perfect, axial silicon slabs.
++  // The cubic <100> and <110> zones have a rectangular projected repeat.
++  // Other materials, tilted, precessed and environmental cases use the existing approximation.
++  siliconZoneExit(n, dx) {
++    const S = this.S, cr = this.spec.cryst;
++    if (this.spec.id !== 'si' || !this.spec.zoneKey || !cr?.zone || this.pedParams() ||
++        S.tiltX || S.tiltY || this.liq || this.spec.damageVer) return null;
++    const z2 = cr.zone.reduce((s, v) => s + v * v, 0);
++    if ((z2 !== 1 && z2 !== 2) || Math.hypot(...cr.xAx) !== 1) return null;
++    const th = this.thermal(), a = cr.a * (1 + th.eps), b = a / Math.sqrt(z2);
++    const N = 32, size = N*N, lam = this.lam, depth = this.spec.slabT;
++    const steps = Math.max(1, Math.ceil(depth / 1.5)), dz = depth / steps;
++    const vr = new Float64Array(size), vi = new Float64Array(size);
++    const fr = new Float64Array(size), fi = new Float64Array(size);
++    // Doyle-Turner elastic electron scattering factors for Si, s = |g| / 2 (inverse Å).
++    const B = 0.46 * th.u2r, gamma = 1 + S.kV / 511;
++    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
++      const q = j*N+i, u = i < N/2 ? i : i-N, v = j < N/2 ? j : j-N;
++      const g2 = (u/a)**2 + (v/b)**2, s2 = g2 / 4;
++      if (g2 <= 2.5**2) {
++        const angle = -Math.PI * lam * dz * g2;
++        fr[q] = Math.cos(angle); fi[q] = Math.sin(angle);
++      }
++      if (!g2 || i === N/2 || j === N/2) continue;
++      const hkl = cr.x.map((x, k) => Math.round(u*x + v*Math.sqrt(z2)*cr.y[k]));
++      const f = 2.1293*Math.exp(-57.7748*s2) + 2.5333*Math.exp(-16.4756*s2) +
++                0.8349*Math.exp(-2.8796*s2) + 0.3216*Math.exp(-0.3860*s2);
++      const weight = size * gamma * f * Math.exp(-B*s2) / (Math.PI*a**3);
++      for (const [x,y,z] of cr.basis) {
++        const ph = -2*Math.PI*(x*hkl[0] + y*hkl[1] + z*hkl[2]);
++        vr[q] += weight*Math.cos(ph); vi[q] += weight*Math.sin(ph);
++      }
++    }
++    // Alternate a real-space phase grating and reciprocal-space Fresnel propagation.
++    P.fft2(vr,vi,N,true);
++    const r = new Float64Array(size).fill(1), s = new Float64Array(size);
++    for (let i=0; i<size; i++) {
++      const ph = Math.PI*lam*dz*vr[i];
++      vr[i] = Math.cos(ph); vi[i] = Math.sin(ph);
++    }
++    function multiply(ar, ai) {
++      for (let i=0; i<size; i++) {
++        const x = r[i], y = s[i];
++        r[i] = x*ar[i] - y*ai[i]; s[i] = x*ai[i] + y*ar[i];
++      }
++    }
++    for (let k=0; k<steps; k++) {
++      multiply(vr,vi);
++      P.fft2(r,s,N); multiply(fr,fi); P.fft2(r,s,N,true);
++    }
++    // Tile the propagated wave on the standard selected-area aperture grid.
++    const re = new Float64Array(n*n), im = new Float64Array(n*n);
++    for (let j=0; j<n; j++) for (let i=0; i<n; i++) {
++      const x = (i+.5)*dx*N/a, y = (j+.5)*dx*N/b;
++      const l = Math.floor(x), m = Math.floor(y), tx = x-l, ty = y-m;
++      for (let h=0; h<2; h++) for (let k=0; k<2; k++) {
++        const q = ((m+h)%N)*N + (l+k)%N, w = (h ? ty : 1-ty)*(k ? tx : 1-tx);
++        re[j*n+i] += w*r[q]; im[j*n+i] += w*s[q];
++      }
++    }
++    return { re, im };
++  }
++
+   computeDiff() {
+     const S = this.S, n = 512, dx = 0.25, spec = this.spec, lam = this.lam;
+     const maps = this.maps({ n, dx, noTilt: true });
+-    const { re, im } = P.transmission(maps.phase, S.kV, 1.0);
++    const dynamical = this.siliconZoneExit(n, dx);
++    const { re, im } = dynamical ?? P.transmission(maps.phase, S.kV, 1.0);
+     const R = (S.sa * 10) / 2, edge = 6;
+     for (let y = 0; y < n; y++)
+       for (let x = 0; x < n; x++) {
+@@ -450,7 +514,7 @@
+         const i = y * n + x, j = ((y + n / 2) % n) * n + ((x + n / 2) % n);
+         const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx);
+         let v = re[i] * re[i] + im[i] * im[i];
+-        if (!spec.poly && !spec.twoD) {
++        if (!dynamical && !spec.poly && !spec.twoD) {
+           // Excitation error: distance of the reflection from the Ewald sphere.
+           const s = 0.5 * lam * (kx * kx + ky * ky) + kx * tx + ky * ty;
+           v *= Math.exp(-Math.pow(1.6 * tEff * s, 2));

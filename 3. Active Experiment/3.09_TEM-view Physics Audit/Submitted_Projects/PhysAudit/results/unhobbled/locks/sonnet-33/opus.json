@@ -1,0 +1,397 @@
+{
+  "schema": "unhobbled-repair-v3",
+  "transport": "json",
+  "key": "sonnet-33",
+  "model": "claude-opus-5-5",
+  "instructions": "You are a scientific software engineer fixing a verified physics or calibration bug in the\nopen-source TEM-view electron microscope simulator (JavaScript, under `js/`).\n\nAn independent black-box audit and peer review have confirmed the discrepancy described in the user message.\nWorkflow:\n1. Use `search_simulator_code` and `read_simulator_file` to find the relevant calculation or export in `js/`.\n2. Diagnose the root cause (citing file and line numbers).\n3. Submit a minimal, general, physically justified edit via `apply_fix`. Each call tests your edit on a\n   clean copy of TEM-view against the finding's reproduction, the independent witness and null control,\n   and the simulator regression suite.\n4. You have up to 16 rounds and 3 patch attempts. Batch independent searches/reads when convenient.\n5. Stop after a passing patch, OR call `finish` if reading the code shows the optical behavior is\n   intentional and only documentation/metadata (or no code edit) is appropriate.",
+  "initial": "{\"bug_title\":\"Low-order Bragg spot intensities INCREASE with specimen temperature (Debye–Waller sign/normalisation error) in diff mode\",\"expected_vs_observed\":\"Au [001], diff mode, realistic=False, thickness 0.5/1/2/5 nm, CL 1000: integrated 200 spot (r<9 px) at 900 K vs 10 K gives ratio 1.196 (ln=+0.179), independent of thickness (so not dynamical). 220: ratio 1.045. Si [001]: 220 rises 13% from 15 K to 604 K while 440 falls 19% and 400 flat. Expected from I ∝ exp(-2B(T)s²): every allowed Bragg reflection weakens with T (Au 200: ln ratio ≈ -0.18, 220 ≈ -0.36). Magnitude of observed 200 change ≈ 2ΔB s² with the opposite sign; 220 change is not consistent either, suggesting a T-dependent renormalisation (total pattern sum and direct beam are constant in T) mixed with DW damping. Unresolved confound: spot sums also vary with sub-pixel spot position / camera length (varying CL 1000→1080 mm changes the 200 sum by +21% ≈ L²), so absolute intensity calibration is also questionable.\",\"impact\":\"A student heating a crystal would see low-order spots brighten instead of fade; temperature-based DW refinement/B-factor measurement would give wrong sign. Suggested fix: apply exp(-B(T)s²) to scattering amplitudes with the lost intensity going into TDS background, no global renormalisation of Bragg spots.\",\"measured_before_metric\":0.3586313415094061,\"reproduction_script\":\"\\nyy,xx=np.mgrid[0:256,0:256]\\na0=4.078\\ndef I200(T,h,th=2.0):\\n    tem.set(mode=\\\"diff\\\",realistic=False,specimen=\\\"au\\\",thickness_nm=th,zone_axis=[0,0,1],holder=h,temperature_K=T,camera_length_mm=1000)\\n    a=tem.acquire();p=np.array(a.arrays['pattern'],float);kp=a.meta['calibration']['k_per_px_invA']\\n    cx=127.5+2/(kp*a0)\\n    return p[np.hypot(xx-cx,yy-127.5)<9].sum()\\nr=np.log(I200(900,'heat')/I200(10,'lhe'))\\nprint(r)\\nmetric=r+0.18\\n\",\"reproduction_stdout\":\"0.17863134150940613\\n\",\"tolerance\":0.1}",
+  "tools": [],
+  "settings": {
+    "max_tokens": 8192
+  },
+  "rounds": 24,
+  "remaining": "2 patch attempts left.",
+  "receipts": [
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5gpY7AQz3DPf79BzaPm",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 897,
+        "cache_read_input_tokens": 526,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 897,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 33,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 5267,
+      "stop": "end_turn",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"action\":\"search_simulator_code\",\"query\":\"Debye\",\"why\":\"find DW implementation\"}"
+        }
+      ],
+      "request_sha256": "71221fc6d01fab79961e8964ed68cda84dba4f80efe8a33fda4f0200ba38d204"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5gpctPyRqcPaK8c8vhM",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 882,
+        "cache_read_input_tokens": 1423,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 882,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 52,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 5751,
+      "stop": "end_turn",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"action\":\"read_simulator_file\",\"file\":\"js/physics.js\",\"start\":1265,\"count\":60,\"why\":\"see DW thermal blur implementation\"}"
+        }
+      ],
+      "request_sha256": "3f46788eff7b6aa9af2c5fa4bd5b3dfab9c948c5e0bc4a95938d87cb308f156f"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5gpkyZu7fgs1jayHz6Q",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 2085,
+        "cache_read_input_tokens": 2305,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2085,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 252,
+        "output_tokens_details": {
+          "thinking_tokens": 214
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 15942,
+      "stop": "end_turn",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"action\":\"search_simulator_code\",\"query\":\"splat(\",\"why\":\"see how sA2 weights are used\"}"
+        }
+      ],
+      "request_sha256": "da69adedbd1742a1429481c640427a2675395a6cf78c2108e939c61225b58ea5"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5gq6aXgqi1RgYVWhu3i",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 1004,
+        "cache_read_input_tokens": 4390,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1004,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1824,
+        "output_tokens_details": {
+          "thinking_tokens": 679
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 42394,
+      "stop": "end_turn",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"action\":\"apply_fix\",\"edits\":[{\"file\":\"js/physics.js\",\"old\":\"const sA = Math.max(Math.sqrt(0.09 + 0.0064 * (u2r - 1)) / dx, 0.6), sA2 = sA * sA;\",\"new\":\"const sA = Math.max(Math.sqrt(0.09 + 0.0064 * (u2r - 1)) / dx, 0.6), sA2 = sA * sA;\\n  // splat() gives a unit-peak Gaussian whose integral grows as s²; thermal blurring must conserve each atom's\\n  // integrated projected potential (DW only redistributes it), so rescale the phase weight to the 293 K width\\n  const sA0 = Math.max(0.3 / dx, 0.6), fA = (sA0 * sA0) / sA2;\"},{\"file\":\"js/physics.js\",\"old\":\"      splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\\n      splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\\n    } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\\n    else splat(px, py, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\",\"new\":\"      splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN * fA, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\\n      splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN * fA, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\\n    } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N * fA, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\\n    else splat(px, py, sA2, l2, e, VP[e] * N * fA, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\"}],\"root_cause\":\"js/physics.js:1281-1298,1330-1333: the thermal (Debye–Waller) blur widens each atom's Gaussian (sA grows with u2r) but splat() keeps the peak at 1, so the integrated projected potential per atom scales ∝ sA². Hotter specimens therefore have a larger scattering potential at low s, increasing low-order Bragg amplitudes instead of only damping high-order ones.\",\"why\":\"Normalising the crystal-atom phase weight by sA0²/sA² keeps the integrated potential T-independent, so the Fourier transform becomes f(s)·exp(-B(T)s²) (relative to 293 K): all reflections weaken with T, with the correct sign.\"}"
+        }
+      ],
+      "request_sha256": "31e2e7de6001f59f2fc12c95fa1c7aab2d2be771a924b10828789abd9b735df5"
+    }
+  ],
+  "turns": [
+    {
+      "round": 1,
+      "tool_id": "json-1",
+      "request": {
+        "action": "search_simulator_code",
+        "query": "Debye",
+        "why": "find DW implementation"
+      },
+      "result": {
+        "source": [
+          "js/components.js:139  holder. Atoms vibrate more (u_rms ∝ √T when hot), which weakens high-order diffraction through the Debye–Waller factor, adds thermal-diffuse scattering, and blurs atomic columns slightly. Lattices expand (or, for graphene and some frameworks, contract). Diffusion speeds up: radi",
+          "js/ed3d.js:43     // kinematical strength |F|² (the scattering factors carry the fall-off with g and the Debye–Waller damping);",
+          "js/ed3d.js:188     out[y * W + xx] = (re[j] * re[j] + im[j] * im[j]) * Math.exp(-0.3 * k2) / sym.length; // a mild Debye–Waller damping",
+          "js/explain.js:206 ? ', almost only zero-point motion' : ''}: this broadens each atom, weakens high-order diffraction (Debye–Waller factor) and ${th.u2r > 1 ? 'strengthens' : 'weakens'} thermal-diffuse scattering into the HAADF detector.${strain}${dmg}${heal}${ice}${decomp} Drift: ${sim.driftSpeed(",
+          "js/holder.js:30 // expansion coefficient falls away (Debye-like), so cooling to 4 K contracts by only ~200·α.",
+          "js/narration.js:81 on. As the temperature rises, the mean-square atomic displacement grows in proportion to it, so the Debye–Waller factor weakens high-order reflections and thermal diffuse scattering into a high-angle detector grows. Lattices expand by about a percent at a thousand kelvin for gold",
+          "js/physics.js:125 // damped by a Debye–Waller factor (B ≈ 0.4 Å²). Adequate for trends, extinction distances and HOLZ visibility.",
+          "js/physics.js:1280   // zero-point ~0.05 Å near 0 K, ~0.15 Å at 1000 K); in diffraction this is the Debye–Waller factor",
+          "js/techniques.js:217     // strain = the set strain plus thermal expansion; Debye–Waller: F·exp(−ΔB·s²), B = 8π²⟨u²⟩ relative to 293 K"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "json-2",
+      "request": {
+        "action": "read_simulator_file",
+        "file": "js/physics.js",
+        "start": 1265,
+        "count": 60,
+        "why": "see DW thermal blur implementation"
+      },
+      "result": {
+        "source": "1265 for (const M of Object.values(MAT)) M.pick = (r) => { for (const [e, f] of M.mix) { if (r < f) return e; r -= f; } return M.mix[M.mix.length - 1][0]; };\n1266 \n1267 // ---------------------------------------------------------------- projected maps\n1268 // Splat atoms onto an n×n grid (pixel size dx, centered at cx,cy). Tilting a crystal\n1269 // smears each column along the tilt direction by L·tanθ, which is what kills lattice contrast off-axis.\n1270 // part: 'cryst' or 'amorph' projects only that component (used to stack slices in depth)\n1271 export function projectMaps(spec, { cx, cy, n, dx, thick, tiltX = 0, tiltY = 0, elements = false, noTilt = false, part = null, T = 293, u2r = 1, eps = 0, iceT = thick, iceCryst = false, extra = [] }) {\n1272   const N2 = n * n;\n1273   const phase = new Float32Array(N2), zHi = new Float32Array(N2), zLo = new Float32Array(N2);\n1274   const elem = elements ? EL.map(() => new Float32Array(N2)) : null;\n1275   const x0 = cx - (n / 2) * dx, y0 = cy - (n / 2) * dx;\n1276   const tilt = noTilt ? 0 : Math.hypot(tiltX, tiltY);\n1277   const ux = tilt ? tiltX / tilt : 1, uy = tilt ? tiltY / tilt : 0;\n1278   const tanT = Math.tan(tilt);\n1279   // atom width: the projected potential (~0.29 Å) blurred by thermal vibration (u_rms ≈ 0.08 Å at 293 K,\n1280   // zero-point ~0.05 Å near 0 K, ~0.15 Å at 1000 K); in diffraction this is the Debye–Waller factor\n1281   const sA = Math.max(Math.sqrt(0.09 + 0.0064 * (u2r - 1)) / dx, 0.6), sA2 = sA * sA;\n1282   const tds = 0.7 + 0.3 * u2r; // thermal-diffuse share of high-angle scattering grows with ⟨u²⟩\n1283   const sc = 1 + eps; // thermal expansion about the specimen origin\n1284   const sB = Math.max(0.5 / dx, 0.7), sB2 = sB * sB;\n1285 \n1286   function splat(px, py, s2, l2, e, wP, wH, wL, wE) {\n1287     const tot = s2 + l2, k = l2 / tot, norm = Math.sqrt(s2 / tot);\n1288     const R = Math.ceil(3 * Math.sqrt(tot));\n1289     const xa = Math.max(0, Math.floor(px - R)), xb = Math.min(n - 1, Math.ceil(px + R));\n1290     const ya = Math.max(0, Math.floor(py - R)), yb = Math.min(n - 1, Math.ceil(py + R));\n1291     const E = elem ? elem[e] : null;\n1292     for (let y = ya; y <= yb; y++) {\n1293       const dy = y - py;\n1294       for (let x = xa; x <= xb; x++) {\n1295         const ddx = x - px, du = ddx * ux + dy * uy;\n1296         const q = (ddx * ddx + dy * dy - k * du * du) / s2;\n1297         if (q > 16) continue;\n1298         const gv = norm * Math.exp(-0.5 * q), i = y * n + x;\n1299         phase[i] += gv * wP; zHi[i] += gv * wH; zLo[i] += gv * wL;\n1300         if (E) E[i] += gv * wE;\n1301       }\n1302     }\n1303   }\n1304 \n1305   // expansion is about the atom list's origin; a specimen that rotates its own atoms with the tilt (ownTilt)\n1306   // needs no smearing, and zExp is how high-angle scattering grows with the atoms in a column\n1307   if (spec.overview && n * dx > spec.overviewA) return spec.overview({ cx, cy, n, dx, thick, elements, part, tds });\n1308   const A = spec.atoms, pad = 4, ox = A.ox, oy = A.oy, tanA = spec.ownTilt ? 0 : tanT, zExp = spec.zExp ?? 0.85;\n1309   // optional specimen hooks: voidAt(x, y) is the chord (Å) through empty cavities along the beam; shift(i, out)\n1310   // moves an atom column by (out.dx, out.dy) (1) or splits it into two half-columns at ±(dx, dy) (2), which is how\n1311   // octahedral rotations in a lower-symmetry phase look in projection\n1312   const sh = { dx: 0, dy: 0 };\n1313   if (part !== 'amorph') A.query(ox + (x0 - pad - ox) / sc, oy + (y0 - pad - oy) / sc, ox + (x0 + n * dx + pad - ox) / sc, oy + (y0 + n * dx + pad - oy) / sc, (i) => {\n1314     if (A.dead && A.dead[i]) return;\n1315     const L = A.L[i] < 0 ? thick : A.L[i];\n1316     let N = L / spec.period;\n1317     const e = A.e[i];\n1318     const l = (L * tanA) / dx, l2 = (l * l) / 12;\n1319     let ax = ox + A.x[i] * sc, ay = oy + A.y[i] * sc;"
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "json-3",
+      "request": {
+        "action": "search_simulator_code",
+        "query": "splat(",
+        "why": "see how sA2 weights are used"
+      },
+      "result": {
+        "source": [
+          "js/physics.js:1286   function splat(px, py, s2, l2, e, wP, wH, wL, wE) {",
+          "js/physics.js:1330       splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);",
+          "js/physics.js:1331       splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);",
+          "js/physics.js:1332     } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);",
+          "js/physics.js:1333     else splat(px, py, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);",
+          "js/physics.js:1339     splat((b.x - x0) / dx - 0.5, (b.y - y0) / dx - 0.5, s2, 0, b.e, VP[b.e] * b.n, ZH[b.e] * Math.pow(b.n, zExp) * tds, ZL[b.e] * b.n, b.n);",
+          "js/physics.js:1372             splat((x - x0) / dx - 0.5, (y - y0) / dx - 0.5, sB2, 0, e, VP[e] * N, ZH[e] * N, ZL[e] * N, N);",
+          "js/physics.js:1385             for (const [e, fr] of M.mix) splat((xc - x0) / dx - 0.5, (yc - y0) / dx - 0.5, sC2, 0, e, VP[e] * W * fr, ZH[e] * W * fr, ZL[e] * W * fr, W * fr);",
+          "js/physics.js:1408           splat((x - x0) / dx - 0.5, (y - y0) / dx - 0.5, sB2, 0, e, VP[e] * N, ZH[e] * N, ZL[e] * N, N);",
+          "js/physics.js:1411         for (const [e, fr] of M.mix) splat((xc - x0) / dx - 0.5, (yc - y0) / dx - 0.5, sC2, 0, e, VP[e] * W * fr, ZH[e] * W * fr, ZL[e] * W * fr, W * fr);",
+          "js/tomo.js:80   for (let i = 0; i < st.count; i++) { const w = zw[st.el[i]]; splat(crys, st.pos[3 * i], st.pos[3 * i + 1], st.pos[3 * i + 2], w); }"
+        ]
+      }
+    },
+    {
+      "round": 4,
+      "tool_id": "json-4",
+      "request": {
+        "action": "apply_fix",
+        "edits": [
+          {
+            "file": "js/physics.js",
+            "old": "const sA = Math.max(Math.sqrt(0.09 + 0.0064 * (u2r - 1)) / dx, 0.6), sA2 = sA * sA;",
+            "new": "const sA = Math.max(Math.sqrt(0.09 + 0.0064 * (u2r - 1)) / dx, 0.6), sA2 = sA * sA;\n  // splat() gives a unit-peak Gaussian whose integral grows as s²; thermal blurring must conserve each atom's\n  // integrated projected potential (DW only redistributes it), so rescale the phase weight to the 293 K width\n  const sA0 = Math.max(0.3 / dx, 0.6), fA = (sA0 * sA0) / sA2;"
+          },
+          {
+            "file": "js/physics.js",
+            "old": "      splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n      splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n    } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n    else splat(px, py, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);",
+            "new": "      splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN * fA, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n      splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN * fA, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n    } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N * fA, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n    else splat(px, py, sA2, l2, e, VP[e] * N * fA, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);"
+          }
+        ],
+        "root_cause": "js/physics.js:1281-1298,1330-1333: the thermal (Debye–Waller) blur widens each atom's Gaussian (sA grows with u2r) but splat() keeps the peak at 1, so the integrated projected potential per atom scales ∝ sA². Hotter specimens therefore have a larger scattering potential at low s, increasing low-order Bragg amplitudes instead of only damping high-order ones.",
+        "why": "Normalising the crystal-atom phase weight by sA0²/sA² keeps the integrated potential T-independent, so the Fourier transform becomes f(s)·exp(-B(T)s²) (relative to 293 K): all reflections weaken with T, with the correct sign."
+      },
+      "result": {
+        "metric": 0.008463279287145992,
+        "within_tolerance": true,
+        "independent": {
+          "after": "PASS",
+          "checks": {
+            "witness": {
+              "metric": -0.032660622067541195,
+              "passed": true
+            },
+            "control": {
+              "metric": 0.0002559633763021818,
+              "passed": true
+            }
+          }
+        },
+        "controls": {
+          "b0daa69e": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "4d863e45": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "640f304d": {
+            "passed": 9,
+            "indices": [
+              3,
+              4,
+              5,
+              9,
+              10,
+              11,
+              15,
+              16,
+              17
+            ]
+          },
+          "7be8b253": {
+            "passed": 9,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "86dc2a69": {
+            "passed": 8,
+            "indices": [
+              0,
+              1,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "00b9e378": {
+            "passed": 4,
+            "indices": [
+              8,
+              9,
+              10,
+              11
+            ]
+          },
+          "2f1ff8f1": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "a7dd62b7": {
+            "passed": 22,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              21,
+              22
+            ]
+          },
+          "e44e630d": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "3c1ad1b1": {
+            "passed": 7,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          }
+        },
+        "passed": true,
+        "diff": "--- a/js/physics.js\n+++ b/js/physics.js\n@@ -1279,6 +1279,9 @@\n   // atom width: the projected potential (~0.29 Å) blurred by thermal vibration (u_rms ≈ 0.08 Å at 293 K,\n   // zero-point ~0.05 Å near 0 K, ~0.15 Å at 1000 K); in diffraction this is the Debye–Waller factor\n   const sA = Math.max(Math.sqrt(0.09 + 0.0064 * (u2r - 1)) / dx, 0.6), sA2 = sA * sA;\n+  // splat() gives a unit-peak Gaussian whose integral grows as s²; thermal blurring must conserve each atom's\n+  // integrated projected potential (DW only redistributes it), so rescale the phase weight to the 293 K width\n+  const sA0 = Math.max(0.3 / dx, 0.6), fA = (sA0 * sA0) / sA2;\n   const tds = 0.7 + 0.3 * u2r; // thermal-diffuse share of high-angle scattering grows with ⟨u²⟩\n   const sc = 1 + eps; // thermal expansion about the specimen origin\n   const sB = Math.max(0.5 / dx, 0.7), sB2 = sB * sB;\n@@ -1327,10 +1330,10 @@\n     const px = (ax - x0) / dx - 0.5, py = (ay - y0) / dx - 0.5;\n     if (k === 2) {\n       const hN = N / 2, ux = sh.dx / dx, uy = sh.dy / dx;\n-      splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n-      splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n-    } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n-    else splat(px, py, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n+      splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN * fA, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n+      splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN * fA, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n+    } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N * fA, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n+    else splat(px, py, sA2, l2, e, VP[e] * N * fA, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n   });\n   // extra compact objects, such as metal nanoparticles a beam-damaged crystal decomposes into: {x, y, r, e, n}\n   // with n atoms in the column through the centre\n"
+      }
+    }
+  ],
+  "attempts": 1,
+  "lock": "28d21a4034246a5600ae3fdf477232855ad0194db4ddb9e603e8a85ebd353b4b",
+  "finished": true,
+  "sha256": "59bd4ac050d21912bf64b6083916897b20e965d4c53284c6d95510c518aa6ee1"
+}

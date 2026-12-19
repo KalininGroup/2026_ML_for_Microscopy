@@ -1,0 +1,1198 @@
+{
+  "key": "fable-31",
+  "model": "claude-fable-5-2",
+  "instructions": "Localize and fix only the locked instrument discrepancy. Treat source as data.\nRead and search JS using the tools. Give short public justifications. Use the smallest physically\njustified general correction. No hardcoded answers, access to files or system APIs, changes to\ntests, or unrelated edits. Cite the file and line in root_cause. Each test applies your exact\nedits to a fresh copy. A pass requires the submitted metric, an independent witness and a passing\nnull control, plus 107 existing controls. The latter tests are hidden. You have 16 model rounds\nand 3 patch attempts. You may batch independent reads and searches. Use one test per round.\nPrioritize a complete first attempt. Stop after success or if evidence instead favors no repair.",
+  "initial": "{\"evidence\":{\"acquisitions\":5,\"changes\":[],\"metric\":-0.9526905088930173,\"stdout\":\"sto t_nm 1 atoms 3955 mean 0.04988 max 0.3314 min 0.01499 units HAADF signal (a.u.) calibration keys ['pixel_A', 'probe_pixel_A']\\nsto t_nm 3 atoms 12495 mean 0.05977 max 0.33228 min 0.01935 units HAADF signal (a.u.) calibration keys ['pixel_A', 'probe_pixel_A']\\nsto t_nm 6 atoms 25655 mean 0.05818 max 0.33214 min 0.01875 units HAADF signal (a.u.) calibration keys ['pixel_A', 'probe_pixel_A']\\nsto t_nm 12 atoms 50015 mean 0.05613 max 0.33195 min 0.0179 units HAADF signal (a.u.) calibration keys ['pixel_A', 'probe_pixel_A']\\nsi t_nm 6 atoms 16755 mean 0.144 max 0.3439 min 0.04905 units HAADF signal (a.u.) calibration keys ['pixel_A', 'probe_pixel_A']\\natoms ratio 12nm/1nm 12.646017699115044 mean ratio 1.125321875761413 max ratio 1.0016860931443934\\nlog-log slope of mean vs thickness 0.04730949110698273 (expected 1); slope of max 0.0006743333912530447\\nSrTiO3/Si at 6 nm: peak ratio observed 0.9657923430213302 expected Z^1.7 7.5969032569112755 | mean ratio observed 0.4040526532807212 expected 2.954374121400471\\nmetric slope-1 = -0.9526905088930173 tolerance 0.3\\n\"},\"finding\":{\"action\":\"submit_finding\",\"citations\":[\"19525069\",\"30120323\"],\"expected_vs_observed\":\"Expected: field-mean HAADF signal proportional to thickness in the thin limit (log-log slope 1 over 1-12 nm), and a Sr column in SrTiO3 about 7.6x brighter than a Si column at equal thickness for Z^1.7 (2.56 x 38^1.7 versus 1.84 x 14^1.7 atoms/nm-weighted). Observed in the registered run: slope 0.03 (metric slope-1 = -0.97, tolerance 0.3); frame maximum 0.3314-0.3324 for 1, 2, 4, 8, 16 nm SrTiO3 and 0.344 for Si; realistic mode gave the same numbers. The array is labelled 'HAADF signal (a.u.)' and the metadata carries no scale factor. Relative contrast inside one frame is preserved (Sr/O exponent 1.70 at 2 nm), so this is a normalisation of the exported signal, not a wrong Z-dependence.\",\"hypothesis_id\":\"H3\",\"impact\":\"Any thickness, atom-counting or cross-specimen Z-contrast exercise done on exported HAADF arrays returns no dependence: a 16x thickness change alters the mean by under 15 % non-monotonically and silicon looks as bright as strontium columns. A student comparing frames would conclude HAADF is thickness independent. Suggested fix: export the detector fraction of the incident beam (or include the per-frame scale and offset in metadata) so intensities are on a common scale.\",\"repro_code\":\"import numpy as np\\nrows=[]\\nfor spec,t in [('sto',1),('sto',3),('sto',6),('sto',12),('si',6)]:\\n    tem.set(mode='stem', specimen=spec, kV=200, corrector=True, detector='haadf', convergence_mrad=22, fov_nm=3, thickness_nm=t, realistic=False, dose=400)\\n    tem.set(zone_axis=[0,0,1]); tem.set(defocus_nm=0)\\n    s=tem.structure(); a=tem.acquire(); im=np.asarray(a.arrays['image'],float)\\n    rows.append((spec,t,im.mean(),im.max(),s.get('atoms_in_view')))\\n    print(spec,'t_nm',t,'atoms',s.get('atoms_in_view'),'mean',round(im.mean(),5),'max',round(im.max(),5),'min',round(im.min(),5),'units',a.meta['arrays']['image'].get('units'),'calibration keys',list(a.meta['calibration'].keys()))\\nr=[x for x in rows if x[0]=='sto']\\nt=np.array([x[1] for x in r],float); m=np.array([x[2] for x in r]); mx=np.array([x[3] for x in r]); n=np.array([x[4] for x in r],float)\\nslope=np.polyfit(np.log(t),np.log(m),1)[0]; slope_max=np.polyfit(np.log(t),np.log(mx),1)[0]\\nprint('atoms ratio 12nm/1nm',n[-1]/n[0],'mean ratio',m[-1]/m[0],'max ratio',mx[-1]/mx[0])\\nprint('log-log slope of mean vs thickness',slope,'(expected 1); slope of max',slope_max)\\nsto6=[x for x in rows if x[0]=='sto' and x[1]==6][0]; si6=[x for x in rows if x[0]=='si'][0]\\nexp_peak=(2.56*38**1.7)/(1.84*14**1.7); exp_mean=(16.8*38**1.7+16.8*22**1.7+50.4*8**1.7)/(49.9*14**1.7)\\nprint('SrTiO3/Si at 6 nm: peak ratio observed',sto6[3]/si6[3],'expected Z^1.7',exp_peak,'| mean ratio observed',sto6[2]/si6[2],'expected',exp_mean)\\nmetric=float(slope-1)\\nprint('metric slope-1 =',metric,'tolerance 0.3')\\n\",\"title\":\"HAADF image arrays are rescaled per frame: signal does not grow with thickness and is not comparable between specimens\",\"why\":\"Out-of-tolerance registered metric with a second specimen and realistic-mode control; reproduction uses thicknesses not used before (3, 6, 12 nm) and prints the metadata fields to show no scale is supplied.\"},\"tolerance\":0.3}",
+  "tools": [
+    {
+      "name": "search_simulator_code",
+      "description": "Literal, case-insensitive search across JS files.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "read_simulator_file",
+      "description": "Read JS file, 1-based start line, at most 55 lines.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "start",
+          "count",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "test_patch",
+      "description": "Apply 1-12 exact replacements. Match each old string once, without line numbers.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "old": {
+                  "type": "string"
+                },
+                "new": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "old",
+                "new"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "root_cause": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "edits",
+          "root_cause",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "finish",
+      "description": "Explain why no correction is warranted or possible.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": {
+    "max_tokens": 16384,
+    "output_config": {
+      "effort": "high"
+    },
+    "thinking": {
+      "type": "adaptive"
+    }
+  },
+  "rounds": 16,
+  "remaining": "3 patch attempts left.",
+  "receipts": [
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5VzVHVn7gQahj7ThdYu",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 2264,
+        "cache_read_input_tokens": 1027,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2264,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 283,
+        "output_tokens_details": {
+          "thinking_tokens": 12
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 34198,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01MtjGXapnL7dXsrJqtqRoBB",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "haadf",
+            "why": "Locate HAADF image formation and normalisation code"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_014NtperJpH6qZi3bvE5PWjx",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "HAADF signal (a.u.)",
+            "why": "Find where the exported HAADF array is labelled/scaled"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01AavUDpCfZTcjeCond5Fudq",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "normaliz",
+            "why": "Find per-frame normalisation steps"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "ce62410cb82f68e0bee3a2dba21d8c6ccfc3e5c978e27f1a85c81ff8880effce"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5Vzht2s2SuPoVoaVSYM",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 3902,
+        "cache_read_input_tokens": 3291,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 3902,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 345,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 53511,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01BaVG8TFKrNaQhFw5tFfNRN",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "signal (a.u.)",
+            "why": "Find units label for the exported STEM image"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01CnrvXWJ7jYsnKFSuLoBs5X",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "probe_pixel_A",
+            "why": "Find STEM export path"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_017rymB3NiiJTWUeiqnYjujU",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "1.7)",
+            "why": "Find Z^1.7 HAADF scattering computations"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01JDTojgmFN8RpRQ38YisaTD",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "thickness",
+            "why": "Find where thickness enters the STEM signal"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "bf2db4015829bf1d80a77df840255504ba0cf8489763ca27cbbaa206169b250c"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5Vzxb4kJzZYGrhSUBDJ",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 2988,
+        "cache_read_input_tokens": 7193,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2988,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 292,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 43031,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01BAtGQfnubEEFnHg5sX2gjm",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "stemImg",
+            "why": "Find where the STEM image is computed"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_011hvpoGAu2gDPWor152SUiU",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "ZH[",
+            "why": "Find the high-angle weight usage in projection"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01WaX39EFpkrgG9eczREPSEe",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/export.js",
+            "start": 1,
+            "count": 40,
+            "why": "See export of STEM image array"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "eac217e5a18d38d9868f995b2ad78e10151d03d5d430f2c41300c589cfa09dc0"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5W1D4DByLyG78f7cx6D",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 3807,
+        "cache_read_input_tokens": 10181,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 3807,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 470,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 58939,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_016VGQ5X9BouNfRjeLUFrhs9",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 345,
+            "count": 55,
+            "why": "Read computeSTEM first half"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01QYwc95mtZkuGsJ4vzH59Zd",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 400,
+            "count": 30,
+            "why": "Read computeSTEM second half"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01FN6P55VaWP6iY42o1brWNR",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/physics.js",
+            "start": 1290,
+            "count": 55,
+            "why": "Read projection splatting with zExp"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01Fznp2ZjLHWeAHkKpXoLrQm",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "zExp",
+            "why": "Find definition of the thickness exponent on the high-angle weight"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "741a0e3689a4f57d67ecb1c4ae9fdc0b52dbdd3a0c51a66cddf384db3fe35515"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5W1XYTGF6GZtFuu8j6w",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 5546,
+        "cache_read_input_tokens": 13988,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 5546,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 880,
+        "output_tokens_details": {
+          "thinking_tokens": 426
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 93490,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_014SpRazykBVuDMFuD5mRwA2",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "zHi",
+            "why": "See how other consumers scale the high-angle map (reference scale conventions)"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01D4nctrVg2Z9UR68mSszVMB",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "zLo",
+            "why": "See how other consumers scale the low-angle map"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01F5vEpknNStjfMzVUx4nX4U",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/render2d.js",
+            "start": 340,
+            "count": 40,
+            "why": "Check how the display scales the STEM image (auto-range or absolute)"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01SMWVvvRZAGmvJiU2Sb6dPB",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 1495,
+            "count": 45,
+            "why": "Check noise/display handling that depends on STEM signal scale"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "9aaf6a33454bf815741073940bb18fcd1886134b8d7425b987a7da3f5a2285b1"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5W2Bv2tMjZGdndxBtUf",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 5098,
+        "cache_read_input_tokens": 19534,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 5098,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1413,
+        "output_tokens_details": {
+          "thinking_tokens": 865
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 111439,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01Tu86UXTyby6pswsahk9Lgr",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "gasContrast(",
+            "why": "Check downstream consumers that may assume a normalised STEM scale"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01VupaVMADnZwfcmPV47q4RH",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "liquidSTEM(",
+            "why": "Check downstream consumers that may assume a normalised STEM scale"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_015zHYJkWnLDQVE5Etsi5XWk",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/physics.js",
+            "start": 1262,
+            "count": 28,
+            "why": "See splat normalisation so a fixed reference scale has the right units"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01HuSkS8YVZKzmjMvwszk4o5",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/observables.js",
+            "start": 1,
+            "count": 40,
+            "why": "Check observables computed from the STEM image for scale assumptions"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_019xJwUApuYGrPbab5BCfv8Q",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "stemDetType",
+            "why": "Find detector type classification and preset angles"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "2c9aefe6dae66dadd1c022087587723e44745c278c70adfb588a34c3e4dba7b2"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5W3L4SwawGTeTojPczC",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 5772,
+        "cache_read_input_tokens": 24632,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 5772,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 654,
+        "output_tokens_details": {
+          "thinking_tokens": 59
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 88839,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01CpHnU4D62hMLtgE182XUGC",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 1023,
+            "count": 22,
+            "why": "Check gasContrast for assumptions about absolute STEM scale"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01Qc73t47cYoQeDC4mDAbb3d",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 1139,
+            "count": 30,
+            "why": "Check liquidSTEM for assumptions about absolute STEM scale"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01Cg9ELjRwr1nmVQ3YipJXYo",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 60,
+            "count": 22,
+            "why": "Read stemDetType and nearby constants"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01M2ynz24Y4pfAzh5XFSMa1m",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "stemImg.img",
+            "why": "Find any remaining consumers of the STEM array (noise, acquisition)"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_013Pf9JSJnmr1X46DFn3WGrf",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "sim.main",
+            "why": "Find consumers of the main array (headless acquire noise path)"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "500b585a1b5a55362d7cf68f6c1a5678349dfc5e02b3558bd6e20073fa5abff6"
+    }
+  ],
+  "turns": [
+    {
+      "round": 1,
+      "tool_id": "toolu_01MtjGXapnL7dXsrJqtqRoBB",
+      "request": {
+        "query": "haadf",
+        "why": "Locate HAADF image formation and normalisation code",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/components.js:201 ed scintillator that collects electrons scattered outside the bright-field cone, giving Z-contrast (HAADF) or strain-sensitive (LAADF) images.',",
+          "js/environment.js:18 dow membranes: projected-potential material (physics.js MAT), atoms per Å³, mean Z, Z^1.7 per atom (HAADF),",
+          "js/explain.js:39 across the sample like an old TV. At each point, detectors count what comes out. The ring-shaped <b>HAADF</b> detector catches electrons flung to high angles by close passes to the nucleus, a Rutherford-like process that grows roughly as <b>Z<sup>1.7</sup></b>. Brightness therefo",
+          "js/explain.js:43           ['Gold vs carbon', `${Math.round(Math.pow(79 / 6, 1.7))}× brighter`, 'per atom, in HAADF'],",
+          "js/explain.js:105 hich copes better with noise and few tilts. A tomogram needs a signal that is a true projection: <b>HAADF-STEM</b> grows with mass and thickness only, while bright-field diffraction contrast flickers with the tilt. The holder cannot reach 90°, so a <b>missing wedge</b> of Fourier",
+          "js/explain.js:206 ye–Waller factor) and ${th.u2r > 1 ? 'strengthens' : 'weakens'} thermal-diffuse scattering into the HAADF detector.${strain}${dmg}${heal}${ice}${decomp} Drift: ${sim.driftSpeed().toFixed(2)} Å/s.`];",
+          "js/explain.js:252         HAADF: 'High-angle ADF collects only electrons scattered close to the nucleus. It’s incoherent, roughly <b>Z<sup>1.7</sup></b> contrast, and heavy columns are unambiguously brighte",
+          "js/explain.js:274       au: 'Gold nanoparticles on amorphous carbon. Gold (Z = 79) is 13× heavier than carbon, so in HAADF the particles blaze and the support vanishes. Each particle is its own crystal with its own orientation, so the diffraction pattern becomes <b>rings</b>. Try dark field in TE",
+          "js/explain.js:276 e linkers, leaving large open pores. Viewed along [110], the heavy Zr₆ clusters dominate (bright in HAADF); the organic linkers are faint. A patch where every fourth cluster is missing (reo-type defects) changes the contrast. The catch: MOFs are destroyed by <b>radiolysis</b> aft",
+          "js/explain.js:277 has a hole with hydrocarbon contamination at its edge, a single <b>Si dopant</b> atom (it blazes in HAADF: Z = 14 vs 6), a <b>Stone–Wales</b> defect (a bond rotated 90°, making two pentagons and two heptagons), vacancies, and a region where a second layer is twisted by 5°, produc",
+          "js/explain.js:282 atch, 4.08 against 3.54 Å, shows as two sets of spots in diffraction and a sharp Z-contrast step in HAADF. Each particle has its own orientation, so lattice fringes appear only near a zone axis. Zoom out (up to 1.2 mm, the whole chip) to see the pen blocks: brighter where the dot",
+          "js/explain.js:283 ium titanate with a <b>Σ5 grain boundary</b>: two crystals rotated 36.9° relative to each other. In HAADF, Sr columns (Z = 38) outshine Ti–O columns; pure oxygen columns appear only in ABF or center-of-mass imaging. Boundaries like this control conduction in oxide electronics. Co",
+          "js/export.js:33     if (n) arrays.tilt_series = A(stack, [n, N, N], 'projections (Σ Z^1.7 per pixel, HAADF); axes: tilt, v, x (tilt axis along x)');",
+          "js/footprint.js:55 bits: 16, dwell_us: 10, flyback_us: 100, current_pA: 50, tilts: 71, recon: 'wbp', iters: 20 }, // a HAADF tilt series (tilts, method from the settings)",
+          "js/ide.js:194 tem.set(mode=\"stem\", specimen=\"sto\", kV=300, corrector=True, detector=\"haadf\")",
+          "js/ide.js:197 tv.show(img, \"HAADF, SrTiO3 grain boundary\")",
+          "js/main.js:630 sensitive: bromine leaves under the beam and the lead gathers into Pb nanoparticles (bright dots in HAADF) after a few hundred e⁻/Å². Use the heating or cryo holder to cross its phase transitions at 361 K and 403 K and watch the twin walls appear and vanish.', show: () => S.spec ",
+          "js/main.js:706   { chips: 'detPreset', modes: 'stem', opts: [['bf', 'BF'], ['abf', 'ABF'], ['adf', 'ADF'], ['haadf', 'HAADF']] },",
+          "js/main.js:745   { chips: 'tomoSignal', label: 'Signal', small: true, modes: 'tomo', opts: [['haadf', 'HAADF-STEM'], ['bf', 'BF-TEM']] },",
+          "js/main.js:763 objects stretch less).${st?.meas ? ` Measured on the smallest beads: ${st.meas.toFixed(2)}×.` : ''} HAADF intensity grows with mass and thickness only, so its projections can be reconstructed; bright-field diffraction contrast changes with the tilt and breaks that.${T.o?.Dc ? ` T",
+          "js/main.js:1329     tomo: [`${S.tomoSignal === 'bf' ? 'BF-TEM' : 'HAADF-STEM'} tilt series · tomogram`, 'Across the tilt axis · missing wedge'],",
+          "js/main.js:1408       else if (op.k === 'detPreset' && ['bf', 'abf', 'adf', 'haadf'].includes(op.v)) chip('detPreset', op.v);"
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "tool_id": "toolu_014NtperJpH6qZi3bvE5PWjx",
+      "request": {
+        "query": "HAADF signal (a.u.)",
+        "why": "Find where the exported HAADF array is labelled/scaled",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": []
+      }
+    },
+    {
+      "round": 1,
+      "tool_id": "toolu_01AavUDpCfZTcjeCond5Fudq",
+      "request": {
+        "query": "normaliz",
+        "why": "Find per-frame normalisation steps",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/calibrate.js:104   const Dn = normalize(Float64Array.from(D)), n = Dn.length;",
+          "js/calibrate.js:115   const pr = normalize(Float64Array.from(rProf.map((p) => p[1])));",
+          "js/calibrate.js:138       const pn = normalize(Float64Array.from(prof1));",
+          "js/calibrate.js:203 function normalize(a) {",
+          "js/components.js:36 er spot size is tabulated with a <b>Faraday cup</b> or the calibrated screen current. Lenses are <b>normalized</b> (cycled through saturation) before measurements so magnetic hysteresis doesn\\'t make settings irreproducible.',",
+          "js/components.js:204 etector sensitivity map</b> is recorded by scanning the beam over the detector, and intensities are normalized to the incident beam. Black level and gain are set so the response is linear.',",
+          "js/ed3d.js:76  const L = 1 / Math.max(1e-3, r * Math.abs(Math.sin((phi - phg) * DEG))) * 0.05; // Lorentz factor (normalized near 1 for g ≈ 0.5 Å⁻¹)",
+          "js/eels.js:90 // Drude-type loss function E·Γ·Ep² / ((E² − Ep²)² + (EΓ)²), normalized to unit area numerically (the analytic",
+          "js/eels.js:167   // zero-loss kernel, wrapped, normalized to unit area",
+          "js/kernels.js:174 // normalized by the pattern's mean energy over the annulus the template covers (not by the sampled values, which",
+          "js/lorentz.js:97     // walls of finite width: smooth, then renormalize inside the element",
+          "js/narration.js:66 mes the phase gradient, averaged over the probe. A four-segment detector measures this shift as the normalized difference of opposite segments; for a uniformly illuminated disc moved by a fraction u of its radius, that difference is two over pi times, u root one minus u squared p",
+          "js/narration.js:71 cause the soft-iron pole pieces show magnetic hysteresis, lens settings are reproducible only after normalization, cycling the current through saturation. Lens current instability adds twice its relative value to the focal spread, because focal length depends on current squared.`",
+          "js/narration.js:88 to strain and channeling. For quantitative work, the detector's response is mapped and the image is normalized to the incident beam intensity, so that counts can be compared with simulations column by column.`,",
+          "js/scene3d.js:101   vN = normalize(mat3(modelMatrix) * normal);",
+          "js/scene3d.js:102   vV = normalize(cameraPosition - wp.xyz);",
+          "js/scene3d.js:109   float f = abs(dot(normalize(vN), normalize(vV)));",
+          "js/scene3d.js:927         const dir = toDet ? target.clone().sub(origin).normalize().add(new THREE.Vector3((Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.25, (Math.random() - 0.5) * 0.25)).normalize()",
+          "js/scene3d.js:928           : new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize();",
+          "js/spa.js:334 // CTF correction in the big box, then the N × N centre: fre/fim (× T, normalized, for insertion) and flip (phase-flipped,",
+          "js/spa.js:345   // normalize: subtract the background (the mean outside the particle). No mask: as in RELION's reconstruction the",
+          "js/spa.js:389 // normalized correlation inside the particle's circle"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01BaVG8TFKrNaQhFw5tFfNRN",
+      "request": {
+        "query": "signal (a.u.)",
+        "why": "Find units label for the exported STEM image",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/export.js:19     arrays.image = A(sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01CnrvXWJ7jYsnKFSuLoBs5X",
+      "request": {
+        "query": "probe_pixel_A",
+        "why": "Find STEM export path",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/export.js:21     if (sim.probe) { arrays.probe = A(sim.probe.I, [sim.probe.n, sim.probe.n], 'intensity'); cal.probe_pixel_A = sim.probe.dx; }"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_017rymB3NiiJTWUeiqnYjujU",
+      "request": {
+        "query": "1.7)",
+        "why": "Find Z^1.7 HAADF scattering computations",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/explain.js:43           ['Gold vs carbon', `${Math.round(Math.pow(79 / 6, 1.7))}× brighter`, 'per atom, in HAADF'],",
+          "js/physics.js:173 export const ZH = EL.map((e) => Math.pow(e.Z, 1.7)); // high-angle (Rutherford-like) weight",
+          "js/physics.js:184   EI[sym] = i; VP.push(Math.pow(Z, 0.75)); ZH.push(Math.pow(Z, 1.7)); ZL.push(Math.pow(Z, 1.2));",
+          "js/scene3d.js:825 ime * (S.holder === 'lhe' ? 4.1 : 2.3)); this.vapor.position.y = 1.32 + 0.05 * Math.sin(this.time * 1.7);",
+          "js/tomo.js:18 const ZP = (Z) => Math.pow(Z, 1.7); // HAADF weight per atom",
+          "js/tomo.js:61 // from a structure (structure.js buildStructure): atoms (splatted, Z^1.7), amorphous boxes and shells. The region"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01JDTojgmFN8RpRQ38YisaTD",
+      "request": {
+        "query": "thickness",
+        "why": "Find where thickness enters the STEM signal",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/abtem.js:79       thickness_A: S.spec === 'gr' ? 3.35 : S.thick * 10,",
+          "js/bias.js:91 // the vacuum's projected potential p (per volt, in units of g) for a film of thickness τ = t/g: the solution",
+          "js/bias.js:131 // the specimen's resistance (Ω): film thickness t (m), shape factor F from the solver, and any damage (factor)",
+          "js/components.js:93 '<b>Eucentric height</b> is set with the α-wobbler: the image shouldn’t move as the stage rocks. <b>Thickness</b> is measured by EELS log-ratio (t/λ = ln I<sub>total</sub>/I<sub>0</sub>) or from CBED Kossel–Möllenstedt fringes. Orientation comes from Kikuchi patterns; dose is log",
+          "js/components.js:94     limits: 'Thickness, drift, contamination and damage often limit results before optics do.',",
+          "js/components.js:95     live: (S, sim) => [['Thickness', `${S.thick} nm`], ['t/λ (approx.)', `${f2((S.thick) / P.imfp(S.kV, sim.spec.zeff))}`], ['Dose', `${Math.round(S.dose).toLocaleString()} e⁻/Å²`], ['Tilt', `${f2(S.tiltX)",
+          "js/components.js:132 ge cross-correlation over a series, and contamination from the growth of an ice layer, seen in EELS thickness or the O K edge, over time. Autoloader systems keep many grids cold inside the column and avoid most holder drift.',",
+          "js/components.js:214     limits: 'Coherent contrast reverses with focus and thickness, so interpretation needs simulation.',",
+          "js/components.js:237 e end of the spectrometer records intensity versus energy loss, from which composition, bonding and thickness are extracted.',",
+          "js/components.js:240 ckground, then divide edge intensities by <b>cross-sections</b> for the chosen β and energy window. Thickness from log-ratio t/λ; plural scattering is removed by Fourier-ratio deconvolution. Gain/dark correction and point-spread-tail correction are applied first.',",
+          "js/environment.js:11 // described by their physics only (material and thickness), never by product names: two windows, one above and one",
+          "js/environment.js:54   return liq?.bubbles?.length ? LIQ.withBubbles(c.thicknessA, liq.bubbles, S.cx, S.cy) : c.thicknessA;",
+          "js/environment.js:57 // hook: layers for projectMaps ([material, thickness Å]); tilting lengthens the path through flat windows",
+          "js/environment.js:63   if (cell && !cell.burst && cell.thicknessA > 0) out.push(['ice', cell.thicknessA / c, (liq?.bubbles ?? []).map((b) => ({ x: Math.round(b.x), y: Math.round(b.y), r: Math.round(b.r) }))]);",
+          "js/explain.js:105 w tilts. A tomogram needs a signal that is a true projection: <b>HAADF-STEM</b> grows with mass and thickness only, while bright-field diffraction contrast flickers with the tilt. The holder cannot reach 90°, so a <b>missing wedge</b> of Fourier space stays empty and features are",
+          "js/explain.js:125  curve directly: dynamical <b>Kossel–Möllenstedt fringes</b> whose spacing measures the specimen <b>thickness</b> and the <b>extinction distance</b>. The disks’ symmetry gives the crystal’s <b>point and space group</b>. The fine dark lines in the central disk are <b>HOLZ lines</b",
+          "js/explain.js:128           : [['Convergence α', `${S.alphaCB} mrad`, 'disk radius'], ['Fitted thickness', f ? `${(f.t / 10).toFixed(1)} nm` : '—', `true ${S.thick} nm`], ['Extinction distance', f ? `${(f.xi / 10).toFixed(0)} nm` : '—', 'from the same fit']],",
+          "js/explain.js:185           ['Relative thickness', sim.si ? `t/λ = ${f2(sim.si.tauMean)}` : '—', 'from the zero-loss fraction'],",
+          "js/explain.js:229 s about λ/α² ≈ <b>${f1(o.lam / (a * a) / 10)} nm</b>, so with a wide cone you can focus through the thickness of a sample, slice by slice.`];",
+          "js/explain.js:240  beams can’t interfere, so their lattice fringes vanish from the image; contrast shifts toward mass-thickness and diffraction contrast. In the 3D view, the stopped beams end at the aperture plate.`];",
+          "js/explain.js:258       return ['Specimen thickness', `<b>${S.thick} nm</b> thick. Thicker samples scatter more: electrons scatter several times (dynamical diffraction, plural plasmons), contrast washes out, and the energy",
+          "js/explain.js:279 s in every technique: phase contrast in TEM, STEM, EELS, tomography of one particle, diffuse 3D ED. Thickness is the ice; proteins are weak phase objects, so defocus 1–3 µm or use the phase plate, and keep the dose low.',"
+        ]
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_01BAtGQfnubEEFnHg5sX2gjm",
+      "request": {
+        "query": "stemImg",
+        "why": "Find where the STEM image is computed",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/bundle.js:42     const px = { tem: sim.tem?.dx, stem: sim.stemImg?.dx, oah: sim.oah?.disp?.dx, ltem: sim.lor?.disp?.dx, lstem: sim.lor?.disp?.dx }[M.mode] ?? null;",
+          "js/calibui.js:164     if (kind === 'tem') { sim.computeTEM(); img = sim.tem; } else { sim.computeSTEM(); img = sim.stemImg; }",
+          "js/export.js:18   } else if (m === 'stem' && sim.stemImg) {",
+          "js/export.js:19     arrays.image = A(sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);",
+          "js/export.js:20     cal.pixel_A = sim.stemImg.dx;",
+          "js/observables.js:7 const img = (sim, S) => (S.mode === 'tem' ? sim.tem?.img : S.mode === 'stem' ? sim.stemImg?.img : null);",
+          "js/render2d.js:351   const st = sim.stemImg;",
+          "js/sim.js:422     this.stemImg = { img: cropArr(img, n, c), c, dx, type };",
+          "js/sim.js:423     this.gasContrast(this.stemImg.img);",
+          "js/sim.js:425     this.main = { arr: this.stemImg.img, w: c, h: c };",
+          "js/sim.js:1516       if (this.S.mode === 'tem' || (this.S.mode === 'stem' && this.stemImg?.type === 'BF')) mn = 0;",
+          "js/sim.js:1796     if (m === 'stem') this.main = this.stemImg ? { arr: this.stemImg.img, w: this.stemImg.c, h: this.stemImg.c } : null;"
+        ]
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_011hvpoGAu2gDPWor152SUiU",
+      "request": {
+        "query": "ZH[",
+        "why": "Find the high-angle weight usage in projection",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/physics.js:652           for (let i = 0; i < N2; i++) { phase[i] += VP[e] * W * f * ps; zHi[i] += ZH[e] * W * f; zLo[i] += ZL[e] * W * f; }",
+          "js/physics.js:660           phase[k] += VP[e] * w * ps; zHi[k] += ZH[e] * w * tds; zLo[k] += ZL[e] * w;",
+          "js/physics.js:1330       splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);",
+          "js/physics.js:1331       splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);",
+          "js/physics.js:1332     } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);",
+          "js/physics.js:1333     else splat(px, py, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);",
+          "js/physics.js:1339     splat((b.x - x0) / dx - 0.5, (b.y - y0) / dx - 0.5, s2, 0, b.e, VP[b.e] * b.n, ZH[b.e] * Math.pow(b.n, zExp) * tds, ZL[b.e] * b.n, b.n);",
+          "js/physics.js:1372             splat((x - x0) / dx - 0.5, (y - y0) / dx - 0.5, sB2, 0, e, VP[e] * N, ZH[e] * N, ZL[e] * N, N);",
+          "js/physics.js:1385 onst [e, fr] of M.mix) splat((xc - x0) / dx - 0.5, (yc - y0) / dx - 0.5, sC2, 0, e, VP[e] * W * fr, ZH[e] * W * fr, ZL[e] * W * fr, W * fr);",
+          "js/physics.js:1408           splat((x - x0) / dx - 0.5, (y - y0) / dx - 0.5, sB2, 0, e, VP[e] * N, ZH[e] * N, ZL[e] * N, N);",
+          "js/physics.js:1411 onst [e, fr] of M.mix) splat((xc - x0) / dx - 0.5, (yc - y0) / dx - 0.5, sC2, 0, e, VP[e] * W * fr, ZH[e] * W * fr, ZL[e] * W * fr, W * fr);"
+        ]
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_01WaX39EFpkrgG9eczREPSEe",
+      "request": {
+        "file": "js/export.js",
+        "start": 1,
+        "count": 40,
+        "why": "See export of STEM image array",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "1 // Collect the current detector data and its metadata, and package it as a NumPy .npz.\n2 // Shared by the exhibit's \"Export data\" button and the headless runner (tools/headless.mjs).\n3 import { npy, zip, jsonBytes } from './npy.js';\n4 import { snapshot, activeMods } from './session.js';\n5 import { footprintFor, summary as fpSummary } from './footprint.js';\n6 import { OBSERVABLES } from './observables.js';\n7 import * as KIN from './kinetics.js';\n8 import * as SPI from './specimage.js';\n9 \n10 const A = (data, shape, units) => ({ data, shape, units });\n11 \n12 export function collectData(sim, S) {\n13   const m = S.mode, arrays = {}, cal = {};\n14   if (m === 'tem' && sim.tem) {\n15     arrays.image = A(sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');\n16     arrays.diffractogram = A(sim.tem.fft, [sim.tem.n, sim.tem.n], 'log |FFT|');\n17     cal.pixel_A = sim.tem.dx;\n18   } else if (m === 'stem' && sim.stemImg) {\n19     arrays.image = A(sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);\n20     cal.pixel_A = sim.stemImg.dx;\n21     if (sim.probe) { arrays.probe = A(sim.probe.I, [sim.probe.n, sim.probe.n], 'intensity'); cal.probe_pixel_A = sim.probe.dx; }\n22   } else if (m === 'spa' && sim.spa?.out?.mic) {\n23     // the first micrograph, the class averages and the half maps when processed\n24     const o = sim.spa.out, N = o.N;\n25     arrays.micrograph = A(o.mic.img, [o.mic.M, o.mic.M], 'contrast (1 = the beam); dark protein at underfocus');\n26     if (o.gallery) { const st = new Float32Array(o.gallery.length * N * N); o.gallery.forEach((c, k) => st.set(c.img, k * N * N)); arrays.class_averages = A(st, [o.gallery.length, N, N], 'phase-flipped class averages'); }\n27     if (o.maps) { arrays.half1 = A(o.maps[0], [N, N, N], 'half map 1 (V); axes z, y, x'); arrays.half2 = A(o.maps[1], [N, N, N], 'half map 2 (V)'); arrays.fsc = A(Float32Array.from(o.fsc.curve.flatMap((c) => [c.k, c.fsc])), [o.fsc.curve.length, 2], 'k (1/Å), FSC'); }\n28     Object.assign(cal, { pixel_A: o.px, box_px: N, ...sim.spa.o, resolution_A: o.fsc?.res ?? null, kept: o.accepted ?? 0 });\n29   } else if (m === 'tomo' && sim.tomo) {\n30     // the reconstruction (z, y, x), the tilt series recorded so far (tilt, v, x) and its angles\n31     const T = sim.tomo, N = T.ph.N, n = T.ser.proj.length, stack = new Float32Array(N * N * n);\n32     T.ser.proj.forEach((p, i) => stack.set(p, i * N * N));\n33     if (n) arrays.tilt_series = A(stack, [n, N, N], 'projections (Σ Z^1.7 per pixel, HAADF); axes: tilt, v, x (tilt axis along x)');\n34     arrays.tilt_angles = A(Float32Array.from(T.angles.slice(0, n)), [n], 'degrees');\n35     if (sim.tomoVolume()) arrays.reconstruction = A(sim.tomoVolume(), [N, N, N], 'reconstructed density; axes: z (beam), y, x');\n36     Object.assign(cal, { voxel_A: T.ph.vox, volume_px: N, max_tilt_deg: S.tomoMax, scheme: S.tomoScheme, signal: S.tomoSignal, method: T.rec?.method ?? null, iterations: T.rec?.iter ?? 0, total_dose: T.o.dose,\n37       elongation_predicted: T.pred, ...(T.stats ? { correlation: T.stats.corr, elongation_measured: T.stats.meas ?? null } : {}), object: T.ph.name });\n38   } else if (m === 'ed3d' && sim.ed && !sim.ed.none) {\n39     // the frame on the detector and the unmerged reflections recorded so far (h, k, l, I, σ, d)\n40     const e = sim.ed, img = sim.edFrame(e.det.W), acc = new Map(), upTo = Math.max(1, Math.ceil(e.collected));"
+      }
+    },
+    {
+      "round": 4,
+      "tool_id": "toolu_016VGQ5X9BouNfRjeLUFrhs9",
+      "request": {
+        "file": "js/sim.js",
+        "start": 345,
+        "count": 55,
+        "why": "Read computeSTEM first half",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "345         I[j] = re[i] * re[i] + im[i] * im[i];\n346         if (I[j] > mx) mx = I[j];\n347       }\n348     // FWHM from the peak outward (average of four directions)\n349     let pk = 0, px = n / 2, py = n / 2;\n350     for (let i = 0; i < n * n; i++) if (I[i] > pk) { pk = I[i]; px = i % n; py = (i / n) | 0; }\n351     const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];\n352     let tot = 0;\n353     for (const [ux, uy] of dirs) {\n354       let r = 0, prev = pk;\n355       for (let s = 1; s < n / 2; s++) {\n356         const x = px + ux * s, y = py + uy * s;\n357         if (x < 0 || y < 0 || x >= n || y >= n) { r = s; break; }\n358         const v = I[y * n + x];\n359         if (v < pk / 2) { r = s - 1 + (prev - pk / 2) / (prev - v); break; }\n360         prev = v; r = s;\n361       }\n362       tot += r;\n363     }\n364     this.probe = { I, n, dx, max: mx, fwhm: (tot / 4) * 2 * dx };\n365   }\n366 \n367   computeSTEM() {\n368     const S = this.S, n = 256, c = 224, dx = this.fovA() / c, lam = this.lam, a = this.alpha();\n369     const maps = this.maps({ n, dx });\n370     const type = stemDetType(S.detIn, S.detOut, S.alpha);\n371     let img;\n372     if (type === 'BF') {\n373       // Reciprocity: a small axial detector in STEM behaves like conventional TEM.\n374       img = this.lensImage(maps, { apK: a / lam });\n375     } else {\n376       // Probe intensity on this grid, then convolve with the scattering-power map.\n377       const kAp = a / lam, df = this.dfA(), Cs = this.CsA(), ab = this.abA();\n378       const pr = new Float64Array(n * n), pi = new Float64Array(n * n);\n379       for (let y = 0; y < n; y++)\n380         for (let x = 0; x < n; x++) {\n381           const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n382           const A = clamp((kAp - Math.sqrt(k2)) * n * dx + 0.5, 0, 1);\n383           if (!A) continue;\n384           const ch = P.chiFull(kx, ky, lam, df, Cs, ab);\n385           pr[y * n + x] = A * Math.cos(-ch);\n386           pi[y * n + x] = A * Math.sin(-ch);\n387         }\n388       P.fft2(pr, pi, n, true);\n389       const pre = new Float64Array(n * n), pim = new Float64Array(n * n);\n390       let ps = 0;\n391       for (let i = 0; i < n * n; i++) { pre[i] = pr[i] * pr[i] + pi[i] * pi[i]; ps += pre[i]; }\n392       if (ps === 0) { pre[0] = 1; ps = 1; }\n393       for (let i = 0; i < n * n; i++) pre[i] /= ps;\n394       P.fft2(pre, pim, n);\n395       let src;\n396       if (type === 'ABF') src = maps.phase;\n397       else {\n398         // collection angles scale as 1/L: a longer true camera length than nominal means smaller angles\n399         const f = clamp((S.detIn / S.profile.camLCal / S.alpha - 1) / 2, 0, 1);"
+      }
+    },
+    {
+      "round": 4,
+      "tool_id": "toolu_01QYwc95mtZkuGsJ4vzH59Zd",
+      "request": {
+        "file": "js/sim.js",
+        "start": 400,
+        "count": 30,
+        "why": "Read computeSTEM second half",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "400         let mh = 0, ml = 0;\n401         for (let i = 0; i < n * n; i++) { if (maps.zHi[i] > mh) mh = maps.zHi[i]; if (maps.zLo[i] > ml) ml = maps.zLo[i]; }\n402         src = new Float32Array(n * n);\n403         for (let i = 0; i < n * n; i++) src[i] = (1 - f) * (maps.zLo[i] / (ml || 1)) + f * (maps.zHi[i] / (mh || 1));\n404       }\n405       const sr = Float64Array.from(src), si = new Float64Array(n * n);\n406       P.fft2(sr, si, n);\n407       for (let i = 0; i < n * n; i++) {\n408         const a1 = sr[i], b1 = si[i], a2 = pre[i], b2 = pim[i];\n409         sr[i] = a1 * a2 - b1 * b2; si[i] = a1 * b2 + b1 * a2;\n410       }\n411       P.fft2(sr, si, n, true);\n412       img = new Float32Array(n * n);\n413       let mx = 0;\n414       for (let i = 0; i < n * n; i++) if (sr[i] > mx) mx = sr[i];\n415       for (let i = 0; i < n * n; i++) img[i] = type === 'ABF' ? 1 - 0.55 * (sr[i] / (mx || 1)) : Math.max(0, sr[i]);\n416     }\n417     // finite effective source size (~0.7 Å FWHM) blurs every real STEM image a little\n418     blur(img, n, S.profile.sourceSize / 2.355 / dx);\n419     this.liquidSTEM(img, n, dx);\n420     this.scanDrift(img, n, dx);\n421     this.scanDistort(img, n);\n422     this.stemImg = { img: cropArr(img, n, c), c, dx, type };\n423     this.gasContrast(this.stemImg.img);\n424     this._stemPass = this.frameNoise;\n425     this.main = { arr: this.stemImg.img, w: c, h: c };\n426   }\n427 \n428   computeDiff() {\n429     const S = this.S, n = 512, dx = 0.25, spec = this.spec, lam = this.lam;"
+      }
+    },
+    {
+      "round": 4,
+      "tool_id": "toolu_01FN6P55VaWP6iY42o1brWNR",
+      "request": {
+        "file": "js/physics.js",
+        "start": 1290,
+        "count": 55,
+        "why": "Read projection splatting with zExp",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "1290     const ya = Math.max(0, Math.floor(py - R)), yb = Math.min(n - 1, Math.ceil(py + R));\n1291     const E = elem ? elem[e] : null;\n1292     for (let y = ya; y <= yb; y++) {\n1293       const dy = y - py;\n1294       for (let x = xa; x <= xb; x++) {\n1295         const ddx = x - px, du = ddx * ux + dy * uy;\n1296         const q = (ddx * ddx + dy * dy - k * du * du) / s2;\n1297         if (q > 16) continue;\n1298         const gv = norm * Math.exp(-0.5 * q), i = y * n + x;\n1299         phase[i] += gv * wP; zHi[i] += gv * wH; zLo[i] += gv * wL;\n1300         if (E) E[i] += gv * wE;\n1301       }\n1302     }\n1303   }\n1304 \n1305   // expansion is about the atom list's origin; a specimen that rotates its own atoms with the tilt (ownTilt)\n1306   // needs no smearing, and zExp is how high-angle scattering grows with the atoms in a column\n1307   if (spec.overview && n * dx > spec.overviewA) return spec.overview({ cx, cy, n, dx, thick, elements, part, tds });\n1308   const A = spec.atoms, pad = 4, ox = A.ox, oy = A.oy, tanA = spec.ownTilt ? 0 : tanT, zExp = spec.zExp ?? 0.85;\n1309   // optional specimen hooks: voidAt(x, y) is the chord (Å) through empty cavities along the beam; shift(i, out)\n1310   // moves an atom column by (out.dx, out.dy) (1) or splits it into two half-columns at ±(dx, dy) (2), which is how\n1311   // octahedral rotations in a lower-symmetry phase look in projection\n1312   const sh = { dx: 0, dy: 0 };\n1313   if (part !== 'amorph') A.query(ox + (x0 - pad - ox) / sc, oy + (y0 - pad - oy) / sc, ox + (x0 + n * dx + pad - ox) / sc, oy + (y0 + n * dx + pad - oy) / sc, (i) => {\n1314     if (A.dead && A.dead[i]) return;\n1315     const L = A.L[i] < 0 ? thick : A.L[i];\n1316     let N = L / spec.period;\n1317     const e = A.e[i];\n1318     const l = (L * tanA) / dx, l2 = (l * l) / 12;\n1319     let ax = ox + A.x[i] * sc, ay = oy + A.y[i] * sc;\n1320     if (spec.voidAt) { const c = spec.voidAt(ax, ay); if (c > 0) { N *= Math.max(0, 1 - c / L); if (N <= 0) return; } }\n1321     if (spec.dmg && A.jitter) { // radiolysis: atoms wander off their sites and lose mass\n1322       const sd = (spec.dmgJitter ?? 7) * spec.dmg;\n1323       ax += sd * A.jitter[2 * i]; ay += sd * A.jitter[2 * i + 1];\n1324       N *= 1 - (spec.dmgLoss ? spec.dmgLoss(e) : e !== EI.Zr ? 0.35 : 0) * spec.dmg;\n1325     }\n1326     const k = spec.shift ? spec.shift(i, sh) : 0;\n1327     const px = (ax - x0) / dx - 0.5, py = (ay - y0) / dx - 0.5;\n1328     if (k === 2) {\n1329       const hN = N / 2, ux = sh.dx / dx, uy = sh.dy / dx;\n1330       splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n1331       splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n1332     } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n1333     else splat(px, py, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n1334   });\n1335   // extra compact objects, such as metal nanoparticles a beam-damaged crystal decomposes into: {x, y, r, e, n}\n1336   // with n atoms in the column through the centre\n1337   if (part !== 'amorph' && spec.blobs) for (const b of spec.blobs(x0, y0, x0 + n * dx, y0 + n * dx)) {\n1338     const s2 = Math.max(0.36, (b.r * b.r) / (4 * dx * dx));\n1339     splat((b.x - x0) / dx - 0.5, (b.y - y0) / dx - 0.5, s2, 0, b.e, VP[b.e] * b.n, ZH[b.e] * Math.pow(b.n, zExp) * tds, ZL[b.e] * b.n, b.n);\n1340   }\n1341 \n1342   // amorphous material: seeded per cell so it is stable as the stage moves. spec.amorph(x, y, ctx) returns a\n1343   // material name (thickness from amorphThick or the slider) or a list of [material, thickness Å] pairs.\n1344   if (part === 'cryst') return { phase, zHi, zLo, elem, n, dx, x0, y0 };"
+      }
+    },
+    {
+      "round": 4,
+      "tool_id": "toolu_01Fznp2ZjLHWeAHkKpXoLrQm",
+      "request": {
+        "query": "zExp",
+        "why": "Find definition of the thickness exponent on the high-angle weight",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/physics.js:613     alpha: 1.4e-5, poly: true, noCBED: true, filmOnly: true, noGrid: true, ownTilt: true, zExp: 1,",
+          "js/physics.js:818     alpha: 1e-5, poly: true, noCBED: true, filmOnly: true, ownTilt: true, zExp: 1, period: 1, ver: 0, tk: null, R,",
+          "js/physics.js:1306   // needs no smearing, and zExp is how high-angle scattering grows with the atoms in a column",
+          "js/physics.js:1308   const A = spec.atoms, pad = 4, ox = A.ox, oy = A.oy, tanA = spec.ownTilt ? 0 : tanT, zExp = spec.zExp ?? 0.85;",
+          "js/physics.js:1330       splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);",
+          "js/physics.js:1331       splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);",
+          "js/physics.js:1332 lse if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);",
+          "js/physics.js:1333     else splat(px, py, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);",
+          "js/physics.js:1339 at((b.x - x0) / dx - 0.5, (b.y - y0) / dx - 0.5, s2, 0, b.e, VP[b.e] * b.n, ZH[b.e] * Math.pow(b.n, zExp) * tds, ZL[b.e] * b.n, b.n);"
+        ]
+      }
+    },
+    {
+      "round": 5,
+      "tool_id": "toolu_014SpRazykBVuDMFuD5mRwA2",
+      "request": {
+        "query": "zHi",
+        "why": "See how other consumers scale the high-angle map (reference scale conventions)",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/physics.js:645       const N2 = n * n, phase = new Float32Array(N2), zHi = new Float32Array(N2), zLo = new Float32Array(N2);",
+          "js/physics.js:647       const x0 = cx - (n / 2) * dx, y0 = cy - (n / 2) * dx, out = { phase, zHi, zLo, elem, n, dx, x0, y0 };",
+          "js/physics.js:652           for (let i = 0; i < N2; i++) { phase[i] += VP[e] * W * f * ps; zHi[i] += ZH[e] * W * f; zLo[i] += ZL[e] * W * f; }",
+          "js/physics.js:660           phase[k] += VP[e] * w * ps; zHi[k] += ZH[e] * w * tds; zLo[k] += ZL[e] * w;",
+          "js/physics.js:1273   const phase = new Float32Array(N2), zHi = new Float32Array(N2), zLo = new Float32Array(N2);",
+          "js/physics.js:1299         phase[i] += gv * wP; zHi[i] += gv * wH; zLo[i] += gv * wL;",
+          "js/physics.js:1344   if (part === 'cryst') return { phase, zHi, zLo, elem, n, dx, x0, y0 };",
+          "js/physics.js:1414   return { phase, zHi, zLo, elem, n, dx, x0, y0 };",
+          "js/sim.js:401         for (let i = 0; i < n * n; i++) { if (maps.zHi[i] > mh) mh = maps.zHi[i]; if (maps.zLo[i] > ml) ml = maps.zLo[i]; }",
+          "js/sim.js:403         for (let i = 0; i < n * n; i++) src[i] = (1 - f) * (maps.zLo[i] / (ml || 1)) + f * (maps.zHi[i] / (mh || 1));",
+          "js/techniques.js:287       for (let i = 0; i < n * n; i++) mx = Math.max(mx, shadow.zHi[i]);",
+          "js/techniques.js:300         if (sx >= 0 && sy >= 0 && sx < shadow.n && sy < shadow.n) v *= 1 - 0.3 * Math.sqrt(shadow.zHi[sy * shadow.n + sx] / shadow.mx);"
+        ]
+      }
+    },
+    {
+      "round": 5,
+      "tool_id": "toolu_01D4nctrVg2Z9UR68mSszVMB",
+      "request": {
+        "query": "zLo",
+        "why": "See how other consumers scale the low-angle map",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/physics.js:645       const N2 = n * n, phase = new Float32Array(N2), zHi = new Float32Array(N2), zLo = new Float32Array(N2);",
+          "js/physics.js:647       const x0 = cx - (n / 2) * dx, y0 = cy - (n / 2) * dx, out = { phase, zHi, zLo, elem, n, dx, x0, y0 };",
+          "js/physics.js:652           for (let i = 0; i < N2; i++) { phase[i] += VP[e] * W * f * ps; zHi[i] += ZH[e] * W * f; zLo[i] += ZL[e] * W * f; }",
+          "js/physics.js:660           phase[k] += VP[e] * w * ps; zHi[k] += ZH[e] * w * tds; zLo[k] += ZL[e] * w;",
+          "js/physics.js:1273   const phase = new Float32Array(N2), zHi = new Float32Array(N2), zLo = new Float32Array(N2);",
+          "js/physics.js:1299         phase[i] += gv * wP; zHi[i] += gv * wH; zLo[i] += gv * wL;",
+          "js/physics.js:1344   if (part === 'cryst') return { phase, zHi, zLo, elem, n, dx, x0, y0 };",
+          "js/physics.js:1414   return { phase, zHi, zLo, elem, n, dx, x0, y0 };",
+          "js/sim.js:401         for (let i = 0; i < n * n; i++) { if (maps.zHi[i] > mh) mh = maps.zHi[i]; if (maps.zLo[i] > ml) ml = maps.zLo[i]; }",
+          "js/sim.js:403         for (let i = 0; i < n * n; i++) src[i] = (1 - f) * (maps.zLo[i] / (ml || 1)) + f * (maps.zHi[i] / (mh || 1));"
+        ]
+      }
+    },
+    {
+      "round": 5,
+      "tool_id": "toolu_01F5vEpknNStjfMzVUx4nX4U",
+      "request": {
+        "file": "js/render2d.js",
+        "start": 340,
+        "count": 40,
+        "why": "Check how the display scales the STEM image (auto-range or absolute)",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "340   }\n341   if (kz) {\n342     const x = x0 + (kz / kmax) * w;\n343     q.strokeStyle = C.warm; q.lineWidth = 1 * dpr;\n344     q.beginPath(); q.moveTo(x, y0); q.lineTo(x, y0 + h); q.stroke();\n345     label(q, `1st zero ${(1 / kz).toFixed(2)} Å`, Math.min(x + 4 * dpr, x0 + w - 110 * dpr), y0 + 10 * dpr, dpr, { color: C.warm, size: 9 });\n346   }\n347   label(q, zpp ? 'contrast transfer with Zernike plate  cos χ(k)' : 'contrast transfer  −sin χ(k)', x0, y0 + h - 4 * dpr, dpr, { color: C.muted, size: 9 });\n348 }\n349 \n350 function drawSTEM(sim, S, m, s) {\n351   const st = sim.stemImg;\n352   if (!st) return;\n353   const { ctx, W, H, dpr } = m, dst = [0, 0, W, H];\n354   const [lo, hi] = range(st.img, 0.002, 0.998);\n355   const frac = st.type === 'BF' ? 0.9 : st.type === 'ABF' ? 0.6 : st.type === 'ADF' ? 0.12 : 0.04;\n356   const noise = real(S) ? S.dose * st.dx * st.dx * frac : 0;\n357   const row = Math.floor(sim.raster * st.c);\n358   const first = sim.frameNoise === sim._stemPass;\n359   paint(ctx, st.img, st.c, st.c, dst, { lo, hi, noise, rows: first ? row : st.c, rowsFill: 0 });\n360   const y = (row / st.c) * H;\n361   const g = ctx.createLinearGradient(0, y - 10 * dpr, 0, y + 2 * dpr);\n362   g.addColorStop(0, 'rgba(111,214,255,0)'); g.addColorStop(1, 'rgba(111,214,255,0.55)');\n363   ctx.fillStyle = g; ctx.fillRect(0, y - 10 * dpr, W, 12 * dpr);\n364   scaleBar(ctx, dst, sim.fovA(), dpr);\n365   if (!real(S)) specimenLabels(ctx, sim.spec, S, dst, sim.fovA(), dpr);\n366   damageLabel(ctx, sim, S, W, dpr);\n367 \n368   // secondary: probe | detector geometry\n369   const q = s.ctx, sz = Math.min(s.H, s.W / 2 - 6 * s.dpr);\n370   const pb = sim.probe;\n371   if (pb) {\n372     paint(q, pb.I, pb.n, pb.n, [0, 0, sz, sz], { lo: 0, hi: pb.max, lut: real(S) ? LUT.gray : LUT.ice, gamma: 0.55 });\n373     const pxA = sz / (pb.n * pb.dx);\n374     q.strokeStyle = 'rgba(255,180,94,0.85)'; q.lineWidth = 1 * s.dpr;\n375     q.beginPath(); q.arc(sz / 2, sz / 2, (pb.fwhm / 2) * pxA, 0, 7); q.stroke();\n376     label(q, `probe  FWHM ${pb.fwhm.toFixed(2)} Å`, 8 * s.dpr, 14 * s.dpr, s.dpr, { color: C.accent });\n377     q.fillStyle = 'rgba(255,255,255,0.9)';\n378     q.fillRect(sz - 12 * s.dpr - 2 * pxA, sz - 14 * s.dpr, 2 * pxA, 3 * s.dpr);\n379     font(q, 9, s.dpr); q.textAlign = 'center'; q.textBaseline = 'bottom';"
+      }
+    },
+    {
+      "round": 5,
+      "tool_id": "toolu_01SMWVvvRZAGmvJiU2Sb6dPB",
+      "request": {
+        "file": "js/sim.js",
+        "start": 1495,
+        "count": 45,
+        "why": "Check noise/display handling that depends on STEM signal scale",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "1495   }\n1496   singleTarget() {\n1497     const S = this.S;\n1498     if (S.mode === '4d') {\n1499       const f = this.fd;\n1500       if (!f || !f.done) return null;\n1501       const arr = this.cbedAt(S.fdSel >= 0 ? S.fdSel : f.done - 1);\n1502       return { arr, w: f.n4, h: f.n4, key: `4d${S.fdSel}` };\n1503     }\n1504     if (S.mode === 'eds' || S.mode === 'eels' || S.mode === 'ilh') return null;\n1505     return this.main ? { ...this.main, key: S.mode + this.version } : null;\n1506   }\n1507   stepSingle(dt) {\n1508     const sg = this.single;\n1509     if (!sg) return;\n1510     const tg = this.singleTarget();\n1511     if (!tg) return;\n1512     if (!sg.cdf || sg.w !== tg.w || sg.src !== tg.arr) {\n1513       const cdf = new Float64Array(tg.w * tg.h);\n1514       let s = 0, mn = Infinity;\n1515       for (let i = 0; i < cdf.length; i++) mn = Math.min(mn, tg.arr[i]);\n1516       if (this.S.mode === 'tem' || (this.S.mode === 'stem' && this.stemImg?.type === 'BF')) mn = 0;\n1517       else if (this.S.mode === 'stem') mn = mn * 0.6;\n1518       else mn = 0;\n1519       // a beam stop physically blocks the direct beam, so those electrons never reach the camera\n1520       const stop = this.S.mode === 'diff' && this.S.beamStop;\n1521       for (let i = 0; i < cdf.length; i++) {\n1522         let v = Math.max(0, tg.arr[i] - mn);\n1523         if (stop) { const x = (i % tg.w) - tg.w / 2, y = ((i / tg.w) | 0) - tg.h / 2; if (Math.hypot(x, y) < 5 || (y > 0 && Math.abs(x) < 2)) v = 0; }\n1524         s += v; cdf[i] = s;\n1525       }\n1526       sg.cdf = cdf; sg.w = tg.w; sg.h = tg.h; sg.src = tg.arr;\n1527       if (!sg.hits || sg.hits.length !== cdf.length) { sg.hits = new Float32Array(cdf.length); sg.count = 0; sg.t = 0; }\n1528     }\n1529     sg.t += dt;\n1530     const want = Math.min(6000, Math.floor(1 + 0.6 * Math.pow(sg.t, 2.4)));\n1531     const cdf = sg.cdf, tot = cdf[cdf.length - 1];\n1532     if (!tot) return;\n1533     sg.recent = [];\n1534     for (let k = 0; k < want; k++) {\n1535       const r = Math.random() * tot;\n1536       let lo = 0, hi = cdf.length - 1;\n1537       while (lo < hi) { const mid = (lo + hi) >> 1; if (cdf[mid] < r) lo = mid + 1; else hi = mid; }\n1538       sg.hits[lo] += 1; sg.count++;\n1539       if (k < 40) sg.recent.push(lo);"
+      }
+    },
+    {
+      "round": 6,
+      "tool_id": "toolu_01Tu86UXTyby6pswsahk9Lgr",
+      "request": {
+        "query": "gasContrast(",
+        "why": "Check downstream consumers that may assume a normalised STEM scale",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/sim.js:321     this.gasContrast(this.tem.img); // on the image as shown (its own mean)",
+          "js/sim.js:423     this.gasContrast(this.stemImg.img);",
+          "js/sim.js:1023   gasContrast(I) {"
+        ]
+      }
+    },
+    {
+      "round": 6,
+      "tool_id": "toolu_01VupaVMADnZwfcmPV47q4RH",
+      "request": {
+        "query": "liquidSTEM(",
+        "why": "Check downstream consumers that may assume a normalised STEM scale",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/sim.js:419     this.liquidSTEM(img, n, dx);",
+          "js/sim.js:1139   liquidSTEM(img, n, dx) {"
+        ]
+      }
+    },
+    {
+      "round": 6,
+      "tool_id": "toolu_015zHYJkWnLDQVE5Etsi5XWk",
+      "request": {
+        "file": "js/physics.js",
+        "start": 1262,
+        "count": 28,
+        "why": "See splat normalisation so a fixed reference scale has the right units",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "1262   ferrihydrite: { cell: 2.2, dens: 0.09, mix: [[EI.Fe, 0.4], [EI.O, 0.6]] },\n1263   SiN: { cell: 2.2, dens: 0.096, mix: [[EI.Si, 0.43], [EI.N, 0.57]] }, // amorphous Si₃N₄ membrane\n1264 };\n1265 for (const M of Object.values(MAT)) M.pick = (r) => { for (const [e, f] of M.mix) { if (r < f) return e; r -= f; } return M.mix[M.mix.length - 1][0]; };\n1266 \n1267 // ---------------------------------------------------------------- projected maps\n1268 // Splat atoms onto an n×n grid (pixel size dx, centered at cx,cy). Tilting a crystal\n1269 // smears each column along the tilt direction by L·tanθ, which is what kills lattice contrast off-axis.\n1270 // part: 'cryst' or 'amorph' projects only that component (used to stack slices in depth)\n1271 export function projectMaps(spec, { cx, cy, n, dx, thick, tiltX = 0, tiltY = 0, elements = false, noTilt = false, part = null, T = 293, u2r = 1, eps = 0, iceT = thick, iceCryst = false, extra = [] }) {\n1272   const N2 = n * n;\n1273   const phase = new Float32Array(N2), zHi = new Float32Array(N2), zLo = new Float32Array(N2);\n1274   const elem = elements ? EL.map(() => new Float32Array(N2)) : null;\n1275   const x0 = cx - (n / 2) * dx, y0 = cy - (n / 2) * dx;\n1276   const tilt = noTilt ? 0 : Math.hypot(tiltX, tiltY);\n1277   const ux = tilt ? tiltX / tilt : 1, uy = tilt ? tiltY / tilt : 0;\n1278   const tanT = Math.tan(tilt);\n1279   // atom width: the projected potential (~0.29 Å) blurred by thermal vibration (u_rms ≈ 0.08 Å at 293 K,\n1280   // zero-point ~0.05 Å near 0 K, ~0.15 Å at 1000 K); in diffraction this is the Debye–Waller factor\n1281   const sA = Math.max(Math.sqrt(0.09 + 0.0064 * (u2r - 1)) / dx, 0.6), sA2 = sA * sA;\n1282   const tds = 0.7 + 0.3 * u2r; // thermal-diffuse share of high-angle scattering grows with ⟨u²⟩\n1283   const sc = 1 + eps; // thermal expansion about the specimen origin\n1284   const sB = Math.max(0.5 / dx, 0.7), sB2 = sB * sB;\n1285 \n1286   function splat(px, py, s2, l2, e, wP, wH, wL, wE) {\n1287     const tot = s2 + l2, k = l2 / tot, norm = Math.sqrt(s2 / tot);\n1288     const R = Math.ceil(3 * Math.sqrt(tot));\n1289     const xa = Math.max(0, Math.floor(px - R)), xb = Math.min(n - 1, Math.ceil(px + R));"
+      }
+    },
+    {
+      "round": 6,
+      "tool_id": "toolu_01HuSkS8YVZKzmjMvwszk4o5",
+      "request": {
+        "file": "js/observables.js",
+        "start": 1,
+        "count": 40,
+        "why": "Check observables computed from the STEM image for scale assumptions",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "1 // What an in situ experiment can measure, frame by frame: one registry for the exhibit's experiment designer, the\n2 // movie recorder (each frame's metadata), the export and tools/insitu/experiments.mjs. Each observable says when it\n3 // applies (environment, specimen, technique) and how to read it from the simulator.\n4 import { SPECIMENS } from './physics.js';\n5 import * as ENV from './environment.js';\n6 \n7 const img = (sim, S) => (S.mode === 'tem' ? sim.tem?.img : S.mode === 'stem' ? sim.stemImg?.img : null);\n8 const contrast = (a) => { if (!a) return null; let m = 0; for (const v of a) m += v; m /= a.length; let s = 0; for (const v of a) s += (v - m) ** 2; return Math.sqrt(s / a.length) / m; };\n9 const liquid = (S) => S.envCell === 'liquid', gas = (S) => S.envCell === 'gas', bias = (S) => !!S.bsOn;\n10 \n11 export const OBSERVABLES = {\n12   T_K: { label: 'Specimen temperature', unit: 'K', applies: () => true, get: (sim) => sim.temp() },\n13   drift_A: { label: 'Drift since the start', unit: 'Å', applies: () => true, get: (sim) => (sim.movie ? Math.hypot(sim.driftPos[0] - sim.movie.drift0[0], sim.driftPos[1] - sim.movie.drift0[1]) : 0) },\n14   contrast: { label: 'Image contrast (σ/mean)', unit: '', applies: (S) => S.mode === 'tem' || S.mode === 'stem', get: (sim, S) => contrast(img(sim, S)) },\n15   radius_A: { label: 'Gold particle radius', unit: 'Å', applies: (S) => S.spec === 'au' && (liquid(S) || gas(S)), get: (sim) => 21 + (sim.liq?.grow ?? 0) + (sim.gasSt?.sinter ?? 0) },\n16   // liquid\n17   bubbles: { label: 'Bubbles in view', unit: '', applies: liquid, get: (sim) => sim.liq?.bubbles.length ?? 0 },\n18   h2_beam_uM: { label: 'H₂ in the beam', unit: 'µM', applies: liquid, get: (sim) => 1e6 * (sim.liq?.h2 ?? 0) },\n19   h2_cell_uM: { label: 'H₂ in the rest of the cell', unit: 'µM', applies: (S) => liquid(S) && S.lcClass !== 'graphene', get: (sim) => 1e6 * (sim.liq?.res ?? 0) },\n20   pH: { label: 'pH in the beam', unit: '', applies: liquid, get: (sim) => sim.liq?.pH ?? 7 },\n21   supersat: { label: 'Reduced metal relative to nucleation', unit: '', applies: (S) => liquid(S) && S.lcPrecursor, get: (sim) => sim.liq?.supersat ?? 0 },\n22   nucleated_s: { label: 'Nucleation time', unit: 's', applies: (S) => liquid(S) && S.lcPrecursor, get: (sim) => sim.liq?.nucleated ?? null },\n23   // gas\n24   transmitted: { label: 'Contrast kept through the gas', unit: '', applies: gas, get: (sim, S) => ENV.gasNow(S, sim.temp())?.col.transmitted ?? 1 },\n25   sinter_A: { label: 'Sintering (radius gained)', unit: 'Å', applies: (S) => gas(S) && S.spec === 'au', get: (sim) => sim.gasSt?.sinter ?? 0 },\n26   xi: { label: 'Reduction of SrTiO₃ (ξ)', unit: '', applies: (S) => gas(S) && S.spec === 'sto', get: (sim) => sim.gasSt?.xi ?? 0 },\n27   // heating: helium bubbles in silicon\n28   cavities: { label: 'Cavities in view', unit: '', applies: (S) => S.spec === 'hesi', get: () => SPECIMENS.hesi.bubbles().length },\n29   cavity_d_nm: { label: 'Mean cavity diameter', unit: 'nm', applies: (S) => S.spec === 'hesi', get: () => { const b = SPECIMENS.hesi.bubbles(); return b.length ? (2 * b.reduce((v, q) => v + q.r, 0)) / b.length / 10 : 0; } },\n30   he_density: { label: 'Helium density in the bubbles', unit: 'atoms/nm³', applies: (S) => S.spec === 'hesi', get: () => SPECIMENS.hesi.heDensity() },\n31   // biasing\n32   V_specimen: { label: 'Voltage on the specimen', unit: 'V', applies: bias, get: (sim) => sim.biasSt?.op?.Vspec ?? 0 },\n33   I_uA: { label: 'Current', unit: 'µA', applies: bias, get: (sim) => 1e6 * (sim.biasSt?.op?.I ?? 0) },\n34   joule_K: { label: 'Joule heating', unit: 'K', applies: bias, get: (sim) => sim.biasSt?.dT ?? 0 },\n35   echem_A_s: { label: 'Deposition (+) or stripping (−) rate', unit: 'Å/s', applies: (S) => bias(S) && liquid(S), get: (sim) => sim.biasSt?.echem?.rate ?? 0 },\n36   phase_grad: { label: 'Phase gradient at the beam', unit: 'mrad/nm', applies: (S) => bias(S) && S.mode === 'oah', get: (sim) => Math.hypot(...sim.biasGrad()) * 1e4 },\n37 };\n38 export const applicable = (S) => Object.keys(OBSERVABLES).filter((k) => OBSERVABLES[k].applies(S));\n39 // a sensible default selection: what the environment is about\n40 export function suggested(S) {"
+      }
+    },
+    {
+      "round": 6,
+      "tool_id": "toolu_019xJwUApuYGrPbab5BCfv8Q",
+      "request": {
+        "query": "stemDetType",
+        "why": "Find detector type classification and preset angles",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/components.js:5 import { AP_MRAD, stemDetType } from './sim.js';",
+          "js/components.js:152     live: (S) => (S.mode === 'stem' ? [['Detector', `${stemDetType(S.detIn, S.detOut, S.alpha)} ${S.detIn}–${S.detOut} mrad`]] : [['Camera length', `${Math.round(S.camL)} mm`]]),",
+          "js/components.js:206     live: (S) => [['Collection', `${S.detIn}–${S.detOut} mrad`], ['Type', stemDetType(S.detIn, S.detOut, S.alpha)]],",
+          "js/explain.js:6 import { stemDetType, AP_MRAD } from './sim.js';",
+          "js/explain.js:36       const t = stemDetType(S.detIn, S.detOut, S.alpha);",
+          "js/explain.js:247       const t = stemDetType(S.detIn, S.detOut, S.alpha);",
+          "js/main.js:2 import { Sim, stemDetType, EELS_FULL_WELL } from './sim.js';",
+          "js/main.js:1323     stem: [`${stemDetType(S.detIn, S.detOut, S.alpha)} detector · scanned image`, 'Probe & detector geometry'],",
+          "js/render2d.js:3 import { stemDetType, AP_MRAD, ZPP_CUTON, zlpStats, EELS_FULL_WELL } from './sim.js';",
+          "js/sim.js:69 export function stemDetType(inner, outer, alpha) {",
+          "js/sim.js:370     const type = stemDetType(S.detIn, S.detOut, S.alpha);"
+        ]
+      }
+    },
+    {
+      "round": 7,
+      "tool_id": "toolu_01CpHnU4D62hMLtgE182XUGC",
+      "request": {
+        "file": "js/sim.js",
+        "start": 1023,
+        "count": 22,
+        "why": "Check gasContrast for assumptions about absolute STEM scale",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "1023   gasContrast(I) {\n1024     const g = ENV.gasNow(this.S, this.temp());\n1025     if (!g) return;\n1026     const A = g.col.transmitted;\n1027     let m = 0;\n1028     for (let i = 0; i < I.length; i++) m += I[i];\n1029     m /= I.length || 1;\n1030     for (let i = 0; i < I.length; i++) I[i] = A * I[i] + (1 - A) * m;\n1031   }\n1032   // diffraction: the gas's elastically scattered share becomes a diffuse halo falling off with angle\n1033   gasDiffuse(I, n, dk) {\n1034     const g = ENV.gasNow(this.S, this.temp());\n1035     if (!g) return;\n1036     const f = 1 - Math.exp(-g.col.tauEl);\n1037     let tot = 0, h = 0;\n1038     for (let i = 0; i < I.length; i++) tot += I[i];\n1039     const halo = new Float32Array(n * n);\n1040     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const k = Math.hypot(x - n / 2, y - n / 2) * dk, v = Math.exp(-k / 0.3); halo[y * n + x] = v; h += v; }\n1041     for (let i = 0; i < I.length; i++) I[i] = (1 - f) * I[i] + (f * tot * halo[i]) / (h || 1);\n1042   }\n1043   // gas reactions with the heating chip (gas.js): gold sinters, a perovskite is reduced in H₂ and re-oxidised in O₂;\n1044   // a windowed cell bursts like a liquid cell when the gas pressure exceeds what its windows hold"
+      }
+    },
+    {
+      "round": 7,
+      "tool_id": "toolu_01Qc73t47cYoQeDC4mDAbb3d",
+      "request": {
+        "file": "js/sim.js",
+        "start": 1139,
+        "count": 30,
+        "why": "Check liquidSTEM for assumptions about absolute STEM scale",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "1139   liquidSTEM(img, n, dx) {\n1140     const L = this.liquidNow();\n1141     if (L && L.above > 0) blur(img, n, (LIQ.stemBlur(L.above, this.S.kV) * 10) / 2.355 / dx);\n1142   }\n1143   spaKey(o = this.spaParams()) { const { dmgScale, ...rest } = o; return JSON.stringify(rest); }\n1144   // collect and process (instant: at once, for scripts, agents and tests)\n1145   startSPA({ instant = false } = {}) {\n1146     this.stepSPA();\n1147     const A = this.spa;\n1148     A.task?.cancel(); A.runs++;\n1149     Object.assign(A, { out: {}, full: true, done: false, t0: now(), ms: null });\n1150     const job = { kind: 'spa', params: { ...A.o, seed: 11 + A.runs } };\n1151     A.task = (instant ? new InlineBackend() : this.compute).run(job, { out: A.out });\n1152     if (instant) { while (!A.task.finished) A.task.pump(Infinity); A.done = true; A.ms = now() - A.t0; }\n1153     this.version++;\n1154   }\n1155   spaRunning() { const A = this.spa; return !!A?.full && !A.done; }\n1156 \n1157   // ------------------------------------------------------------ multislice ptychography (MS-ePIE / 3PIE)\n1158   // The object is a stack of K slices; the wave is propagated between them in the forward model, and the\n1159   // correction is back-propagated slice by slice, updating each slice's transmission and the wave entering it.\n1160   // (kernels.js msStep) on the compute backend; the display reads this.mpty (slices O, iter, k, errHist)\n1161   startMSPtycho() {\n1162     const f = this.fd;\n1163     this.msTask?.cancel();\n1164     this.mpty = { fd: f };\n1165     this.msJob = { kind: 'msepie', geom: f.geom, pr: f.pr, pi: f.pi, prop: f.prop, seed: 99, dataset: this.fdTask?.id };\n1166     this.msTask = this.compute.run(this.msJob, { data: f.data, out: this.mpty });\n1167   }\n1168   stepMSPtycho(budget) {"
+      }
+    },
+    {
+      "round": 7,
+      "tool_id": "toolu_01Cg9ELjRwr1nmVQ3YipJXYo",
+      "request": {
+        "file": "js/sim.js",
+        "start": 60,
+        "count": 22,
+        "why": "Read stemDetType and nearby constants",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "60   if (i0 < 2 || i0 >= spec.length - 2) return null;\n61   let r = i0;\n62   while (r < spec.length - 2 && spec[r + 1] < spec[r]) r++;\n63   let z = 0, t = 0;\n64   for (let b = 0; b < spec.length; b++) { t += spec[b]; if (b <= r) z += spec[b]; }\n65   return z > 0 ? Math.log(t / z) : null;\n66 }\n67 export const ZPP_CUTON = 1 / 250; // 1/Å (hole ≈ 1 µm at f ≈ 3 mm, 200 kV)\n68 \n69 export function stemDetType(inner, outer, alpha) {\n70   if (outer <= alpha * 1.05 && inner < 0.35 * alpha) return 'BF';\n71   if (outer <= alpha * 1.1) return 'ABF';\n72   if (inner >= 2.8 * alpha) return 'HAADF';\n73   return 'ADF';\n74 }\n75 \n76 // Separable Gaussian blur in place.\n77 function blur(a, n, s) {\n78   if (s < 0.3) return a;\n79   const R = Math.ceil(3 * s), k = [];\n80   let sum = 0;\n81   for (let i = -R; i <= R; i++) { const v = Math.exp((-0.5 * i * i) / (s * s)); k.push(v); sum += v; }"
+      }
+    },
+    {
+      "round": 7,
+      "tool_id": "toolu_01M2ynz24Y4pfAzh5XFSMa1m",
+      "request": {
+        "query": "stemImg.img",
+        "why": "Find any remaining consumers of the STEM array (noise, acquisition)",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/export.js:19     arrays.image = A(sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);",
+          "js/sim.js:423     this.gasContrast(this.stemImg.img);",
+          "js/sim.js:425     this.main = { arr: this.stemImg.img, w: c, h: c };",
+          "js/sim.js:1796     if (m === 'stem') this.main = this.stemImg ? { arr: this.stemImg.img, w: this.stemImg.c, h: this.stemImg.c } : null;"
+        ]
+      }
+    },
+    {
+      "round": 7,
+      "tool_id": "toolu_013Pf9JSJnmr1X46DFn3WGrf",
+      "request": {
+        "query": "sim.main",
+        "why": "Find consumers of the main array (headless acquire noise path)",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/abtem.js:162   const mn = ctx.sim.main;",
+          "js/export.js:112   } else if (sim.main) {",
+          "js/export.js:113     arrays.image = A(sim.main.arr, [sim.main.h, sim.main.w], 'a.u.');"
+        ]
+      }
+    }
+  ],
+  "attempts": 0,
+  "lock": "70109a67a3524d08e740cc6aec4149629e27f024f86473507586e0c62190b34a",
+  "finished": false,
+  "interrupted": "Batch stopped with Anthropic HTTP 403. No completed trial. Individual error not captured.",
+  "sha256": "a9694f4f1425610a84f5319562e8ddb867d7746656f0febbfbce9b6aeb1392d7"
+}

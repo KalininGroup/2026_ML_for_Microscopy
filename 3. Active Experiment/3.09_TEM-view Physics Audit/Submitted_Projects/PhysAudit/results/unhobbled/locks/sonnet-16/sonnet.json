@@ -1,0 +1,500 @@
+{
+  "schema": "unhobbled-repair-v3",
+  "key": "sonnet-16",
+  "model": "claude-sonnet-5-5",
+  "instructions": "You are a scientific software engineer fixing a verified physics or calibration bug in the\nopen-source TEM-view electron microscope simulator (JavaScript, under `js/`).\n\nAn independent black-box audit and peer review have confirmed the discrepancy described in the user message.\nWorkflow:\n1. Use `search_simulator_code` and `read_simulator_file` to find the relevant calculation or export in `js/`.\n2. Diagnose the root cause (citing file and line numbers).\n3. Submit a minimal, general, physically justified edit via `apply_fix`. Each call tests your edit on a\n   clean copy of TEM-view against the finding's reproduction, the independent witness and null control,\n   and the simulator regression suite.\n4. You have up to 16 rounds and 3 patch attempts. Batch independent searches/reads when convenient.\n5. Stop after a passing patch, OR call `finish` if reading the code shows the optical behavior is\n   intentional and only documentation/metadata (or no code edit) is appropriate.",
+  "initial": "{\"bug_title\":\"Objective-current instability contribution to focal spread wrongly multiplied by relativistic factor g(kV)\",\"expected_vs_observed\":\"Expected: lens-current focal spread = Cc*2*dI/I (f ∝ U_r/I^2; no relativistic factor); only energy-spread and HV terms carry g=(1+E/m0c2)/(1+E/2m0c2) (derivation: dU_r/U_r = g dU/U). Observed (dE=0.05 eV, dVV=0, dII=1e-5, Cc=1.2 mm): meta.optics.focal_spread_A = 257.5/279.3/294.5 Å at 80/200/300 kV vs 240.0 Å expected; ratios 1.073/1.164/1.227 = g(kV) exactly. dE and dVV terms match the g-weighted formula to 4 digits (rms=FWHM/2.355), Cc scaling exact; only the current term is inconsistent. Information limit overestimated accordingly.\",\"impact\":\"Current term overestimated 16% at 200 kV, 23% at 300 kV, 7% at 80 kV: modest but systematic, distorts voltage dependence of lens-instability contribution to the information limit. Fix: drop g from the (2 dI/I) term.\",\"measured_before_metric\":0.1636605978000345,\"reproduction_script\":\"\\ndef g(kV):\\n    return (1+kV/511.0)/(1+kV/1022.0)\\ntem.set(mode=\\\"tem\\\",realistic=False,kV=200)\\ntem.set_profile({**tem.profile(),'dE':0.05,'dVV':0,'dII':1e-5,'Cc':1.2})\\no=tem.acquire().meta['optics']\\npred=1.2e7*np.sqrt((g(200)*0.05/2.355/2e5)**2+(2e-5)**2)\\nmetric=o['focal_spread_A']/pred-1\\nprint(o['focal_spread_A'],pred,metric)\\n\",\"reproduction_stdout\":\"279.2838706648363 240.00457796099488 0.1636605978000345\\n\",\"tolerance\":0.05}",
+  "tools": [
+    {
+      "name": "search_simulator_code",
+      "description": "Case-insensitive literal search across JavaScript files under js/.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "read_simulator_file",
+      "description": "Read lines from a JavaScript file under js/ (1-based start line, up to 55 lines).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "start",
+          "count",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "apply_fix",
+      "description": "Apply 1-12 exact text replacements to js/ files and run the physical validation and regression suite.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "old": {
+                  "type": "string"
+                },
+                "new": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "old",
+                "new"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "root_cause": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "edits",
+          "root_cause",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "finish",
+      "description": "Conclude if no code change is warranted or after summarizing the outcome.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": {
+    "max_tokens": 16384,
+    "output_config": {
+      "effort": "high"
+    },
+    "thinking": {
+      "type": "adaptive"
+    }
+  },
+  "rounds": 16,
+  "remaining": "2 patch attempts left.",
+  "receipts": [
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5eTJhwibNvQsT3ELy5z",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 1948,
+        "cache_read_input_tokens": 0,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1948,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 79,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 5668,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01MN2KESKemcEy39nrdk9AME",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "dII",
+            "why": "find focal spread calc"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "f7872793f7be65152d1f992d13def98d0bef61804e248a2da723d14d8371f5b7"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5eTQBM82HUQy5awjhnK",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 838,
+        "cache_read_input_tokens": 1948,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 838,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 98,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 3274,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01BB6JLq6kZywbuSA7CFVJAB",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/profile.js",
+            "start": 42,
+            "count": 14
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "389b78f4ad28dab11825e3b8a8ad9c35c2d8e0b259be982724a3396fcbb9ec80"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5eTXXs3evPBiSw7vQk1",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 647,
+        "cache_read_input_tokens": 2786,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 647,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 550,
+        "output_tokens_details": {
+          "thinking_tokens": 64
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 7401,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_015p4rxYXjnnafK4KYB3UCN6",
+          "name": "apply_fix",
+          "input": {
+            "edits": [
+              {
+                "file": "js/profile.js",
+                "old": "pr.Cc * 1e7 * rel * Math.sqrt(sE * sE + pr.dVV * pr.dVV + 4 * pr.dII * pr.dII);",
+                "new": "pr.Cc * 1e7 * Math.sqrt(rel * rel * (sE * sE + pr.dVV * pr.dVV) + 4 * pr.dII * pr.dII);"
+              },
+              {
+                "file": "js/profile.js",
+                "old": "Δ = Cc·√[(σE/E)² + (σV/V)² + (2σI/I)²] with the relativistic factor (1 + eV/mc²)/(1 + eV/2mc²).",
+                "new": "Δ = Cc·√[g²((σE/E)² + (σV/V)²) + (2σI/I)²], g = (1 + eV/mc²)/(1 + eV/2mc²) applies only to energy/HV terms (not lens current)."
+              }
+            ],
+            "root_cause": "focalSpread in js/profile.js line 51 multiplied the lens-current term by the relativistic factor g; f ∝ U_r/I² has no g dependence for dI/I.",
+            "why": "Apply g only to energy-spread and HV terms."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "4b8db08fbb2e72a6dfedc9e55bf6bb916c1a027236ebdbd7795790ff7ea5210f"
+    }
+  ],
+  "turns": [
+    {
+      "round": 1,
+      "tool_id": "toolu_01MN2KESKemcEy39nrdk9AME",
+      "request": {
+        "query": "dII",
+        "why": "find focal spread calc",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/calibrate.js:414   const radii = d.map((dd, i) => [(lam * L) / (dd * pixMM), 1 / (1 + i * 0.6)]);",
+          "js/calibrate.js:419     for (const [rr, a] of radii) v += a * 30 * Math.exp(-0.5 * ((re - rr) / 1.6) ** 2);",
+          "js/lorentz.js:244   // over the probe. Each half-difference of a disc shifted by u radii is D(u) = (2/π)(u√(1−u²) + asin u).",
+          "js/particles.js:9 // shell between radii ~40 and ~62 Å. Density is the excess potential over ice, in volts.",
+          "js/profile.js:10 //  optics (TEM, holography, in-line): dE, Cc, CsUnc, corrector, dVV, dII, convTEM",
+          "js/profile.js:17   dVV: 1e-6, dII: 0.5e-6, brightness: 1e8, magCal: 1, camLCal: 1, ellip: 0, ellipAng: 0,",
+          "js/profile.js:31     gun: 'Cold FEG', dE: 0.35, Cc: 1.5, CsUnc: 1.2, corrector: true, dVV: 0.5e-6, dII: 0.3e-6, convTEM: 0.05, brightness: 5e8, sourceSize: 0.5, edsFWHM: 125,",
+          "js/profile.js:38 ation semi-angle', 'mrad', 0.005, 2], ['dVV', 'High-voltage instability (rms)', 'ΔV/V', 0, 1e-4], ['dII', 'Objective current instability (rms)', 'ΔI/I', 0, 1e-4],",
+          "js/profile.js:51   return pr.Cc * 1e7 * rel * Math.sqrt(sE * sE + pr.dVV * pr.dVV + 4 * pr.dII * pr.dII);",
+          "js/sim.js:41 // four-segment DPC: the half-difference of a disc shifted by u radii",
+          "js/structure.js:13 // Jmol / CPK colours and covalent radii (Å)"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01BB6JLq6kZywbuSA7CFVJAB",
+      "request": {
+        "file": "js/profile.js",
+        "start": 42,
+        "count": 14,
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "42   ['edsFWHM', 'EDS resolution at Mn Kα', 'eV', 110, 250], ['holoMu0', 'Holography fringe contrast (overlap → 0)', '', 0.05, 1], ['holoCoh', 'Holography coherence width', 'nm', 1, 500],\n43 ];\n44 \n45 export const newProfile = (key = 'generic200') => ({ format: PROFILE_FORMAT, preset: key, calibrated: {}, ...structuredClone(PRESETS[key]) });\n46 \n47 // Focal spread Δ (Å): Δ = Cc·√[(σE/E)² + (σV/V)² + (2σI/I)²] with the relativistic factor (1 + eV/mc²)/(1 + eV/2mc²).\n48 export function focalSpread(pr, kV) {\n49   const E = kV * 1e3, sE = pr.dE / 2.355 / E;\n50   const rel = (1 + E / P.MC2) / (1 + E / (2 * P.MC2));\n51   return pr.Cc * 1e7 * rel * Math.sqrt(sE * sE + pr.dVV * pr.dVV + 4 * pr.dII * pr.dII);\n52 }\n53 \n54 // Accept a profile from a file: keep known fields, fill the rest from its preset.\n55 export function sanitizeProfile(o) {"
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_015p4rxYXjnnafK4KYB3UCN6",
+      "request": {
+        "edits": [
+          {
+            "file": "js/profile.js",
+            "old": "pr.Cc * 1e7 * rel * Math.sqrt(sE * sE + pr.dVV * pr.dVV + 4 * pr.dII * pr.dII);",
+            "new": "pr.Cc * 1e7 * Math.sqrt(rel * rel * (sE * sE + pr.dVV * pr.dVV) + 4 * pr.dII * pr.dII);"
+          },
+          {
+            "file": "js/profile.js",
+            "old": "Δ = Cc·√[(σE/E)² + (σV/V)² + (2σI/I)²] with the relativistic factor (1 + eV/mc²)/(1 + eV/2mc²).",
+            "new": "Δ = Cc·√[g²((σE/E)² + (σV/V)²) + (2σI/I)²], g = (1 + eV/mc²)/(1 + eV/2mc²) applies only to energy/HV terms (not lens current)."
+          }
+        ],
+        "root_cause": "focalSpread in js/profile.js line 51 multiplied the lens-current term by the relativistic factor g; f ∝ U_r/I² has no g dependence for dI/I.",
+        "why": "Apply g only to energy-spread and HV terms.",
+        "action": "apply_fix"
+      },
+      "result": {
+        "metric": 9.22062426411685e-12,
+        "within_tolerance": true,
+        "independent": {
+          "after": "PASS",
+          "checks": {
+            "witness": {
+              "metric": 3.461675390781238e-13,
+              "passed": true
+            },
+            "control": {
+              "metric": 2.9380483246299605e-07,
+              "passed": true
+            }
+          }
+        },
+        "controls": {
+          "b0daa69e": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "4d863e45": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "640f304d": {
+            "passed": 9,
+            "indices": [
+              3,
+              4,
+              5,
+              9,
+              10,
+              11,
+              15,
+              16,
+              17
+            ]
+          },
+          "7be8b253": {
+            "passed": 9,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "86dc2a69": {
+            "passed": 8,
+            "indices": [
+              0,
+              1,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "00b9e378": {
+            "passed": 4,
+            "indices": [
+              8,
+              9,
+              10,
+              11
+            ]
+          },
+          "2f1ff8f1": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "a7dd62b7": {
+            "passed": 22,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              21,
+              22
+            ]
+          },
+          "e44e630d": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "3c1ad1b1": {
+            "passed": 7,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          }
+        },
+        "passed": true,
+        "diff": "--- a/js/profile.js\n+++ b/js/profile.js\n@@ -44,11 +44,11 @@\n \n export const newProfile = (key = 'generic200') => ({ format: PROFILE_FORMAT, preset: key, calibrated: {}, ...structuredClone(PRESETS[key]) });\n \n-// Focal spread Δ (Å): Δ = Cc·√[(σE/E)² + (σV/V)² + (2σI/I)²] with the relativistic factor (1 + eV/mc²)/(1 + eV/2mc²).\n+// Focal spread Δ (Å): Δ = Cc·√[g²((σE/E)² + (σV/V)²) + (2σI/I)²], g = (1 + eV/mc²)/(1 + eV/2mc²) applies only to energy/HV terms (not lens current).\n export function focalSpread(pr, kV) {\n   const E = kV * 1e3, sE = pr.dE / 2.355 / E;\n   const rel = (1 + E / P.MC2) / (1 + E / (2 * P.MC2));\n-  return pr.Cc * 1e7 * rel * Math.sqrt(sE * sE + pr.dVV * pr.dVV + 4 * pr.dII * pr.dII);\n+  return pr.Cc * 1e7 * Math.sqrt(rel * rel * (sE * sE + pr.dVV * pr.dVV) + 4 * pr.dII * pr.dII);\n }\n \n // Accept a profile from a file: keep known fields, fill the rest from its preset.\n"
+      }
+    }
+  ],
+  "attempts": 1,
+  "lock": "b7a800457335f125bdfc392979e0138eee97b27ff0753af2e138f338d5075bdc",
+  "finished": true,
+  "sha256": "59bffe1623420e13d5f79a0a65e47fb6418ab0000edaca7334e661a6c0322d29"
+}

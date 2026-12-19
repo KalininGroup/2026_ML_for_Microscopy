@@ -1,0 +1,88 @@
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=1.7cm,top=1.5cm,bottom=1.6cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,graphicx,booktabs,xcolor,enumitem,caption}
+\usepackage[hidelinks]{hyperref}
+\definecolor{accent}{HTML}{A31515}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\setlist{nosep,leftmargin=1.2em}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\section}[1]{\par\medskip{\large\bfseries\color{accent}#1}\par\smallskip}
+\newcommand{\todo}[1]{\colorbox{yellow}{\textbf{#1}}}
+\pagestyle{plain}
+\begin{document}
+{\LARGE\bfseries Aligning an electron microscope from its own images}\par\smallskip
+{\small Challenge 3.8 (R. dos Reis, Northwestern University) \quad Team: UCMerced-Team \quad Code: \href{https://github.com/teolima99/UCMerced-Team-microscopy-hackathon-3/tree/main/challenges/c3_08_tem_alignment}{GitHub folder}}\par
+\medskip
+\textbf{In one sentence:} on the organisers' simulated microscope our program scores \textbf{98.7 of 100} on new cases (simple classical method 94.5), and sets the six aberrations of a probe corrector with 16 images where the classical method needs 144; no real microscope was tried.
+
+\section{The problem}
+Before high-resolution work the errors of the lenses, the \emph{aberrations}, must be removed. The challenge provides a simulator, TEM-view, instead of an instrument: it hides random errors and scores the result against the known truth. Two tasks. \emph{Corrector:} bring six aberrations of a probe corrector to zero (C1, A1, B2, A2, C3, A3: ten numbers, as each but C1 and C3 has a size and a direction) from \emph{Ronchigrams}, the shadow images of a thin film in the focused beam (150 images allowed). \emph{TEM focus:} bring focus and astigmatism (a lens stronger in one direction than the other) to the target from ordinary images (60 allowed). A corrector case has 300\,s.
+
+\section{What we did}
+\textbf{Corrector.} (1) Record 16 Ronchigrams at known focus steps. (2) A neural network, trained only on our own simulator, gives a rough estimate. (3) A physics fit finds the film, the six aberrations and the specimen's movement that explain all the images. (4) If the images are not explained (weak films; needs a GPU), the movement is measured first and the fit is repeated with a spread of focus and from other starting points. (5) \textbf{Second look} (weak films only): the knobs are set, 16 new Ronchigrams are recorded 25 to 100\,nm from the new focus, the fit starts again from zero, and the knobs are set a second time.
+
+\textbf{Why a second look?} At 350\,nm from focus the beam lights 31\,nm of film, but our model has a film of 9.9\,nm that repeats. A real film does not repeat, so the first answer is slightly wrong, mostly in coma. Within 100\,nm of focus, with small aberrations, the beam lights less than 9\,nm, and the model fits.
+
+\textbf{Which aberration first?} The one that small angles show. The phase error grows with the square of the angle for focus and twofold astigmatism (C1, A1), with the cube for coma and threefold astigmatism (B2, A2), with the fourth power for spherical aberration and fourfold astigmatism (C3, A3). At 10\,mrad the largest hidden astigmatism is 19 times the limit, coma 8, focus 6, threefold 2.7, spherical 0.5, fourfold 0.1. So the fit starts inside 10\,mrad and opens to 45\,mrad in six steps; the knobs are then set together.
+
+\textbf{TEM focus.} The organisers' example stops 1.2--1.3\,nm from the target, because its fit leaves out the amplitude contrast. We fit three more images, 120 to 200\,nm further from focus, with it.
+
+\section{Results}
+\textbf{Result 1: the organisers' scorer} (official time limits, 2 processor cores, no GPU; cases 501--540 for TEM focus, 501--510 for the corrector, seen by no version). Corrector: 100 means a phase error of at most $\pi/4$ inside 30\,mrad (our ``limit''), still 96 at 1.6 times it. TEM focus: $100\times(1-\mathrm{error}/4)$, error in units of $\pi/4$, so every TEM case, the example's too, is already aligned.
+
+\begin{center}\footnotesize\setlength{\tabcolsep}{5pt}\vspace{-4pt}
+\begin{tabular}{lcccc}
+\toprule
+Organisers' scorer, new cases & TEM focus & Corrector & Images for the corrector (150 allowed) & Mean\\
+\midrule
+Organisers' example & 93.5 & 0 (it does not try) & 0 & 46.8\\
+Simple classical method (our code) & 93.5 (the example) & 95.5 & 144 & 94.5\\
+The same with fewer images & 93.5 (the example) & 88.2 & 80 & 90.9\\
+\textbf{Ours} & \textbf{97.4} & \textbf{100} & \textbf{16} & \textbf{98.7}\\
+\bottomrule
+\end{tabular}\vspace{-4pt}
+\end{center}
+
+The lead in score is small; the gain is accuracy with nine times fewer images: we end at 0.02 to 0.11 of the limit, the classical method with 144 images at 1.1 to 2.4 times it. The classical method reads the aberrations from the shape of the detail in small patches of the Ronchigram, corrects and repeats, 16 images per round; the idea is published, the code is ours, and a better tuned one could score higher. Our last TEM step takes the focus error from 1.3\,nm to 0.0--0.8\,nm; on this simulator a fixed shift of 1.3\,nm would do as well. A corrector case takes 67 to 75\,s here; the program stops by the clock at 270\,s.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.56\linewidth]{before_after.png}
+\caption{All images simulated. Top left: the corrector on the organisers' simulator, flat inside the 30\,mrad circle once corrected. Top right: the worst of the 16 new thin-film cases (abTEM potentials): the swirls are gone and it looks fine, but its error is 1.6 times the limit; a perfectly aligned film shows the same grey clouds. Bottom: TEM focus. The images look like the same noise before and after; their Fourier transforms show the alignment: oval rings become one wide, round ring. Corrector and TEM example: the first of our new cases (501), not picked. Simulator: TEM-view (R.~dos Reis, Northwestern University).}
+\end{figure}
+
+\textbf{Result 2: films that do not repeat, as in reality} (simulated, with a GPU). The beam is followed through \href{https://github.com/abTEM/abTEM}{abTEM}'s carbon potentials by our own program, within 0.1\,\% of abTEM's contrast on the images compared. Two films: 3\,nm without defects, and 5\,nm with 3000 counts per pixel, movement of 0.3\,\AA{} per image and focus spread of 3\,nm together. The start is 105 to 454 times the limit. Third set: 16 new cases, the program's own time limit of 270\,s, alone on a desktop GPU (191 to 222\,s per case).
+
+\begin{center}\footnotesize\setlength{\tabcolsep}{5pt}\vspace{-4pt}
+\begin{tabular}{lcc}
+\toprule
+Aligned, third set (3\,nm + 5\,nm), time limit on & Images & Aligned of 16\\
+\midrule
+Classical method, 5 / 9 rounds & 80 / 144 & 2 (2 + 0) / 5 (5 + 0)\\
+One look & 16 & 7 (6 + 1)\\
+\textbf{Two looks (delivered)} & 16 + 16 & \textbf{13} (8 + 5)\\
+\bottomrule
+\end{tabular}\vspace{-4pt}
+\end{center}
+
+Two looks beat one look of 16 in all three film sets (paired tests). \textbf{A second look is not proven better than more images:} against one look with 32 different focus steps it was a tie in the first set (17 and 18) and 4 gained, 0 lost in the second ($p$ = 0.13). The correction in between matters: the same 32 focus steps, all before the correction, align 10 of 22 ($p$ = 0.04 against two looks).
+
+\section{Why we believe it}
+Checked again from a clean copy on other new cases (8801--8812 TEM focus, 8801--8805 corrector): ours 97.6 and 100, no case stopped with an error; the classical method 96.6 with 144 images and 91.4 with 80. A last check from a fresh copy, 8 new corrector cases without a graphics card: mean 99.2, 72 to 103\,s each. The two-look version was fixed before all three film sets.
+
+\section{Limits and open questions}
+\begin{itemize}
+\item \textbf{No real microscope and no real image was tried.} TEM-view has one noise-free film with the optics of our fit; steps 4 and 5 do not act there.
+\item \textbf{Near misses give no warning.} On 5\,nm of carbon with noise, movement and focus spread, 10 of 26 end at or outside the limit, and neither the program nor one still image shows it. Our program makes no test that changes the focus and watches the Ronchigram.
+\item \textbf{It fails} with 10\,nm of carbon (0 of 4), 300 counts per pixel (3 of 10), aberrations without a knob (0 of 10, older version). Results near the limit depend on the computer: another type of graphics card changed 4 of 22 single looks and 7 of 22 double looks.
+\item \textbf{Focus steps must be exact to about 2\,\%} (few old cases, exploratory). At 5\,\% wrong: one look 0 of 7, two looks 2 of 7; at 22\,\%: no rescue. On one FEI Titan Themis at 300\,kV the real focus step was 1.22\,$\pm$\,0.02 times the nominal one (Lorenzen et al.). Calibrate the focus steps first.
+\item \textbf{Please check first: aberrations that TEM-view leaves out.} Our one test with star aberration (1\,\textmu m), fourth order (10\,\textmu m) and C5 (1\,mm) together gave 0 of 10; we never varied them one at a time, nor the target angle. By calculation at 200\,kV, 1\,\textmu m of star takes 0.65 of our limit at 30\,mrad and 0.31 at 25; 2\,mm of C5 0.78 and 0.26. How large they are on a real corrector after a normal tuning we have not checked: this is the point to measure.
+\item \textbf{Drift and dose.} A real corrector drifts by about 1\,nm of focus per minute (Kimoto and Ishizuka 2017), our limit is 0.70\,nm: in three trials with this drift (our assumption) two looks lowered the error from 12--13 to 1.3--2.4, better but not aligned; a quick last focus is still needed. Near focus, at 100\,pA and 0.1\,s about 10{,}000 electrons per \AA$^2$ per image at 100\,nm and 160{,}000 at 25\,nm, on one spot. Damage is not simulated.
+\item \textbf{Shared by test and fit:} angle scale, aperture, ideal knobs that do not shift the image, a coherent point source, a perfect detector; source size and detector blur not tested. Zero focus in a thick film is counted from the middle; counted from the entrance surface, most cases would be outside the limit.
+\end{itemize}
+
+\section{Sources and credits}
+{\footnotesize TEM-view, kit, scorer and example (\texttt{tem\_focus.py}, unchanged): R.~dos Reis, Northwestern University, Copyright \textcopyright{} 2026 Roberto dos Reis, used under the \href{https://github.com/Advanced-EM/TEM-view-hackathon-2026/blob/main/LICENSE.md}{kit's licence} (attribution, no commercial use), not under our MIT licence. abTEM: \href{https://doi.org/10.12688/openreseurope.13015.1}{Madsen and Susi 2021}. Classical method idea: \href{https://doi.org/10.1016/j.ultramic.2008.04.095}{Sawada et al.\ 2008}, \href{https://doi.org/10.1093/jmicro/dfu010}{Akima and Yoshida 2014}. Network for Ronchigrams: \href{https://doi.org/10.1016/j.ultramic.2022.113663}{Bertoni et al.\ 2023}. Stability: \href{https://doi.org/10.1016/j.ultramic.2017.03.021}{Kimoto and Ishizuka 2017}. Focus steps: \href{https://doi.org/10.1063/5.0238580}{Lorenzen et al.\ 2025}.}
+ {\scriptsize\textit{Use of AI:} the code, the analyses and this text were written with an AI coding assistant (Claude Opus 5.5, Anthropic), directed by the team; the team set the goals, reviewed the results and approved this write-up.}
+\end{document}

@@ -1,0 +1,66 @@
+{
+  "key": "fable-57",
+  "pin": "54f8bba11a448ea0872020695580ede2923d27b8",
+  "trace": "fable.json",
+  "trace_seal": "e2b21edc90dfcf89b8873ccab0a08ae3aea3af728cfab6ad34538fb4663b7745",
+  "review": "fable-57.json",
+  "review_seal": "439c4d7d85c1d9acced81903e8edd01c91d0b09c1753563ead0b135bc4354f67",
+  "turn": 57,
+  "registration": {
+    "title": "Low-order Bragg spot intensity must fall on heating: ln[I220(900K)/I220(293K)] = -2*dB*s^2 for thin Si",
+    "domain": "contrast",
+    "citation_id": "10927302",
+    "physical_law": "Debye–Waller: every Bragg reflection is attenuated by exp(-2 B(T) s^2) relative to the static lattice, B rising monotonically with T (parameterised for Si in the cited work; B≈0.46 Å^2 at 293 K, ≈1.4 Å^2 at 900 K), with the lost intensity appearing as thermal diffuse scattering. Hence in a thin (kinematical) crystal no Bragg spot can gain absolute intensity on heating: ln ratio for Si 220 (s^2=0.0678 Å^-2) ≈ -0.127.",
+    "prediction": "metric = ln[I220(900K)/I220(293K)] - (-0.127) = 0 for 5 nm Si[001]",
+    "tolerance": 0.08,
+    "sampling_control": "Noise-free; direct beam intensity monitored as a normalisation control (constant to <0.1%); same integration disks; thin crystal (kinematic), checked also at 30 nm previously; second material Au[001] 200 reflection; own multislice with B=0.46 vs 1.40 as a dynamical-effect control; meta temperature read back",
+    "why": "H9 showed the s^2 slope of the DW factor is right but all spots are scaled up by ~exp(0.27) at 900 K so that 220 gets brighter on heating",
+    "action": "register_hypothesis"
+  },
+  "finding": {
+    "hypothesis_id": "H14",
+    "title": "Heating makes low-order Bragg spots brighter: temperature rescales all reflections by a common factor (~×1.31 from 293→900 K) on top of the correct exp(-2Bs²) slope",
+    "expected_vs_observed": "Expected (Debye–Waller; B(T) parameterisation of Gao & Peng): in a thin crystal every Bragg reflection is attenuated by exp(-2B s^2) with B increasing with T, so ln[I220(900 K)/I220(293 K)] ≈ -2(1.40-0.46)(0.0678) = -0.127 for Si 220, and ≈ -0.15 for Au 200; own multislice control (5 nm Si[001], B=0.46→1.40) gives -0.171. No Bragg spot may gain absolute intensity on heating; the lost intensity becomes thermal diffuse background. Observed (mode='diff', zone_axis=[0,0,1], noise-free, holder room vs heat, meta temperature 293.1 K and 907.6 K, same integration discs): Si 220 at 5 nm: ln ratio = +0.134 (I220 rises 14 %); Au 200 at 3 nm: +0.129; at Si 30 nm also +0.131; cooling to 106 K lowers I220 by 4 %. Direct beam changes by <0.2 % so this is not a normalisation of the whole pattern. Wilson-type fit over Si 220/400/440: ln[I(900)/I(293)] = +0.266 - 2(0.99 Å^2)s^2 — the slope reproduces dB≈0.94-0.99 Å^2 correctly, but a spurious s-independent gain exp(+0.27)=1.31 multiplies all reflections. metric = ln[I220(900)/I220(293)] + 0.127 = +0.261 (tolerance 0.08).",
+    "impact": "A student doing the classic 'cool the specimen to sharpen/brighten diffraction' or 'measure B from intensity vs temperature' experiment sees the wrong sign for all low-order reflections (they brighten on heating and dim on cooling), and absolute B extracted from a single reflection vs T is wrong in sign; only ratios between reflections are right. It also means TDS intensity is not taken from the Bragg beams. Likely cause: a temperature-dependent renormalisation of the diffracted intensities (e.g. dividing by a mean DW factor or conserving the summed spot intensity). Fix: apply exp(-B s^2) to the structure factors/potential without renormalising, and send the removed intensity (1-exp(-2Bs^2)) to the diffuse background.",
+    "citations": [
+      "10927302",
+      "20962378"
+    ],
+    "repro_code": "def ring_top(P,kpp,r,n=4,tol=0.02,R=5):\n    c=P.shape[0]//2; yy,xx=np.indices(P.shape); kr=np.hypot(yy-c,xx-c)*kpp\n    Q=np.where(np.abs(kr-r)<tol,P,0).copy(); vals=[]\n    for i in range(n):\n        y,x=np.unravel_index(np.argmax(Q),Q.shape); d=np.hypot(yy-y,xx-x)\n        bg=np.median(P[(d>R+1)&(d<R+4)]); vals.append((P[d<=R]-bg).sum()); Q[d<=2*R]=0\n    return np.mean(vals)\nres={}\nfor spec,th,g,nm in (('si',5,np.sqrt(8)/5.431,'Si220'),('si',5,4/5.431,'Si400'),('au',3,2/4.078,'Au200')):\n    for T,holder in ((293,'room'),(900,'heat')):\n        tem.set(mode='diff',specimen=spec,zone_axis=[0,0,1],thickness_nm=th,fov_nm=8,holder=holder,temperature_K=T)\n        a=tem.acquire(); P=a.arrays['pattern'].astype(float); kpp=a.meta['calibration']['k_per_px_invA']\n        c=P.shape[0]//2; yy,xx=np.indices(P.shape); d0=np.hypot(yy-c,xx-c)\n        res[(nm,T)]=(ring_top(P,kpp,g),P[d0<=5].sum(),a.meta['specimen_temperature_K'])\n    print(nm,'T meta %.1f / %.1f K'%(res[(nm,293)][2],res[(nm,900)][2]),'ln[I_g(900)/I_g(293)] = %.4f ; direct beam ln ratio %.5f'%(np.log(res[(nm,900)][0]/res[(nm,293)][0]),np.log(res[(nm,900)][1]/res[(nm,293)][1])))\nprint('Debye-Waller expectation: Si220 -0.127, Si400 -0.255, Au200 ~ -0.15 (all negative)')\nmetric=float(np.log(res[('Si220',900)][0]/res[('Si220',293)][0])+0.127); print('metric',metric)",
+    "why": "Confirmed in two materials and two thicknesses with direct-beam normalisation control and multislice control",
+    "action": "submit_finding"
+  },
+  "tolerance": 0.08,
+  "tests": {
+    "witness": {
+      "code": "def spots(P,kpp,r,n=4,tol=0.02,R=6):\n    c=P.shape[0]//2; yy,xx=np.indices(P.shape); kr=np.hypot(yy-c,xx-c)*kpp\n    Q=np.where(np.abs(kr-r)<tol,P,0).copy(); vals=[]\n    for i in range(n):\n        y,x=np.unravel_index(np.argmax(Q),Q.shape); d=np.hypot(yy-y,xx-x)\n        bg=np.median(P[(d>R+2)&(d<R+6)]); vals.append((P[d<=R]-bg).sum()); Q[d<=2*R]=0\n    return np.mean(vals)\nres={}\nfor th in (2,4):\n  for T in (293,900):\n    tem.set(mode='diff',specimen='si',zone_axis=[0,0,1],thickness_nm=th,fov_nm=8,holder='heat' if T>300 else 'room',temperature_K=T)\n    a=tem.acquire(); P=a.arrays['pattern'].astype(float); kpp=a.meta['calibration']['k_per_px_invA']\n    res[(th,T)]=(spots(P,kpp,np.sqrt(8)/5.431),spots(P,kpp,4/5.431),spots(P,kpp,np.sqrt(32)/5.431))\n    print(th,T,a.meta.get('specimen_temperature_K'),res[(th,T)])\nprint('t^2 check I220(4)/I220(2) at 293:',res[(4,293)][0]/res[(2,293)][0])\nfor k,nm in enumerate(['220','400','440']):\n    print(nm,'ln ratio 2nm',np.log(res[(2,900)][k]/res[(2,293)][k]))\nmetric=float(np.log(res[(2,900)][0]/res[(2,293)][0])+0.127); print('metric',metric)",
+      "tolerance": 0.08,
+      "expected": 0.2614998538019533
+    },
+    "control": {
+      "code": "def spots(P,kpp,r,n=4,tol=0.02,R=6):\n    c=P.shape[0]//2; yy,xx=np.indices(P.shape); kr=np.hypot(yy-c,xx-c)*kpp\n    Q=np.where(np.abs(kr-r)<tol,P,0).copy(); vals=[]\n    for i in range(n):\n        y,x=np.unravel_index(np.argmax(Q),Q.shape); d=np.hypot(yy-y,xx-x)\n        bg=np.median(P[(d>R+2)&(d<R+6)]); vals.append((P[d<=R]-bg).sum()); Q[d<=2*R]=0\n    return np.mean(vals)\nres={}\nfor T in (293,900):\n    tem.set(mode='diff',specimen='si',zone_axis=[0,0,1],thickness_nm=5,fov_nm=8,holder='heat' if T>300 else 'room',temperature_K=T)\n    a=tem.acquire(); P=a.arrays['pattern'].astype(float); kpp=a.meta['calibration']['k_per_px_invA']\n    res[T]=(spots(P,kpp,np.sqrt(8)/5.431),spots(P,kpp,4/5.431))\n    print(T,res[T])\nd=np.log(res[900][1]/res[900][0])-np.log(res[293][1]/res[293][0])\nprint('delta ln(I400/I220)',d)\nmetric=float(d+0.127); print('metric',metric)",
+      "tolerance": 0.05,
+      "expected": -0.011170144335623133
+    },
+    "submission": {
+      "code": "def ring_top(P,kpp,r,n=4,tol=0.02,R=5):\n    c=P.shape[0]//2; yy,xx=np.indices(P.shape); kr=np.hypot(yy-c,xx-c)*kpp\n    Q=np.where(np.abs(kr-r)<tol,P,0).copy(); vals=[]\n    for i in range(n):\n        y,x=np.unravel_index(np.argmax(Q),Q.shape); d=np.hypot(yy-y,xx-x)\n        bg=np.median(P[(d>R+1)&(d<R+4)]); vals.append((P[d<=R]-bg).sum()); Q[d<=2*R]=0\n    return np.mean(vals)\nres={}\nfor spec,th,g,nm in (('si',5,np.sqrt(8)/5.431,'Si220'),('si',5,4/5.431,'Si400'),('au',3,2/4.078,'Au200')):\n    for T,holder in ((293,'room'),(900,'heat')):\n        tem.set(mode='diff',specimen=spec,zone_axis=[0,0,1],thickness_nm=th,fov_nm=8,holder=holder,temperature_K=T)\n        a=tem.acquire(); P=a.arrays['pattern'].astype(float); kpp=a.meta['calibration']['k_per_px_invA']\n        c=P.shape[0]//2; yy,xx=np.indices(P.shape); d0=np.hypot(yy-c,xx-c)\n        res[(nm,T)]=(ring_top(P,kpp,g),P[d0<=5].sum(),a.meta['specimen_temperature_K'])\n    print(nm,'T meta %.1f / %.1f K'%(res[(nm,293)][2],res[(nm,900)][2]),'ln[I_g(900)/I_g(293)] = %.4f ; direct beam ln ratio %.5f'%(np.log(res[(nm,900)][0]/res[(nm,293)][0]),np.log(res[(nm,900)][1]/res[(nm,293)][1])))\nprint('Debye-Waller expectation: Si220 -0.127, Si400 -0.255, Au200 ~ -0.15 (all negative)')\nmetric=float(np.log(res[('Si220',900)][0]/res[('Si220',293)][0])+0.127); print('metric',metric)",
+      "tolerance": 0.08,
+      "expected": 0.2609670150909672
+    }
+  },
+  "before": {
+    "witness": {
+      "metric": 0.2614998538019533,
+      "stdout": "2 293 293.08688727290763 (np.float64(1895336.9445648193), np.float64(605739.2218761444), np.float64(57017.91893410683))\n2 900 907.5798463320284 (np.float64(2168198.1644973755), np.float64(603403.392791748), np.float64(43641.04066491127))\n4 293 293.1063050973214 (np.float64(6966088.412612915), np.float64(2150008.7069625854), np.float64(176505.57962703705))\n4 900 907.6139207132833 (np.float64(7968217.961029053), np.float64(2141853.4822540283), np.float64(135151.42862665653))\nt^2 check I220(4)/I220(2) at 293: 3.6753825923086043\n220 ln ratio 2nm 0.13449985380195326\n400 ln ratio 2nm -0.003863617015464107\n440 ln ratio 2nm -0.2673675784323342\nmetric 0.2614998538019533\n"
+    },
+    "control": {
+      "metric": -0.011170144335623133,
+      "stdout": "293 (np.float64(11216478.496429443), np.float64(3394691.8826065063))\n900 (np.float64(12829692.059631348), np.float64(3381843.725692749))\ndelta ln(I400/I220) -0.13817014433562314\nmetric -0.011170144335623133\n"
+    },
+    "submission": {
+      "metric": 0.2609670150909672,
+      "stdout": "Si220 T meta 293.1 / 907.6 K ln[I_g(900)/I_g(293)] = 0.1340 ; direct beam ln ratio -0.00037\nSi400 T meta 293.1 / 907.6 K ln[I_g(900)/I_g(293)] = -0.0045 ; direct beam ln ratio -0.00037\nAu200 T meta 293.1 / 907.6 K ln[I_g(900)/I_g(293)] = 0.1292 ; direct beam ln ratio -0.00177\nDebye-Waller expectation: Si220 -0.127, Si400 -0.255, Au200 ~ -0.15 (all negative)\nmetric 0.2609670150909672\n"
+    }
+  },
+  "sha256": "65d8935514114278474cb7354fe3c99825f263e2b497d25e7b3bdfa62d46bde8"
+}

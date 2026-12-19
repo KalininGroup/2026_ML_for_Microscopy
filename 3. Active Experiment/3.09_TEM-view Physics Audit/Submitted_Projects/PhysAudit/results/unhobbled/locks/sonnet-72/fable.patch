@@ -1,0 +1,30 @@
+--- a/js/sim.js
++++ b/js/sim.js
+@@ -1329,10 +1329,15 @@
+     for (const key in comp) comp[key] /= tot || 1;
+     return { tau: si.tau[k], comp, px: [i, j] };
+   }
++  // t/lambda of the specimen at a site for the current collection semi-angle: site.tau is tabulated at the reference
++  // beta (Malis imfp default), and lambda scales as 1 / ln(2 beta E0 / Em). Used by the spectrum model and the export.
++  eelsTau(site = this.eelsSite()) {
++    return site.tau * EELS.tauBetaFactor(this.S.kV, this.spec.zeff ?? 10, this.S.eelsBeta);
++  }
+   // the single-scattering model for a site: specimen plasmons, the β- and kV-dependent cross-sections, the
+   // specimen's own ELNES (with its damage state), plus extra layers from addInelasticComponents (in situ)
+   eelsModel(site) {
+-    const S = this.S, spec = this.spec, zeff = spec.zeff ?? 10, tau = site.tau * EELS.tauBetaFactor(S.kV, zeff, S.eelsBeta), ctx = { q: spec.dmg ?? 0, T: this.temp() };
++    const S = this.S, spec = this.spec, tau = this.eelsTau(site), ctx = { q: spec.dmg ?? 0, T: this.temp() };
+     const edges = [];
+     const oLeft = this.gasSt?.xi && S.spec === 'sto' ? 1 - 0.15 * this.gasSt.xi : 1;
+     for (const ed of P.EDGES) { const c = (site.comp[ed.key] ?? 0) * (ed.key === 'O' ? oLeft : 1); if (c) edges.push({ edge: ed, w: tau * c, peaks: spec.elnes?.[ed.key]?.(ctx) }); }
+--- a/js/export.js
++++ b/js/export.js
+@@ -82,7 +82,7 @@
+     const site = sim.eelsSite(), z = sim.zlp();
+     Object.assign(cal, {
+       collection_semi_angle_mrad: S.eelsBeta, convergence_semi_angle_mrad: S.alpha, beam_energy_keV: S.kV, source: S.eelsSource, zero_loss_fwhm_eV: +z.fwhm.toFixed(4),
+-      detector: sim.eelsDet().label, probe_pixel: site.px, t_over_lambda: +site.tau.toFixed(4),
++      detector: sim.eelsDet().label, probe_pixel: site.px, t_over_lambda: +sim.eelsTau(site).toFixed(4),
+       // the same information in HyperSpy's layout (signal axis and Acquisition_instrument.TEM), for hs.signals.EELSSpectrum
+       hyperspy: { axes: [{ name: 'Energy loss', units: 'eV', offset: sim.eels.E0 + sim.eels.dE / 2, scale: sim.eels.dE, size: sim.eels.nb }], signal_type: 'EELS',
+         Acquisition_instrument: { TEM: { beam_energy: S.kV, convergence_angle: S.alpha, Detector: { EELS: { collection_angle: S.eelsBeta, exposure: S.eelsExp } } } } },

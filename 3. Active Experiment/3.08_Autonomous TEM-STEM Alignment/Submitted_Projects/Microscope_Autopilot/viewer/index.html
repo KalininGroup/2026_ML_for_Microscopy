@@ -1,0 +1,434 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flight Recorder — Ledger Viewer</title>
+<style>
+*,*::before,*::after{box-sizing:border-box}
+html,body{max-width:100%;overflow-x:hidden}
+body{margin:0;background:#0e1216;color:#e6edf3;
+  font:14px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  -webkit-text-size-adjust:100%}
+h1{font-size:17px;margin:0;font-weight:650;letter-spacing:-.01em}
+h2{font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:#93a1b1;margin:0 0 10px;font-weight:700}
+.dim{color:#93a1b1}
+.sub{color:#7d8b9b;font-size:11px;font-weight:400}
+.na{color:#c79a3a;font-style:italic}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;
+  padding:12px 16px;border-bottom:1px solid #232c36;background:#121820;position:sticky;top:0;z-index:5}
+.brand{display:flex;align-items:center;gap:9px;min-width:0}
+.dot{width:9px;height:9px;border-radius:50%;background:#22c55e;flex:0 0 auto;box-shadow:0 0 0 3px rgba(34,197,94,.16)}
+.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.btn{border:1px solid #2c3742;background:#1b232c;color:#e6edf3;border-radius:8px;
+  padding:6px 11px;font:inherit;font-size:13px;cursor:pointer}
+.btn:hover{background:#232d38}
+#status{font-size:11.5px;color:#93a1b1}
+main{max-width:1180px;margin:0 auto;padding:16px;display:grid;gap:16px}
+section{background:#141a21;border:1px solid #222b34;border-radius:12px;padding:14px;min-width:0}
+#stats{display:flex;flex-wrap:wrap;gap:8px}
+.stat{background:#10161d;border:1px solid #232d37;border-radius:9px;padding:7px 11px;min-width:0}
+.stat b{display:block;font-size:16px;font-weight:650}
+.stat span{font-size:10px;text-transform:uppercase;letter-spacing:.06em;color:#93a1b1}
+.legend{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:10px;font-size:11px;color:#93a1b1}
+.legend i{display:flex;align-items:center;gap:5px;font-style:normal}
+#timeline{display:grid;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.chip{border:1px solid #26303a;border-left:4px solid var(--kc,#64748b);border-radius:9px;
+  background:#111720;padding:8px 9px;min-width:0;display:flex;flex-direction:column;gap:3px;
+  overflow-wrap:anywhere}
+.chip.blocked{border-top-color:#ef4444;border-right-color:#ef4444;border-bottom-color:#ef4444;background:#1f1416}
+.chip-top{display:flex;align-items:center;gap:6px;min-width:0}
+.shape{color:var(--kc,#64748b);font-size:11px;line-height:1;flex:0 0 auto}
+.klabel{color:var(--kc,#64748b);font-size:10px;font-weight:800;letter-spacing:.07em;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stepno{margin-left:auto;font-size:10px;color:#7d8b9b;font-variant-numeric:tabular-nums;flex:0 0 auto}
+.k-labour{--kc:#3b82f6}
+.k-judgement{--kc:#a855f7}
+.k-nomodel{--kc:#64748b}
+.k-other{--kc:#eab308}
+.role{font-size:12px;font-weight:600;overflow-wrap:anywhere}
+.model{font-size:11px;color:#9fb0c2;overflow-wrap:anywhere}
+.cmd{font-size:11px;color:#8fa0b2;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+.gate{font-size:10.5px;color:#93a1b1;overflow-wrap:anywhere}
+.chip.blocked .gate{color:#ff9b9b;font-weight:700}
+.note{font-size:11px;color:#7d8b9b;font-style:italic;overflow-wrap:anywhere}
+.mtable{width:100%;border-collapse:collapse;font-size:13px}
+.mtable th{text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:#93a1b1;
+  padding:6px 8px;border-bottom:1px solid #232d37;font-weight:700;white-space:nowrap}
+.mtable td{padding:7px 8px;border-bottom:1px solid #1b232c;vertical-align:top;overflow-wrap:anywhere}
+.mtable td.num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.mtable tr:last-child td{border-bottom:none}
+.scores{display:grid;gap:10px}
+.score{border:1px solid #232d37;border-radius:10px;padding:10px;background:#10161d;min-width:0}
+.shead{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline;margin-bottom:8px;font-size:12px}
+.srow{display:grid;grid-template-columns:54px 1fr 52px;gap:8px;align-items:center;margin-bottom:5px}
+.slabel{color:#93a1b1;font-size:10px;letter-spacing:.06em;font-weight:700}
+.bar{height:8px;background:#1b2530;border-radius:4px;overflow:hidden}
+.bar i{display:block;height:100%;border-radius:4px}
+.bar.b i{background:#64748b}
+.bar.a i{background:#22c55e}
+.snum{text-align:right;font-variant-numeric:tabular-nums;font-size:12px}
+.delta{font-size:11px;font-weight:700;margin-top:4px}
+.delta.up{color:#22c55e}
+.delta.down{color:#ef4444}
+.delta.flat{color:#93a1b1}
+.blk{border:1px solid #4a2226;border-left:4px solid #ef4444;background:#1f1416;border-radius:9px;
+  padding:9px 10px;margin-bottom:8px;min-width:0}
+.blk:last-child{margin-bottom:0}
+.blk-head{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12px;margin-bottom:4px}
+.badge{background:#ef4444;color:#fff;font-size:9.5px;font-weight:800;letter-spacing:.08em;
+  padding:2px 6px;border-radius:5px}
+.blk-cmd{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;
+  color:#c9d6e4;overflow-wrap:anywhere;margin-bottom:3px}
+.blk-reason{font-size:12px;color:#ff9b9b;overflow-wrap:anywhere}
+#drop{position:fixed;inset:0;display:none;place-items:center;z-index:20;
+  background:rgba(14,18,22,.9);border:2px dashed #3b82f6;font-size:16px;color:#cfe0f5;text-align:center;padding:20px}
+#drop.on{display:grid}
+@media (max-width:640px){
+  header{position:static;padding:10px 12px}
+  main{padding:12px;gap:12px}
+  section{padding:11px}
+  #timeline{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
+  .mtable thead{display:none}
+  .mtable,.mtable tbody,.mtable tr,.mtable td{display:block;width:100%}
+  .mtable tr{border:1px solid #232d37;border-radius:9px;margin-bottom:8px;padding:6px 8px;background:#10161d}
+  .mtable td{border:none;padding:3px 0;display:flex;justify-content:space-between;gap:10px;text-align:right}
+  .mtable td::before{content:attr(data-label);color:#93a1b1;font-size:10px;text-transform:uppercase;
+    letter-spacing:.06em;text-align:left;flex:0 0 auto}
+  .mtable td.num{white-space:normal}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="dot" aria-hidden="true"></span>
+    <div>
+      <h1>Flight Recorder — Ledger Viewer</h1>
+      <div class="sub" id="status">Drop a .jsonl ledger anywhere on this page.</div>
+    </div>
+  </div>
+  <div class="controls">
+    <label class="btn" for="file">Open .jsonl</label>
+    <input id="file" type="file" accept=".jsonl,.ndjson,.txt,application/x-ndjson,application/json" style="display:none">
+  </div>
+</header>
+
+<main>
+  <section>
+    <h2>Summary</h2>
+    <div id="stats"></div>
+  </section>
+
+  <section>
+    <h2>Timeline of steps</h2>
+    <div class="legend" aria-hidden="true">
+      <i><span class="shape k-labour" style="color:#3b82f6">●</span> labour</i>
+      <i><span class="shape" style="color:#a855f7">■</span> judgement</i>
+      <i><span class="shape" style="color:#64748b">▲</span> no-model</i>
+      <i><span class="badge">BLOCKED</span> gate blocked</i>
+    </div>
+    <div id="timeline"></div>
+  </section>
+
+  <section>
+    <h2>Per-model usage</h2>
+    <div id="models"></div>
+  </section>
+
+  <section>
+    <h2>Flight scores (before → after)</h2>
+    <div id="scores"></div>
+  </section>
+
+  <section>
+    <h2>Blocked commands</h2>
+    <div id="blocked"></div>
+  </section>
+</main>
+
+<div id="drop">Drop the ledger .jsonl here</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var $ = function (s) { return document.querySelector(s); };
+  var ROWS = [];
+
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+  function num(v) { var n = Number(v); return isFinite(n) ? n : 0; }
+  function fmtInt(v) {
+    if (v == null || !isFinite(Number(v))) return 'n/a';
+    return Math.round(Number(v)).toLocaleString('en-US');
+  }
+  function fmtCost(v) {
+    if (v == null || !isFinite(Number(v))) return 'n/a';
+    var n = Number(v);
+    return '$' + (Math.abs(n) < 0.01 ? n.toFixed(6) : n.toFixed(4));
+  }
+  function fmtScore(v) {
+    if (v == null || !isFinite(Number(v))) return 'n/a';
+    return Number(v).toFixed(3);
+  }
+
+  var KINDS = {
+    'labour':    { cls: 'k-labour',    label: 'LABOUR',    shape: '●' },
+    'judgement': { cls: 'k-judgement', label: 'JUDGEMENT', shape: '■' },
+    'no-model':  { cls: 'k-nomodel',   label: 'NO-MODEL',  shape: '▲' }
+  };
+  function kindInfo(k) {
+    var key = String(k == null ? '' : k).trim().toLowerCase();
+    return KINDS[key] || { cls: 'k-other', label: (key || 'unknown').toUpperCase(), shape: '◆' };
+  }
+  function isBlocked(gate) { return /^blocked/i.test(String(gate == null ? '' : gate)); }
+  function cmdLabel(c) {
+    if (c == null) return '';
+    if (typeof c === 'string') return c;
+    if (typeof c === 'object') {
+      var p = c.name || c.cmd || c.tool || c.action || c.command || c.op;
+      if (p) return String(p);
+      var keys = Object.keys(c);
+      if (!keys.length) return '';
+      return keys.map(function (k) { return k + '=' + JSON.stringify(c[k]); }).join(' ');
+    }
+    return String(c);
+  }
+
+  function parseLedger(text) {
+    var rows = [], bad = 0;
+    String(text == null ? '' : text).split(/\r?\n/).forEach(function (line) {
+      var t = line.trim();
+      if (!t) return;
+      try {
+        var o = JSON.parse(t);
+        if (o && typeof o === 'object' && !Array.isArray(o)) rows.push(o);
+        else bad++;
+      } catch (e) { bad++; }
+    });
+    rows.sort(function (a, b) {
+      var ta = num(a.ts), tb = num(b.ts);
+      if (ta !== tb) return ta - tb;
+      return num(a.step) - num(b.step);
+    });
+    return { rows: rows, bad: bad };
+  }
+
+  function renderStats(rows, bad) {
+    var runs = {}, models = {}, blocked = 0, costSum = 0, costCount = 0;
+    rows.forEach(function (r) {
+      if (r.run_id != null) runs[String(r.run_id)] = 1;
+      var m = r.served_model || r.requested_model;
+      if (m) models[String(m)] = 1;
+      if (isBlocked(r.gate)) blocked++;
+      if (r.cost_usd != null && isFinite(Number(r.cost_usd))) {
+        costSum += Number(r.cost_usd); costCount++;
+      }
+    });
+    var costTxt = costCount ? fmtCost(costSum) : 'n/a';
+    var items = [
+      ['Steps', fmtInt(rows.length)],
+      ['Flights', fmtInt(Object.keys(runs).length)],
+      ['Models', fmtInt(Object.keys(models).length)],
+      ['Blocked', fmtInt(blocked)],
+      ['Cost', costTxt],
+      ['Unparsed lines', fmtInt(bad)]
+    ];
+    $('#stats').innerHTML = '';
+    $('#stats').innerHTML = items.map(function (it) {
+      return '<div class="stat"><b>' + esc(it[1]) + '</b><span>' + esc(it[0]) + '</span></div>';
+    }).join('');
+  }
+
+  function renderTimeline(rows) {
+    var el = $('#timeline');
+    if (!rows.length) { el.innerHTML = '<p class="dim">No steps loaded yet.</p>'; return; }
+    el.innerHTML = rows.map(function (r, i) {
+      var k = kindInfo(r.kind);
+      var gate = r.gate == null ? '' : String(r.gate);
+      var blocked = isBlocked(gate);
+      var model = r.served_model || r.requested_model || '';
+      var req = (r.requested_model && r.served_model && r.requested_model !== r.served_model) ? r.requested_model : '';
+      var cmd = cmdLabel(r.command);
+      var parts = [];
+      parts.push('<div class="chip-top"><span class="shape" aria-hidden="true">' + k.shape + '</span>' +
+        '<span class="klabel">' + esc(k.label) + '</span>' +
+        '<span class="stepno">' + (r.step != null ? '#' + esc(r.step) : '#' + (i + 1)) + '</span></div>');
+      if (r.role) parts.push('<div class="role">' + esc(r.role) + '</div>');
+      if (model) parts.push('<div class="model">' + esc(model) +
+        (req ? ' <span class="sub">(req ' + esc(req) + ')</span>' : '') + '</div>');
+      if (cmd) parts.push('<div class="cmd" title="' + esc(cmd) + '">' + esc(cmd) + '</div>');
+      if (gate) parts.push('<div class="gate">' + (blocked ? '⛔ ' : '✔ ') + esc(gate) + '</div>');
+      if (r.note) parts.push('<div class="note">' + esc(r.note) + '</div>');
+      return '<div class="chip ' + k.cls + (blocked ? ' blocked' : '') + '">' + parts.join('') + '</div>';
+    }).join('');
+  }
+
+  function renderModels(rows) {
+    var map = {}, order = [];
+    rows.forEach(function (r) {
+      var name = String(r.served_model || r.requested_model || '(no model)');
+      if (!map[name]) { map[name] = { name: name, calls: 0, pt: 0, ct: 0, lat: 0, cost: 0, costN: 0, costNull: 0 }; order.push(name); }
+      var g = map[name];
+      g.calls++;
+      g.pt += num(r.prompt_tokens);
+      g.ct += num(r.completion_tokens);
+      g.lat += num(r.latency_ms);
+      if (r.cost_usd == null || !isFinite(Number(r.cost_usd))) g.costNull++;
+      else { g.cost += Number(r.cost_usd); g.costN++; }
+    });
+    var list = order.map(function (n) { return map[n]; }).sort(function (a, b) { return b.calls - a.calls; });
+    var el = $('#models');
+    if (!list.length) { el.innerHTML = '<p class="dim">No model calls recorded.</p>'; return; }
+    var body = list.map(function (g) {
+      var costCell = g.costN
+        ? esc(fmtCost(g.cost)) + (g.costNull ? ' <span class="sub">(' + g.costNull + ' n/a)</span>' : '')
+        : '<span class="na">n/a</span>';
+      var avg = g.calls ? Math.round(g.lat / g.calls) : 0;
+      return '<tr>' +
+        '<td data-label="Model">' + esc(g.name) + '</td>' +
+        '<td class="num" data-label="Calls">' + fmtInt(g.calls) + '</td>' +
+        '<td class="num" data-label="Tokens">' + fmtInt(g.pt + g.ct) +
+          ' <span class="sub">(' + fmtInt(g.pt) + 'p + ' + fmtInt(g.ct) + 'c)</span></td>' +
+        '<td class="num" data-label="Latency">' + fmtInt(g.lat) + ' ms' +
+          ' <span class="sub">(avg ' + fmtInt(avg) + ')</span></td>' +
+        '<td class="num" data-label="Cost">' + costCell + '</td>' +
+      '</tr>';
+    }).join('');
+    el.innerHTML = '<table class="mtable"><thead><tr>' +
+      '<th>Model</th><th>Calls</th><th>Tokens (p+c)</th><th>Latency</th><th>Cost</th>' +
+      '</tr></thead><tbody>' + body + '</tbody></table>';
+  }
+
+  function renderScores(rows) {
+    var map = {}, order = [];
+    rows.forEach(function (r) {
+      if (r.score_before == null && r.score_after == null) return;
+      var key = r.run_id == null ? '(no run id)' : String(r.run_id);
+      if (!map[key]) {
+        map[key] = { id: key, board: r.board, seed: r.seed, before: null, after: null };
+        order.push(key);
+      }
+      var g = map[key];
+      if (g.before == null && r.score_before != null) g.before = num(r.score_before);
+      if (r.score_after != null) g.after = num(r.score_after);
+    });
+    var el = $('#scores');
+    if (!order.length) { el.innerHTML = '<p class="dim">No score rows in this ledger.</p>'; return; }
+    var max = 0;
+    order.forEach(function (k) {
+      var g = map[k];
+      if (g.before != null) max = Math.max(max, g.before);
+      if (g.after != null) max = Math.max(max, g.after);
+    });
+    if (max <= 0) max = 1;
+    var html = order.map(function (k) {
+      var g = map[k];
+      var bw = g.before == null ? 0 : Math.max(0, Math.min(100, (g.before / max) * 100));
+      var aw = g.after == null ? 0 : Math.max(0, Math.min(100, (g.after / max) * 100));
+      var delta = (g.before != null && g.after != null) ? (g.after - g.before) : null;
+      var dcls = delta == null ? 'flat' : (delta > 0 ? 'up' : (delta < 0 ? 'down' : 'flat'));
+      var dtxt = delta == null ? 'Δ n/a'
+        : (delta > 0 ? '▲ +' : (delta < 0 ? '▼ ' : '= ')) + delta.toFixed(3);
+      var meta = [];
+      if (g.board != null) meta.push('board ' + esc(g.board));
+      if (g.seed != null) meta.push('seed ' + esc(g.seed));
+      return '<div class="score">' +
+        '<div class="shead"><strong>' + esc(g.id) + '</strong>' +
+          (meta.length ? '<span class="dim">' + meta.join(' · ') + '</span>' : '') + '</div>' +
+        '<div class="srow"><span class="slabel">BEFORE</span>' +
+          '<span class="bar b"><i style="width:' + bw.toFixed(1) + '%"></i></span>' +
+          '<span class="snum">' + esc(fmtScore(g.before)) + '</span></div>' +
+        '<div class="srow"><span class="slabel">AFTER</span>' +
+          '<span class="bar a"><i style="width:' + aw.toFixed(1) + '%"></i></span>' +
+          '<span class="snum">' + esc(fmtScore(g.after)) + '</span></div>' +
+        '<div class="delta ' + dcls + '">' + esc(dtxt) + '</div>' +
+      '</div>';
+    }).join('');
+    el.innerHTML = '<div class="scores">' + html + '</div>';
+  }
+
+  function renderBlocked(rows) {
+    var el = $('#blocked');
+    var list = rows.filter(function (r) { return isBlocked(r.gate); });
+    if (!list.length) { el.innerHTML = '<p class="dim">No blocked commands.</p>'; return; }
+    el.innerHTML = list.map(function (r, i) {
+      var gate = String(r.gate || '');
+      var reason = gate.replace(/^blocked\s*:?\s*/i, '') || '(no reason given)';
+      var cmd = cmdLabel(r.command) || '(no command)';
+      var meta = [];
+      if (r.run_id != null) meta.push('run ' + esc(r.run_id));
+      if (r.role) meta.push(esc(r.role));
+      if (r.served_model || r.requested_model) meta.push(esc(r.served_model || r.requested_model));
+      return '<div class="blk">' +
+        '<div class="blk-head"><span class="badge">BLOCKED</span>' +
+          '<strong>step ' + esc(r.step != null ? r.step : i + 1) + '</strong>' +
+          (meta.length ? '<span class="dim">' + meta.join(' · ') + '</span>' : '') + '</div>' +
+        '<div class="blk-cmd">' + esc(cmd) + '</div>' +
+        '<div class="blk-reason">Reason: ' + esc(reason) + '</div>' +
+      '</div>';
+    }).join('');
+  }
+
+  function render(bad) {
+    var rows = ROWS;
+    renderStats(rows, bad || 0);
+    renderTimeline(rows);
+    renderModels(rows);
+    renderScores(rows);
+    renderBlocked(rows);
+    $('#status').textContent = rows.length
+      ? 'Loaded ' + rows.length + ' row' + (rows.length === 1 ? '' : 's') +
+        (bad ? ' (' + bad + ' unparsed line' + (bad === 1 ? '' : 's') + ')' : '') + '.'
+      : 'No rows found. Drop a .jsonl ledger anywhere on this page.';
+  }
+
+  window.loadLedgerText = function (text) {
+    var res = parseLedger(text);
+    ROWS = res.rows;
+    render(res.bad);
+    return res.rows.length;
+  };
+
+  function readFile(f) {
+    if (!f) return;
+    var fr = new FileReader();
+    fr.onload = function () {
+      try { window.loadLedgerText(String(fr.result)); }
+      catch (e) { $('#status').textContent = 'Failed to parse ledger.'; }
+    };
+    fr.onerror = function () { $('#status').textContent = 'Could not read file.'; };
+    fr.readAsText(f);
+  }
+
+  $('#file').addEventListener('change', function (e) {
+    var f = e.target.files && e.target.files[0];
+    if (f) readFile(f);
+    e.target.value = '';
+  });
+
+  var dropEl = $('#drop');
+  var depth = 0;
+  window.addEventListener('dragenter', function (e) {
+    e.preventDefault(); depth++; dropEl.classList.add('on');
+  });
+  window.addEventListener('dragover', function (e) { e.preventDefault(); });
+  window.addEventListener('dragleave', function (e) {
+    e.preventDefault(); depth--; if (depth <= 0) { depth = 0; dropEl.classList.remove('on'); }
+  });
+  window.addEventListener('drop', function (e) {
+    e.preventDefault(); depth = 0; dropEl.classList.remove('on');
+    var dt = e.dataTransfer;
+    var f = dt && dt.files && dt.files[0];
+    if (f) readFile(f);
+  });
+
+  render(0);
+})();
+</script>
+</body>
+</html>

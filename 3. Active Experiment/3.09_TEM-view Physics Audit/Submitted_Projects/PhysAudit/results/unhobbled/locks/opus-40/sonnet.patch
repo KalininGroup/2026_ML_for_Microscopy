@@ -1,0 +1,50 @@
+--- a/js/export.js
++++ b/js/export.js
+@@ -6,17 +6,34 @@
+ import { OBSERVABLES } from './observables.js';
+ import * as KIN from './kinetics.js';
+ import * as SPI from './specimage.js';
++import * as P from './physics.js';
++
++// Shot noise of a recorded exposure (realistic mode): the exported detector data are a Poisson sample of the
++// expected electron counts, N = (electrons per pixel) · I / <I>, drawn afresh at every collection; the mean is
++// preserved so units are unchanged. The live buffers are left untouched.
++function shot(arr, perMean, totalCounts) {
++  const n = arr.length, out = new Float32Array(n);
++  let sum = 0;
++  for (let i = 0; i < n; i++) sum += arr[i];
++  if (!(sum > 0)) return arr;
++  const scale = totalCounts ?? perMean * n; // expected electrons in the whole frame
++  const k = scale / sum;
++  for (let i = 0; i < n; i++) out[i] = P.poisson(Math.max(0, arr[i]) * k) / k;
++  return out;
++}
+ 
+ const A = (data, shape, units) => ({ data, shape, units });
+ 
+ export function collectData(sim, S) {
+   const m = S.mode, arrays = {}, cal = {};
+   if (m === 'tem' && sim.tem) {
+-    arrays.image = A(sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');
++    const tdq = 0.9; // counting-mode detective quantum efficiency
++    arrays.image = A(S.clarity === 'real' ? shot(sim.tem.img, S.dose * sim.tem.dx * sim.tem.dx * tdq) : sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');
+     arrays.diffractogram = A(sim.tem.fft, [sim.tem.n, sim.tem.n], 'log |FFT|');
+     cal.pixel_A = sim.tem.dx;
+   } else if (m === 'stem' && sim.stemImg) {
+-    arrays.image = A(sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);
++    const sty = sim.stemImg.type, sfrac = sty === 'BF' ? 0.9 : sty === 'ABF' ? 0.6 : sty === 'ADF' ? 0.12 : 0.04; // collected fraction of the beam
++    arrays.image = A(S.clarity === 'real' ? shot(sim.stemImg.img, S.dose * sim.stemImg.dx * sim.stemImg.dx * sfrac) : sim.stemImg.img, [sim.stemImg.c, sim.stemImg.c], `${sim.stemImg.type} signal (a.u.)`);
+     cal.pixel_A = sim.stemImg.dx;
+     if (sim.probe) { arrays.probe = A(sim.probe.I, [sim.probe.n, sim.probe.n], 'intensity'); cal.probe_pixel_A = sim.probe.dx; }
+   } else if (m === 'spa' && sim.spa?.out?.mic) {
+@@ -59,7 +76,9 @@
+       Object.assign(cal, { orientation_period_deg: f.oriPeriod, orientation_template: sim.orientationTemplate()?.name ?? null });
+     }
+   } else if (m === 'diff' && sim.diffDisp) {
+-    arrays.pattern = A(sim.diffDisp.arr, [sim.diffDisp.W, sim.diffDisp.W], 'intensity');
++    // realistic: the electrons through the selected area (diameter S.sa nm) set the counts in the whole pattern
++    const rSA = (S.sa * 10) / 2, nSA = S.dose * Math.PI * rSA * rSA;
++    arrays.pattern = A(S.clarity === 'real' ? shot(sim.diffDisp.arr, 0, nSA) : sim.diffDisp.arr, [sim.diffDisp.W, sim.diffDisp.W], 'intensity');
+     Object.assign(cal, { k_per_px_invA: sim.diffDisp.kPerPx, camera_length_mm_nominal: S.camL, camera_length_mm_true: sim.camLTrue(), ellipticity: S.profile.ellip, ellipticity_axis_deg: S.profile.ellipAng });
+   } else if ((m === 'cbed' || m === 'ronch') && sim[m === 'cbed' ? 'cbed' : 'ronch'].disp) {
+     const d = sim[m === 'cbed' ? 'cbed' : 'ronch'].disp;

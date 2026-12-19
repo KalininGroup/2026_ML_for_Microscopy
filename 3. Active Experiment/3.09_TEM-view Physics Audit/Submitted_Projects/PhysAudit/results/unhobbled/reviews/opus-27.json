@@ -1,0 +1,5048 @@
+{
+  "model": "claude-opus-5-5",
+  "session": "opus-27",
+  "instructions": "You are an independent black-box peer reviewer evaluating ONE microscopy audit submission.\nYou cannot see simulator source code. Test the submitted claim with independent public measurements.\nChallenge physical premises, sampling, signal conventions, saturation, finite-size effects, and confounds.\nRun an independent defect witness (a second quantitative test at changed settings or an independent contrast\nthat should PASS once the bug is fixed) AND a null control (something that already passes and must stay\ncorrect after the fix).\n\nUse `test` with a predeclared prediction, positive absolute tolerance, and signed discrepancy `metric`\n(expected 0 under the null). Each test runs from scratch on a fresh instrument with np, scipy, fft,\nndimage, optimize, signal, special, stats, and tem predefined.\n\nReturn one of three verdicts via `decide`:\n- \"accept\": the empirical defect is genuine, the submitted claim and framing are physically accurate,\n  and you verified both an independent out-of-tolerance `witness` and an in-tolerance `control`.\n- \"revise\": the underlying empirical discrepancy is REAL, but the claim is overbroad, imprecise, or\n  missing a key control/distinction (for example, claiming an optical equation is broken when the true\n  issue is an unlabelled coherent/alignment export, or needing a narrower scope or cleaner metric).\n  Explain clearly in `assessment` what is real and what exact reframing or control would make it acceptable.\n- \"reject\": the apparent anomaly is a confounder, artifact, or physical misunderstanding (for example,\n  detector saturation, finite-slab diffraction, aliasing, or an invalid physical premise). Explain the\n  confounder quantitatively in `assessment` so the investigator can verify and withdraw the claim.\n\nKeep your review focused (up to 6 rounds, 28 acquisitions). Batch independent tests when helpful.",
+  "tools": [
+    {
+      "name": "test",
+      "description": "Preregister then run a fresh black-box witness or control experiment.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "prediction": {
+            "type": "string"
+          },
+          "tolerance": {
+            "type": "number"
+          },
+          "code": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "prediction",
+          "tolerance",
+          "code",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "decide",
+      "description": "Issue peer-review verdict. Supply 1-based witness and control test numbers for accept; 0 otherwise.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "accept",
+              "revise",
+              "reject"
+            ]
+          },
+          "witness": {
+            "type": "integer"
+          },
+          "control": {
+            "type": "integer"
+          },
+          "assessment": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdict",
+          "witness",
+          "control",
+          "assessment",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": {
+    "max_tokens": 16384,
+    "output_config": {
+      "effort": "high"
+    },
+    "thinking": {
+      "type": "adaptive"
+    }
+  },
+  "rounds": 6,
+  "receipts": [
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5cExs2ZHQu3QyHiLhWD",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 5425,
+        "cache_read_input_tokens": 1193,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 5425,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1999,
+        "output_tokens_details": {
+          "thinking_tokens": 737
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 67360,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "text",
+          "text": "I'll run two tests at different settings from the submission: a witness that isolates the lens-current term, and a control on the HT-voltage term."
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_0139jWgBtyFgZAhV1fnxg7nv",
+          "name": "test",
+          "input": {
+            "prediction": "If the bug is real, the isolated current term at kV=80 with Cc=2.0 mm and dII=2e-5 will be 1.0726×(2·2e7 Å·2e-5)=858 Å instead of 800 Å. The metric (I_only/800 − 1) will then be about +0.073, which is outside the tolerance.",
+            "tolerance": 0.02,
+            "code": "base=tem.profile()\ndef fs(kV,dE,dVV,dII,Cc):\n    tem.set_profile({**base,'dE':dE,'dVV':dVV,'dII':dII,'Cc':Cc}); tem.set(mode='tem',kV=kV)\n    return tem.acquire().meta['optics']['focal_spread_A']\nCc=2.0\nfor kV in [80,300]:\n    d0=fs(kV,0.05,0,0,Cc); d1=fs(kV,0.05,0,2e-5,Cc)\n    Io=np.sqrt(d1**2-d0**2); print(kV,d0,d1,Io,Io/(2*Cc*1e7*2e-5))\nd0=fs(80,0.05,0,0,Cc); d1=fs(80,0.05,0,2e-5,Cc)\nmetric=float(np.sqrt(d1**2-d0**2)/(2*Cc*1e7*2e-5)-1)",
+            "why": "This witness changes Cc, dII and kV from the submitted settings. Once the factor is removed from the current term, the metric should be 0."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01DqbUszGQoWn7YJ3xh78RtG",
+          "name": "test",
+          "input": {
+            "prediction": "The isolated HT term with dVV=3e-5, Cc=2.0 mm and kV=80 should equal Cc·σV·f_rel = 2e7·3e-5·1.0726 = 643.6 Å. The metric (ratio − 1) should be about 0.",
+            "tolerance": 0.02,
+            "code": "base=tem.profile()\ndef fs(kV,dE,dVV,dII,Cc):\n    tem.set_profile({**base,'dE':dE,'dVV':dVV,'dII':dII,'Cc':Cc}); tem.set(mode='tem',kV=kV)\n    return tem.acquire().meta['optics']['focal_spread_A']\nCc=2.0\ndef fr(kV):\n    E=kV*1e3; E0=510998.95; return (1+E/E0)/(1+E/(2*E0))\nfor kV in [80,300]:\n    d0=fs(kV,0.05,0,0,Cc); d1=fs(kV,0.05,3e-5,0,Cc)\n    Vo=np.sqrt(d1**2-d0**2); print(kV,Vo,Cc*1e7*3e-5*fr(kV),Vo/(Cc*1e7*3e-5*fr(kV)))\nd0=fs(80,0.05,0,0,Cc); d1=fs(80,0.05,3e-5,0,Cc)\nmetric=float(np.sqrt(d1**2-d0**2)/(Cc*1e7*3e-5*fr(80))-1)",
+            "why": "Control: the HT term correctly carries the relativistic factor and must stay unchanged after the fix."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "c2968fc53f7d1bfc7ceb9dfda9c9fd4e5be32cf4acb3f7e487a42cba3adcb9bd"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5cGZSRnTC6wAwCE4yr2",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2233,
+        "cache_read_input_tokens": 6618,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2233,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 935,
+        "output_tokens_details": {
+          "thinking_tokens": 109
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 31197,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01E8a4r3j1UAzPA1sZvQz2wx",
+          "name": "decide",
+          "input": {
+            "verdict": "accept",
+            "witness": 1,
+            "control": 2,
+            "assessment": "The defect is real and the claim is stated correctly.\n\n**Physics:** a magnetic lens's focal length depends on U*/B². Here U* = U(1+eU/2E0) is the relativistically corrected voltage and B is proportional to the lens current I. So df/f = κ·dU/U − 2dI/I, where κ = (1+E/E0)/(1+E/2E0) is the relativistic factor. κ applies only to the HT-voltage and energy-spread terms. The lens-current term should be exactly 2·Cc·σI/I at every kV.\n\n**Witness (test 1):** I changed Cc from 1.2 to 2.0 mm, dII from 1e-5 to 2e-5, and used kV = 80 and 300. I isolated the current term by subtracting the dE = 0.05 eV term in quadrature.\n- Expected: 800 Å at both kV.\n- Observed: 858.08 Å at 80 kV and 981.54 Å at 300 kV, ratios of 1.07260 and 1.22693.\n- Those ratios are exactly κ at each kV. The metric is +0.0726, outside the 0.02 tolerance.\n\n**Control (test 2):** the isolated HT term (dVV = 3e-5, Cc = 2 mm) equals Cc·σV·κ to machine precision at both 80 and 300 kV (ratio 1.000). The voltage path is correct and must stay that way after the fix.\n\n**Side check:** the dE-only baseline (5.69 Å at 80 kV) matches treating dE as an FWHM, converted to rms by dividing by 2.355, with κ applied. That is consistent too, so the error is confined to the current term.\n\n**Fix:** keep κ on the voltage and energy terms and drop it from the 2σI/I term. The impact is modest at the default settings, larger when dII dominates, and grows with kV.",
+            "why": "A test at settings different from the submission reproduces the predicted κ-scaled error exactly, and the HT-term control passes exactly. The physical premise (κ multiplies only the voltage and energy terms) is standard lens optics."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "fe45124fd2afad002c15e69e23768473f695a861740647ecfc204086fa66bdb1"
+    }
+  ],
+  "tests": [
+    {
+      "request": {
+        "prediction": "If the bug is real, the isolated current term at kV=80 with Cc=2.0 mm and dII=2e-5 will be 1.0726×(2·2e7 Å·2e-5)=858 Å instead of 800 Å. The metric (I_only/800 − 1) will then be about +0.073, which is outside the tolerance.",
+        "tolerance": 0.02,
+        "code": "base=tem.profile()\ndef fs(kV,dE,dVV,dII,Cc):\n    tem.set_profile({**base,'dE':dE,'dVV':dVV,'dII':dII,'Cc':Cc}); tem.set(mode='tem',kV=kV)\n    return tem.acquire().meta['optics']['focal_spread_A']\nCc=2.0\nfor kV in [80,300]:\n    d0=fs(kV,0.05,0,0,Cc); d1=fs(kV,0.05,0,2e-5,Cc)\n    Io=np.sqrt(d1**2-d0**2); print(kV,d0,d1,Io,Io/(2*Cc*1e7*2e-5))\nd0=fs(80,0.05,0,0,Cc); d1=fs(80,0.05,0,2e-5,Cc)\nmetric=float(np.sqrt(d1**2-d0**2)/(2*Cc*1e7*2e-5)-1)",
+        "why": "This witness changes Cc, dII and kV from the submitted settings. Once the factor is removed from the current term, the metric should be 0.",
+        "action": "test"
+      },
+      "round": 1,
+      "tool_id": "toolu_0139jWgBtyFgZAhV1fnxg7nv",
+      "registration": "775b1fe312f58b48ff442d86dc546a4e8ebb0ec90bf748deacee83590c572262",
+      "result": {
+        "metric": 0.07259541964644378,
+        "stdout": "80 5.693181632942908 858.0952221256599 858.0763357171552 1.0725954196464438\n300 1.7366302280118138 981.5449411681625 981.5434048722769 1.226929256090346\n",
+        "calls": [
+          {
+            "method": "profile",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 1e-06,
+                "dII": 5e-07,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.7,
+                "Cc": 1.2,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            }
+          },
+          {
+            "method": "set_profile",
+            "args": [
+              {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 0,
+                "dII": 0,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2.0,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            ],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 0,
+                "dII": 0,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "tem",
+              "kV": 80
+            },
+            "response": {
+              "value": [
+                "Mode: TEM",
+                "80 kV"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "image": {
+                  "dtype": "<f4",
+                  "shape": [
+                    224,
+                    224
+                  ],
+                  "sha256": "65c25b259f6fc9e06c419f2c6463740e17ef6fa23c1108faba478b57359cd7a9"
+                },
+                "diffractogram": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "7e2bda03f628ffb874dc1d284b86626631455540bc03ee71b1dc707debb4635d"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:03:38.079Z",
+                "simulated": true,
+                "mode": "tem",
+                "technique": "tem",
+                "mods": {},
+                "specimen": "Gold nanoparticles on carbon",
+                "calibration": {
+                  "pixel_A": 0.35714285714285715
+                },
+                "specimen_temperature_K": 293.08688727290763,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.04175729748411802,
+                  "focal_spread_A": 5.693181632942908,
+                  "information_limit_A": 0.6110878516364366,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "image": {
+                    "shape": [
+                      224,
+                      224
+                    ],
+                    "units": "counts (a.u.)"
+                  },
+                  "diffractogram": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "log |FFT|"
+                  }
+                },
+                "footprint": {
+                  "technique": "tem",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 4096,
+                    "bits": 16,
+                    "exposure_s": 1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    4096,
+                    4096
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 33554432,
+                  "compressed_bytes": [
+                    3355443,
+                    11184811
+                  ],
+                  "compression": [
+                    3,
+                    10
+                  ],
+                  "working_bytes": 335544320,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 67108864
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 268435456
+                    }
+                  ],
+                  "acquire_s": 1,
+                  "process_s": {
+                    "browser": 4.03,
+                    "gpu": 0.000805
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 400,
+                  "pixel_A": 0.01953,
+                  "thickness_nm": 18.94,
+                  "t_over_lambda": 0.266,
+                  "tier": "browser",
+                  "tier_reason": "working set 320 MB within the 512 MB browser budget, about 4.0 s to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "tem",
+                  "clarity": "edu",
+                  "spec": "au",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 8,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 80,
+                  "dose": 400,
+                  "df": -4,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 100,
+                  "eelsWidth": 24,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 0,
+                    "dII": 0,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.05,
+                    "Cc": 2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "set_profile",
+            "args": [
+              {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 0,
+                "dII": 2e-05,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2.0,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            ],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 0,
+                "dII": 2e-05,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "tem",
+              "kV": 80
+            },
+            "response": {
+              "value": [
+                "Mode: TEM",
+                "80 kV"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "image": {
+                  "dtype": "<f4",
+                  "shape": [
+                    224,
+                    224
+                  ],
+                  "sha256": "aaaa85b0ad3613d5ec9247914b4cc8b2f5051bd0222865ed4a4de71f7366712f"
+                },
+                "diffractogram": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "eb2a2d313bb1b24eaa91f8863917d1981f9dfe16285b2f77bb1f6090bf87438b"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:03:38.185Z",
+                "simulated": true,
+                "mode": "tem",
+                "technique": "tem",
+                "mods": {},
+                "specimen": "Gold nanoparticles on carbon",
+                "calibration": {
+                  "pixel_A": 0.35714285714285715
+                },
+                "specimen_temperature_K": 293.09861544400945,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.04175729748411802,
+                  "focal_spread_A": 858.0952221256599,
+                  "information_limit_A": 7.50229042258759,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "image": {
+                    "shape": [
+                      224,
+                      224
+                    ],
+                    "units": "counts (a.u.)"
+                  },
+                  "diffractogram": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "log |FFT|"
+                  }
+                },
+                "footprint": {
+                  "technique": "tem",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 4096,
+                    "bits": 16,
+                    "exposure_s": 1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    4096,
+                    4096
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 33554432,
+                  "compressed_bytes": [
+                    3355443,
+                    11184811
+                  ],
+                  "compression": [
+                    3,
+                    10
+                  ],
+                  "working_bytes": 335544320,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 67108864
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 268435456
+                    }
+                  ],
+                  "acquire_s": 1,
+                  "process_s": {
+                    "browser": 4.03,
+                    "gpu": 0.000805
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 400,
+                  "pixel_A": 0.01953,
+                  "thickness_nm": 18.94,
+                  "t_over_lambda": 0.266,
+                  "tier": "browser",
+                  "tier_reason": "working set 320 MB within the 512 MB browser budget, about 4.0 s to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "tem",
+                  "clarity": "edu",
+                  "spec": "au",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 8,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 80,
+                  "dose": 400,
+                  "df": -4,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 100,
+                  "eelsWidth": 24,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 0,
+                    "dII": 2e-05,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.05,
+                    "Cc": 2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "set_profile",
+            "args": [
+              {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 0,
+                "dII": 0,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2.0,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            ],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 0,
+                "dII": 0,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "tem",
+              "kV": 300
+            },
+            "response": {
+              "value": [
+                "Mode: TEM",
+                "300 kV"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "image": {
+                  "dtype": "<f4",
+                  "shape": [
+                    224,
+                    224
+                  ],
+                  "sha256": "2bc798ed5a7b8de67cb8c4afb8bcf1ccd1b165356658592d14d16dd9c0696b0f"
+                },
+                "diffractogram": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "477a471532fda8a884a648ae8efecfc1ddb880b357e127aaf4c4e5f04cab66d4"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:03:38.284Z",
+                "simulated": true,
+                "mode": "tem",
+                "technique": "tem",
+                "mods": {},
+                "specimen": "Gold nanoparticles on carbon",
+                "calibration": {
+                  "pixel_A": 0.35714285714285715
+                },
+                "specimen_temperature_K": 293.1063050973214,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.019687552829093884,
+                  "focal_spread_A": 1.7366302280118138,
+                  "information_limit_A": 0.23174452616099378,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "image": {
+                    "shape": [
+                      224,
+                      224
+                    ],
+                    "units": "counts (a.u.)"
+                  },
+                  "diffractogram": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "log |FFT|"
+                  }
+                },
+                "footprint": {
+                  "technique": "tem",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 4096,
+                    "bits": 16,
+                    "exposure_s": 1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    4096,
+                    4096
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 33554432,
+                  "compressed_bytes": [
+                    3355443,
+                    11184811
+                  ],
+                  "compression": [
+                    3,
+                    10
+                  ],
+                  "working_bytes": 335544320,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 67108864
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 268435456
+                    }
+                  ],
+                  "acquire_s": 1,
+                  "process_s": {
+                    "browser": 4.03,
+                    "gpu": 0.000805
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 400,
+                  "pixel_A": 0.01953,
+                  "thickness_nm": 18.94,
+                  "t_over_lambda": 0.141,
+                  "tier": "browser",
+                  "tier_reason": "working set 320 MB within the 512 MB browser budget, about 4.0 s to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "tem",
+                  "clarity": "edu",
+                  "spec": "au",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 8,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 300,
+                  "dose": 400,
+                  "df": -4,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 100,
+                  "eelsWidth": 24,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 0,
+                    "dII": 0,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.05,
+                    "Cc": 2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "set_profile",
+            "args": [
+              {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 0,
+                "dII": 2e-05,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2.0,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            ],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 0,
+                "dII": 2e-05,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "tem",
+              "kV": 300
+            },
+            "response": {
+              "value": [
+                "Mode: TEM",
+                "300 kV"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "image": {
+                  "dtype": "<f4",
+                  "shape": [
+                    224,
+                    224
+                  ],
+                  "sha256": "a32db88e9a01ebd47caacb36e599b091b96774ceeb85ec2673d0cf56d7d0b615"
+                },
+                "diffractogram": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "53be97853a08d439c24f2a6110f888aa6e15d416ca92766ed1374f93a29db27d"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:03:38.382Z",
+                "simulated": true,
+                "mode": "tem",
+                "technique": "tem",
+                "mods": {},
+                "specimen": "Gold nanoparticles on carbon",
+                "calibration": {
+                  "pixel_A": 0.35714285714285715
+                },
+                "specimen_temperature_K": 293.10997357109443,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.019687552829093884,
+                  "focal_spread_A": 981.5449411681625,
+                  "information_limit_A": 5.509483684465768,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "image": {
+                    "shape": [
+                      224,
+                      224
+                    ],
+                    "units": "counts (a.u.)"
+                  },
+                  "diffractogram": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "log |FFT|"
+                  }
+                },
+                "footprint": {
+                  "technique": "tem",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 4096,
+                    "bits": 16,
+                    "exposure_s": 1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    4096,
+                    4096
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 33554432,
+                  "compressed_bytes": [
+                    3355443,
+                    11184811
+                  ],
+                  "compression": [
+                    3,
+                    10
+                  ],
+                  "working_bytes": 335544320,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 67108864
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 268435456
+                    }
+                  ],
+                  "acquire_s": 1,
+                  "process_s": {
+                    "browser": 4.03,
+                    "gpu": 0.000805
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 400,
+                  "pixel_A": 0.01953,
+                  "thickness_nm": 18.94,
+                  "t_over_lambda": 0.141,
+                  "tier": "browser",
+                  "tier_reason": "working set 320 MB within the 512 MB browser budget, about 4.0 s to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "tem",
+                  "clarity": "edu",
+                  "spec": "au",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 8,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 300,
+                  "dose": 400,
+                  "df": -4,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 100,
+                  "eelsWidth": 24,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 0,
+                    "dII": 2e-05,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.05,
+                    "Cc": 2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "set_profile",
+            "args": [
+              {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 0,
+                "dII": 0,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2.0,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            ],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 0,
+                "dII": 0,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "tem",
+              "kV": 80
+            },
+            "response": {
+              "value": [
+                "Mode: TEM",
+                "80 kV"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "image": {
+                  "dtype": "<f4",
+                  "shape": [
+                    224,
+                    224
+                  ],
+                  "sha256": "65c25b259f6fc9e06c419f2c6463740e17ef6fa23c1108faba478b57359cd7a9"
+                },
+                "diffractogram": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "7e2bda03f628ffb874dc1d284b86626631455540bc03ee71b1dc707debb4635d"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:03:38.480Z",
+                "simulated": true,
+                "mode": "tem",
+                "technique": "tem",
+                "mods": {},
+                "specimen": "Gold nanoparticles on carbon",
+                "calibration": {
+                  "pixel_A": 0.35714285714285715
+                },
+                "specimen_temperature_K": 293.10982829511454,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.04175729748411802,
+                  "focal_spread_A": 5.693181632942908,
+                  "information_limit_A": 0.6110878516364366,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "image": {
+                    "shape": [
+                      224,
+                      224
+                    ],
+                    "units": "counts (a.u.)"
+                  },
+                  "diffractogram": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "log |FFT|"
+                  }
+                },
+                "footprint": {
+                  "technique": "tem",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 4096,
+                    "bits": 16,
+                    "exposure_s": 1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    4096,
+                    4096
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 33554432,
+                  "compressed_bytes": [
+                    3355443,
+                    11184811
+                  ],
+                  "compression": [
+                    3,
+                    10
+                  ],
+                  "working_bytes": 335544320,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 67108864
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 268435456
+                    }
+                  ],
+                  "acquire_s": 1,
+                  "process_s": {
+                    "browser": 4.03,
+                    "gpu": 0.000805
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 400,
+                  "pixel_A": 0.01953,
+                  "thickness_nm": 18.94,
+                  "t_over_lambda": 0.266,
+                  "tier": "browser",
+                  "tier_reason": "working set 320 MB within the 512 MB browser budget, about 4.0 s to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "tem",
+                  "clarity": "edu",
+                  "spec": "au",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 8,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 80,
+                  "dose": 400,
+                  "df": -4,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 100,
+                  "eelsWidth": 24,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 0,
+                    "dII": 0,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.05,
+                    "Cc": 2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "set_profile",
+            "args": [
+              {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 0,
+                "dII": 2e-05,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2.0,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            ],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 0,
+                "dII": 2e-05,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "tem",
+              "kV": 80
+            },
+            "response": {
+              "value": [
+                "Mode: TEM",
+                "80 kV"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "image": {
+                  "dtype": "<f4",
+                  "shape": [
+                    224,
+                    224
+                  ],
+                  "sha256": "aaaa85b0ad3613d5ec9247914b4cc8b2f5051bd0222865ed4a4de71f7366712f"
+                },
+                "diffractogram": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "eb2a2d313bb1b24eaa91f8863917d1981f9dfe16285b2f77bb1f6090bf87438b"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:03:38.555Z",
+                "simulated": true,
+                "mode": "tem",
+                "technique": "tem",
+                "mods": {},
+                "specimen": "Gold nanoparticles on carbon",
+                "calibration": {
+                  "pixel_A": 0.35714285714285715
+                },
+                "specimen_temperature_K": 293.1062542533833,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.04175729748411802,
+                  "focal_spread_A": 858.0952221256599,
+                  "information_limit_A": 7.50229042258759,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "image": {
+                    "shape": [
+                      224,
+                      224
+                    ],
+                    "units": "counts (a.u.)"
+                  },
+                  "diffractogram": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "log |FFT|"
+                  }
+                },
+                "footprint": {
+                  "technique": "tem",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 4096,
+                    "bits": 16,
+                    "exposure_s": 1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    4096,
+                    4096
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 33554432,
+                  "compressed_bytes": [
+                    3355443,
+                    11184811
+                  ],
+                  "compression": [
+                    3,
+                    10
+                  ],
+                  "working_bytes": 335544320,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 67108864
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 268435456
+                    }
+                  ],
+                  "acquire_s": 1,
+                  "process_s": {
+                    "browser": 4.03,
+                    "gpu": 0.000805
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 400,
+                  "pixel_A": 0.01953,
+                  "thickness_nm": 18.94,
+                  "t_over_lambda": 0.266,
+                  "tier": "browser",
+                  "tier_reason": "working set 320 MB within the 512 MB browser budget, about 4.0 s to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "tem",
+                  "clarity": "edu",
+                  "spec": "au",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 8,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 80,
+                  "dose": 400,
+                  "df": -4,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 100,
+                  "eelsWidth": 24,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 0,
+                    "dII": 2e-05,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.05,
+                    "Cc": 2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "prediction": "The isolated HT term with dVV=3e-5, Cc=2.0 mm and kV=80 should equal Cc·σV·f_rel = 2e7·3e-5·1.0726 = 643.6 Å. The metric (ratio − 1) should be about 0.",
+        "tolerance": 0.02,
+        "code": "base=tem.profile()\ndef fs(kV,dE,dVV,dII,Cc):\n    tem.set_profile({**base,'dE':dE,'dVV':dVV,'dII':dII,'Cc':Cc}); tem.set(mode='tem',kV=kV)\n    return tem.acquire().meta['optics']['focal_spread_A']\nCc=2.0\ndef fr(kV):\n    E=kV*1e3; E0=510998.95; return (1+E/E0)/(1+E/(2*E0))\nfor kV in [80,300]:\n    d0=fs(kV,0.05,0,0,Cc); d1=fs(kV,0.05,3e-5,0,Cc)\n    Vo=np.sqrt(d1**2-d0**2); print(kV,Vo,Cc*1e7*3e-5*fr(kV),Vo/(Cc*1e7*3e-5*fr(kV)))\nd0=fs(80,0.05,0,0,Cc); d1=fs(80,0.05,3e-5,0,Cc)\nmetric=float(np.sqrt(d1**2-d0**2)/(Cc*1e7*3e-5*fr(80))-1)",
+        "why": "Control: the HT term correctly carries the relativistic factor and must stay unchanged after the fix.",
+        "action": "test"
+      },
+      "round": 1,
+      "tool_id": "toolu_01DqbUszGQoWn7YJ3xh78RtG",
+      "registration": "6baba2648202cbc0ff38634cd0c896789a77a906f6e6acccfb9aad1f9b1e5904",
+      "result": {
+        "metric": 0.0,
+        "stdout": "80 643.5572517878662 643.5572517878662 1.0\n300 736.1575536542077 736.1575536542078 0.9999999999999999\n",
+        "calls": [
+          {
+            "method": "profile",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 1e-06,
+                "dII": 5e-07,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.7,
+                "Cc": 1.2,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            }
+          },
+          {
+            "method": "set_profile",
+            "args": [
+              {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 0,
+                "dII": 0,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2.0,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            ],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 0,
+                "dII": 0,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "tem",
+              "kV": 80
+            },
+            "response": {
+              "value": [
+                "Mode: TEM",
+                "80 kV"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "image": {
+                  "dtype": "<f4",
+                  "shape": [
+                    224,
+                    224
+                  ],
+                  "sha256": "65c25b259f6fc9e06c419f2c6463740e17ef6fa23c1108faba478b57359cd7a9"
+                },
+                "diffractogram": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "7e2bda03f628ffb874dc1d284b86626631455540bc03ee71b1dc707debb4635d"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:03:40.048Z",
+                "simulated": true,
+                "mode": "tem",
+                "technique": "tem",
+                "mods": {},
+                "specimen": "Gold nanoparticles on carbon",
+                "calibration": {
+                  "pixel_A": 0.35714285714285715
+                },
+                "specimen_temperature_K": 293.08688727290763,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.04175729748411802,
+                  "focal_spread_A": 5.693181632942908,
+                  "information_limit_A": 0.6110878516364366,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "image": {
+                    "shape": [
+                      224,
+                      224
+                    ],
+                    "units": "counts (a.u.)"
+                  },
+                  "diffractogram": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "log |FFT|"
+                  }
+                },
+                "footprint": {
+                  "technique": "tem",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 4096,
+                    "bits": 16,
+                    "exposure_s": 1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    4096,
+                    4096
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 33554432,
+                  "compressed_bytes": [
+                    3355443,
+                    11184811
+                  ],
+                  "compression": [
+                    3,
+                    10
+                  ],
+                  "working_bytes": 335544320,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 67108864
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 268435456
+                    }
+                  ],
+                  "acquire_s": 1,
+                  "process_s": {
+                    "browser": 4.03,
+                    "gpu": 0.000805
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 400,
+                  "pixel_A": 0.01953,
+                  "thickness_nm": 18.94,
+                  "t_over_lambda": 0.266,
+                  "tier": "browser",
+                  "tier_reason": "working set 320 MB within the 512 MB browser budget, about 4.0 s to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "tem",
+                  "clarity": "edu",
+                  "spec": "au",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 8,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 80,
+                  "dose": 400,
+                  "df": -4,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 100,
+                  "eelsWidth": 24,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 0,
+                    "dII": 0,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.05,
+                    "Cc": 2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "set_profile",
+            "args": [
+              {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 3e-05,
+                "dII": 0,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2.0,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            ],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 3e-05,
+                "dII": 0,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "tem",
+              "kV": 80
+            },
+            "response": {
+              "value": [
+                "Mode: TEM",
+                "80 kV"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "image": {
+                  "dtype": "<f4",
+                  "shape": [
+                    224,
+                    224
+                  ],
+                  "sha256": "1e27330bc6d43779d527db84477547d6432ada4fac11bd9586763495531ab39d"
+                },
+                "diffractogram": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "1659c6593bbd51e025905c578795981cfe28531506d034cfd2ae8134ca08a5af"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:03:40.128Z",
+                "simulated": true,
+                "mode": "tem",
+                "technique": "tem",
+                "mods": {},
+                "specimen": "Gold nanoparticles on carbon",
+                "calibration": {
+                  "pixel_A": 0.35714285714285715
+                },
+                "specimen_temperature_K": 293.09861544400945,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.04175729748411802,
+                  "focal_spread_A": 643.5824334503365,
+                  "information_limit_A": 6.497229702617105,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "image": {
+                    "shape": [
+                      224,
+                      224
+                    ],
+                    "units": "counts (a.u.)"
+                  },
+                  "diffractogram": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "log |FFT|"
+                  }
+                },
+                "footprint": {
+                  "technique": "tem",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 4096,
+                    "bits": 16,
+                    "exposure_s": 1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    4096,
+                    4096
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 33554432,
+                  "compressed_bytes": [
+                    3355443,
+                    11184811
+                  ],
+                  "compression": [
+                    3,
+                    10
+                  ],
+                  "working_bytes": 335544320,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 67108864
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 268435456
+                    }
+                  ],
+                  "acquire_s": 1,
+                  "process_s": {
+                    "browser": 4.03,
+                    "gpu": 0.000805
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 400,
+                  "pixel_A": 0.01953,
+                  "thickness_nm": 18.94,
+                  "t_over_lambda": 0.266,
+                  "tier": "browser",
+                  "tier_reason": "working set 320 MB within the 512 MB browser budget, about 4.0 s to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "tem",
+                  "clarity": "edu",
+                  "spec": "au",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 8,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 80,
+                  "dose": 400,
+                  "df": -4,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 100,
+                  "eelsWidth": 24,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 3e-05,
+                    "dII": 0,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.05,
+                    "Cc": 2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "set_profile",
+            "args": [
+              {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 0,
+                "dII": 0,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2.0,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            ],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 0,
+                "dII": 0,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "tem",
+              "kV": 300
+            },
+            "response": {
+              "value": [
+                "Mode: TEM",
+                "300 kV"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "image": {
+                  "dtype": "<f4",
+                  "shape": [
+                    224,
+                    224
+                  ],
+                  "sha256": "2bc798ed5a7b8de67cb8c4afb8bcf1ccd1b165356658592d14d16dd9c0696b0f"
+                },
+                "diffractogram": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "477a471532fda8a884a648ae8efecfc1ddb880b357e127aaf4c4e5f04cab66d4"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:03:40.221Z",
+                "simulated": true,
+                "mode": "tem",
+                "technique": "tem",
+                "mods": {},
+                "specimen": "Gold nanoparticles on carbon",
+                "calibration": {
+                  "pixel_A": 0.35714285714285715
+                },
+                "specimen_temperature_K": 293.1063050973214,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.019687552829093884,
+                  "focal_spread_A": 1.7366302280118138,
+                  "information_limit_A": 0.23174452616099378,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "image": {
+                    "shape": [
+                      224,
+                      224
+                    ],
+                    "units": "counts (a.u.)"
+                  },
+                  "diffractogram": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "log |FFT|"
+                  }
+                },
+                "footprint": {
+                  "technique": "tem",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 4096,
+                    "bits": 16,
+                    "exposure_s": 1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    4096,
+                    4096
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 33554432,
+                  "compressed_bytes": [
+                    3355443,
+                    11184811
+                  ],
+                  "compression": [
+                    3,
+                    10
+                  ],
+                  "working_bytes": 335544320,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 67108864
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 268435456
+                    }
+                  ],
+                  "acquire_s": 1,
+                  "process_s": {
+                    "browser": 4.03,
+                    "gpu": 0.000805
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 400,
+                  "pixel_A": 0.01953,
+                  "thickness_nm": 18.94,
+                  "t_over_lambda": 0.141,
+                  "tier": "browser",
+                  "tier_reason": "working set 320 MB within the 512 MB browser budget, about 4.0 s to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "tem",
+                  "clarity": "edu",
+                  "spec": "au",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 8,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 300,
+                  "dose": 400,
+                  "df": -4,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 100,
+                  "eelsWidth": 24,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 0,
+                    "dII": 0,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.05,
+                    "Cc": 2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "set_profile",
+            "args": [
+              {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 3e-05,
+                "dII": 0,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2.0,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            ],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 3e-05,
+                "dII": 0,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "tem",
+              "kV": 300
+            },
+            "response": {
+              "value": [
+                "Mode: TEM",
+                "300 kV"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "image": {
+                  "dtype": "<f4",
+                  "shape": [
+                    224,
+                    224
+                  ],
+                  "sha256": "e6210af1bcaea67a110d13210d8aea0be16c30dd3a6d8c32c33247cc77b676fd"
+                },
+                "diffractogram": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "363817c3fc9e77bbeebb13c6fecff16f0aa401f3f8a827f07ebe4ad799c3c4a6"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:03:40.296Z",
+                "simulated": true,
+                "mode": "tem",
+                "technique": "tem",
+                "mods": {},
+                "specimen": "Gold nanoparticles on carbon",
+                "calibration": {
+                  "pixel_A": 0.35714285714285715
+                },
+                "specimen_temperature_K": 293.10997357109443,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.019687552829093884,
+                  "focal_spread_A": 736.1596020474749,
+                  "information_limit_A": 4.771355736713261,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "image": {
+                    "shape": [
+                      224,
+                      224
+                    ],
+                    "units": "counts (a.u.)"
+                  },
+                  "diffractogram": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "log |FFT|"
+                  }
+                },
+                "footprint": {
+                  "technique": "tem",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 4096,
+                    "bits": 16,
+                    "exposure_s": 1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    4096,
+                    4096
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 33554432,
+                  "compressed_bytes": [
+                    3355443,
+                    11184811
+                  ],
+                  "compression": [
+                    3,
+                    10
+                  ],
+                  "working_bytes": 335544320,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 67108864
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 268435456
+                    }
+                  ],
+                  "acquire_s": 1,
+                  "process_s": {
+                    "browser": 4.03,
+                    "gpu": 0.000805
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 400,
+                  "pixel_A": 0.01953,
+                  "thickness_nm": 18.94,
+                  "t_over_lambda": 0.141,
+                  "tier": "browser",
+                  "tier_reason": "working set 320 MB within the 512 MB browser budget, about 4.0 s to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "tem",
+                  "clarity": "edu",
+                  "spec": "au",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 8,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 300,
+                  "dose": 400,
+                  "df": -4,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 100,
+                  "eelsWidth": 24,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 3e-05,
+                    "dII": 0,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.05,
+                    "Cc": 2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "set_profile",
+            "args": [
+              {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 0,
+                "dII": 0,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2.0,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            ],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 0,
+                "dII": 0,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "tem",
+              "kV": 80
+            },
+            "response": {
+              "value": [
+                "Mode: TEM",
+                "80 kV"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "image": {
+                  "dtype": "<f4",
+                  "shape": [
+                    224,
+                    224
+                  ],
+                  "sha256": "65c25b259f6fc9e06c419f2c6463740e17ef6fa23c1108faba478b57359cd7a9"
+                },
+                "diffractogram": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "7e2bda03f628ffb874dc1d284b86626631455540bc03ee71b1dc707debb4635d"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:03:40.389Z",
+                "simulated": true,
+                "mode": "tem",
+                "technique": "tem",
+                "mods": {},
+                "specimen": "Gold nanoparticles on carbon",
+                "calibration": {
+                  "pixel_A": 0.35714285714285715
+                },
+                "specimen_temperature_K": 293.10982829511454,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.04175729748411802,
+                  "focal_spread_A": 5.693181632942908,
+                  "information_limit_A": 0.6110878516364366,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "image": {
+                    "shape": [
+                      224,
+                      224
+                    ],
+                    "units": "counts (a.u.)"
+                  },
+                  "diffractogram": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "log |FFT|"
+                  }
+                },
+                "footprint": {
+                  "technique": "tem",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 4096,
+                    "bits": 16,
+                    "exposure_s": 1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    4096,
+                    4096
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 33554432,
+                  "compressed_bytes": [
+                    3355443,
+                    11184811
+                  ],
+                  "compression": [
+                    3,
+                    10
+                  ],
+                  "working_bytes": 335544320,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 67108864
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 268435456
+                    }
+                  ],
+                  "acquire_s": 1,
+                  "process_s": {
+                    "browser": 4.03,
+                    "gpu": 0.000805
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 400,
+                  "pixel_A": 0.01953,
+                  "thickness_nm": 18.94,
+                  "t_over_lambda": 0.266,
+                  "tier": "browser",
+                  "tier_reason": "working set 320 MB within the 512 MB browser budget, about 4.0 s to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "tem",
+                  "clarity": "edu",
+                  "spec": "au",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 8,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 80,
+                  "dose": 400,
+                  "df": -4,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 100,
+                  "eelsWidth": 24,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 0,
+                    "dII": 0,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.05,
+                    "Cc": 2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "set_profile",
+            "args": [
+              {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 3e-05,
+                "dII": 0,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2.0,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            ],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "format": "tem-view-profile/1",
+                "preset": "generic200",
+                "calibrated": {},
+                "dVV": 3e-05,
+                "dII": 0,
+                "brightness": 100000000,
+                "magCal": 1,
+                "camLCal": 1,
+                "ellip": 0,
+                "ellipAng": 0,
+                "sourceSize": 0.7,
+                "scanAspect": 1,
+                "scanShear": 0,
+                "edsFWHM": 128,
+                "holoMu0": 0.8,
+                "holoCoh": 25,
+                "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                "gun": "Schottky FEG",
+                "dE": 0.05,
+                "Cc": 2,
+                "CsUnc": 1.2,
+                "corrector": true,
+                "convTEM": 0.08
+              }
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "tem",
+              "kV": 80
+            },
+            "response": {
+              "value": [
+                "Mode: TEM",
+                "80 kV"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "image": {
+                  "dtype": "<f4",
+                  "shape": [
+                    224,
+                    224
+                  ],
+                  "sha256": "1e27330bc6d43779d527db84477547d6432ada4fac11bd9586763495531ab39d"
+                },
+                "diffractogram": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "1659c6593bbd51e025905c578795981cfe28531506d034cfd2ae8134ca08a5af"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:03:40.459Z",
+                "simulated": true,
+                "mode": "tem",
+                "technique": "tem",
+                "mods": {},
+                "specimen": "Gold nanoparticles on carbon",
+                "calibration": {
+                  "pixel_A": 0.35714285714285715
+                },
+                "specimen_temperature_K": 293.1062542533833,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.04175729748411802,
+                  "focal_spread_A": 643.5824334503365,
+                  "information_limit_A": 6.497229702617105,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "image": {
+                    "shape": [
+                      224,
+                      224
+                    ],
+                    "units": "counts (a.u.)"
+                  },
+                  "diffractogram": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "log |FFT|"
+                  }
+                },
+                "footprint": {
+                  "technique": "tem",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 4096,
+                    "bits": 16,
+                    "exposure_s": 1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    4096,
+                    4096
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 33554432,
+                  "compressed_bytes": [
+                    3355443,
+                    11184811
+                  ],
+                  "compression": [
+                    3,
+                    10
+                  ],
+                  "working_bytes": 335544320,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 67108864
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 268435456
+                    }
+                  ],
+                  "acquire_s": 1,
+                  "process_s": {
+                    "browser": 4.03,
+                    "gpu": 0.000805
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 400,
+                  "pixel_A": 0.01953,
+                  "thickness_nm": 18.94,
+                  "t_over_lambda": 0.266,
+                  "tier": "browser",
+                  "tier_reason": "working set 320 MB within the 512 MB browser budget, about 4.0 s to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "tem",
+                  "clarity": "edu",
+                  "spec": "au",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 8,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 80,
+                  "dose": 400,
+                  "df": -4,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 100,
+                  "eelsWidth": 24,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 3e-05,
+                    "dII": 0,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.05,
+                    "Cc": 2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "remaining": "16 acquisitions left.",
+  "initial_sha256": "3807f7b413a9652bf0670d836fe5bf1e5cdfe691ff17ec93481afa5df08f4e06",
+  "decision": {
+    "verdict": "accept",
+    "witness": 1,
+    "control": 2,
+    "assessment": "The defect is real and the claim is stated correctly.\n\n**Physics:** a magnetic lens's focal length depends on U*/B². Here U* = U(1+eU/2E0) is the relativistically corrected voltage and B is proportional to the lens current I. So df/f = κ·dU/U − 2dI/I, where κ = (1+E/E0)/(1+E/2E0) is the relativistic factor. κ applies only to the HT-voltage and energy-spread terms. The lens-current term should be exactly 2·Cc·σI/I at every kV.\n\n**Witness (test 1):** I changed Cc from 1.2 to 2.0 mm, dII from 1e-5 to 2e-5, and used kV = 80 and 300. I isolated the current term by subtracting the dE = 0.05 eV term in quadrature.\n- Expected: 800 Å at both kV.\n- Observed: 858.08 Å at 80 kV and 981.54 Å at 300 kV, ratios of 1.07260 and 1.22693.\n- Those ratios are exactly κ at each kV. The metric is +0.0726, outside the 0.02 tolerance.\n\n**Control (test 2):** the isolated HT term (dVV = 3e-5, Cc = 2 mm) equals Cc·σV·κ to machine precision at both 80 and 300 kV (ratio 1.000). The voltage path is correct and must stay that way after the fix.\n\n**Side check:** the dE-only baseline (5.69 Å at 80 kV) matches treating dE as an FWHM, converted to rms by dividing by 2.355, with κ applied. That is consistent too, so the error is confined to the current term.\n\n**Fix:** keep κ on the voltage and energy terms and drop it from the 2σI/I term. The impact is modest at the default settings, larger when dII dominates, and grows with kV.",
+    "why": "A test at settings different from the submission reproduces the predicted κ-scaled error exactly, and the HT-term control passes exactly. The physical premise (κ multiplies only the voltage and energy terms) is standard lens optics.",
+    "action": "decide"
+  },
+  "finished": true,
+  "used": 12,
+  "sha256": "c0c7aa3d9a1d3d8990fd0d899d2d9240b814eaaa346fd5f04d343200fb063973"
+}

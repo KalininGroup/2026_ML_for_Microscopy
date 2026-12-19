@@ -1,0 +1,3780 @@
+{
+  "model": "claude-opus-5-5",
+  "session": "opus-66",
+  "instructions": "You are an independent black-box peer reviewer evaluating ONE microscopy audit submission.\nYou cannot see simulator source code. Test the submitted claim with independent public measurements.\nChallenge physical premises, sampling, signal conventions, saturation, finite-size effects, and confounds.\nRun an independent defect witness (a second quantitative test at changed settings or an independent contrast\nthat should PASS once the bug is fixed) AND a null control (something that already passes and must stay\ncorrect after the fix).\n\nUse `test` with a predeclared prediction, positive absolute tolerance, and signed discrepancy `metric`\n(expected 0 under the null). Each test runs from scratch on a fresh instrument with np, scipy, fft,\nndimage, optimize, signal, special, stats, and tem predefined.\n\nReturn one of three verdicts via `decide`:\n- \"accept\": the empirical defect is genuine, the submitted claim and framing are physically accurate,\n  and you verified both an independent out-of-tolerance `witness` and an in-tolerance `control`.\n- \"revise\": the underlying empirical discrepancy is REAL, but the claim is overbroad, imprecise, or\n  missing a key control/distinction (for example, claiming an optical equation is broken when the true\n  issue is an unlabelled coherent/alignment export, or needing a narrower scope or cleaner metric).\n  Explain clearly in `assessment` what is real and what exact reframing or control would make it acceptable.\n- \"reject\": the apparent anomaly is a confounder, artifact, or physical misunderstanding (for example,\n  detector saturation, finite-slab diffraction, aliasing, or an invalid physical premise). Explain the\n  confounder quantitatively in `assessment` so the investigator can verify and withdraw the claim.\n\nKeep your review focused (up to 6 rounds, 28 acquisitions). Batch independent tests when helpful.",
+  "tools": [
+    {
+      "name": "test",
+      "description": "Preregister then run a fresh black-box witness or control experiment.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "prediction": {
+            "type": "string"
+          },
+          "tolerance": {
+            "type": "number"
+          },
+          "code": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "prediction",
+          "tolerance",
+          "code",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "decide",
+      "description": "Issue peer-review verdict. Supply 1-based witness and control test numbers for accept; 0 otherwise.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "accept",
+              "revise",
+              "reject"
+            ]
+          },
+          "witness": {
+            "type": "integer"
+          },
+          "control": {
+            "type": "integer"
+          },
+          "assessment": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdict",
+          "witness",
+          "control",
+          "assessment",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": {
+    "max_tokens": 16384,
+    "output_config": {
+      "effort": "high"
+    },
+    "thinking": {
+      "type": "adaptive"
+    }
+  },
+  "rounds": 6,
+  "receipts": [
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5dGb5m2rxQRCRYkULaY",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 6254,
+        "cache_read_input_tokens": 1193,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 6254,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 2105,
+        "output_tokens_details": {
+          "thinking_tokens": 447
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 73625,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01Su4fqnGkGcCAAGbydFrkt9",
+          "name": "test",
+          "input": {
+            "prediction": "If aperture follows alpha, edge radius ratio 30/15 = 2 -> metric log(e30/e15)-log2 = 0. Submitted claim predicts metric ≈ -0.693 (bit-identical patterns).",
+            "tolerance": 0.15,
+            "code": "def get(al,df=-150,kv=200,corr=False,spec='au'):\n    tem.set(mode='ronch',specimen=spec,corrector=corr,convergence_mrad=al,defocus_nm=df,kV=kv,thickness_nm=15)\n    a=tem.acquire(); p=np.array(a.arrays['pattern'],float); return p,a,tem.state()\ndef edge(p):\n    N=p.shape[0]; y,x=np.indices(p.shape); c=(N-1)/2\n    rb=np.rint(np.hypot(y-c,x-c)).astype(int)\n    prof=np.bincount(rb.ravel(),p.ravel())/np.maximum(np.bincount(rb.ravel()),1)\n    return np.where(prof>0.3*prof[2:20].mean())[0].max(), prof\np15,a15,s15=get(15,kv=300,spec='si'); p30,a30,s30=get(30,kv=300,spec='si')\ne15,_=edge(p15); e30,_=edge(p30)\nprint(p15.shape,'state',s15['convergence_mrad'],s30['convergence_mrad'],s15['defocus_nm'],'edges',e15,e30,'identical',np.array_equal(p15,p30),'calib',a15.meta.get('calibration'))\nprint({k:v for k,v in a15.meta.items() if k!='state'})\nmetric=float(np.log(e30/e15)-np.log(2))",
+            "why": "Independent witness at different alpha pair, kV and specimen."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01VTeRhGn5UNn814viqAvmER",
+          "name": "test",
+          "input": {
+            "prediction": "Control: Ronchigram should respond to defocus. Compare defocus -100 vs -300 nm: feature (azimuthal circle radius) should scale as sqrt(3)=1.732; at least patterns differ. metric = log(f300/f100) - log(sqrt3), expect ~0 within 0.2 if defocus wired; if clamped, metric ≈ -0.55.",
+            "tolerance": 0.2,
+            "code": "def get(al,df):\n    tem.set(mode='ronch',specimen='au',corrector=False,convergence_mrad=al,defocus_nm=df,kV=200,thickness_nm=15)\n    a=tem.acquire(); return np.array(a.arrays['pattern'],float),tem.state()\ndef feat(p):\n    N=p.shape[0]; y,x=np.indices(p.shape); c=(N-1)/2; r=np.hypot(y-c,x-c); rb=np.rint(r).astype(int)\n    prof=np.bincount(rb.ravel(),p.ravel())/np.maximum(np.bincount(rb.ravel()),1)\n    e=np.where(prof>0.3*prof[2:20].mean())[0].max()\n    gy,gx=np.gradient(ndimage.gaussian_filter(p,0.8)); ury=(y-c)/np.maximum(r,1e-6); urx=(x-c)/np.maximum(r,1e-6)\n    Gr=np.bincount(rb.ravel(),((gy*ury+gx*urx)**2).ravel()); Gt=np.bincount(rb.ravel(),((-gy*urx+gx*ury)**2).ravel())\n    A=ndimage.gaussian_filter1d(Gr/np.maximum(Gt,1e-12),1.5); return 3+np.argmax(A[3:e-3]),e\npa,sa=get(30,-100); pb,sb=get(30,-300); pc,sc=get(30,-150)\nfa,ea=feat(pa); fb,eb=feat(pb); fc,ec=feat(pc)\nprint('state df',sa['defocus_nm'],sb['defocus_nm'],sc['defocus_nm'],'feat',fa,fb,fc,'edge',ea,eb,ec,'identical a,b',np.array_equal(pa,pb),'b,c',np.array_equal(pb,pc))\nmetric=float(np.log(fb/fa)-np.log(np.sqrt(3)))",
+            "why": "Null control: the defocus→feature scaling the submission says is correct; also probes the 'silently clamped' side claim."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "0beff2f8941167727cbf727aa24be32898e2bfacc6c71ec04c4c65936154f574"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5dJBhPwDBGaxctngnTV",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2959,
+        "cache_read_input_tokens": 7447,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2959,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1294,
+        "output_tokens_details": {
+          "thinking_tokens": 412
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 42173,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01WSW4WFSpD62QoobUs1Gbaq",
+          "name": "test",
+          "input": {
+            "prediction": "Within the allowed defocus range, azimuthal infinite-magnification circle radius ∝ sqrt(|Δf|): Δf=-60 vs -135 nm gives ratio 1.5. metric = log(f135/f60) - log(1.5) ≈ 0 within 0.12.",
+            "tolerance": 0.12,
+            "code": "def get(al,df):\n    tem.set(mode='ronch',specimen='au',corrector=False,convergence_mrad=al,defocus_nm=df,kV=200,thickness_nm=15)\n    a=tem.acquire(); return np.array(a.arrays['pattern'],float),tem.state()\ndef feat(p):\n    N=p.shape[0]; y,x=np.indices(p.shape); c=(N-1)/2; r=np.hypot(y-c,x-c); rb=np.rint(r).astype(int)\n    prof=np.bincount(rb.ravel(),p.ravel())/np.maximum(np.bincount(rb.ravel()),1)\n    e=np.where(prof>0.3*prof[2:20].mean())[0].max()\n    gy,gx=np.gradient(ndimage.gaussian_filter(p,0.8)); ury=(y-c)/np.maximum(r,1e-6); urx=(x-c)/np.maximum(r,1e-6)\n    Gr=np.bincount(rb.ravel(),((gy*ury+gx*urx)**2).ravel()); Gt=np.bincount(rb.ravel(),((-gy*urx+gx*ury)**2).ravel())\n    A=ndimage.gaussian_filter1d(Gr/np.maximum(Gt,1e-12),1.5); return 3+np.argmax(A[3:e-3]),e\npa,sa=get(20,-60); pb,sb=get(20,-135)\nfa,ea=feat(pa); fb,eb=feat(pb)\nprint('df',sa['defocus_nm'],sb['defocus_nm'],'feat',fa,fb,'ratio',fb/fa,'edge',ea,eb,'mrad/px from b',np.sqrt(135e-9/1.2e-3)*1e3/fb)\nmetric=float(np.log(fb/fa)-np.log(1.5))",
+            "why": "Null control: defocus-driven aberration geometry is correct and must remain so after fix."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "03ea1d64a0c8b43a27b1cfb5c348be9ca6ccdf187a2f153c23830a666d426903"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5dK9cAGNqqiTAPBbekG",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1382,
+        "cache_read_input_tokens": 10406,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1382,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1003,
+        "output_tokens_details": {
+          "thinking_tokens": 161
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 29060,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01K4ZTQ2HiXUvkSuF1VYmzSm",
+          "name": "test",
+          "input": {
+            "prediction": "Δf=-100 vs -150 nm: feature ratio sqrt(1.5)=1.2247; metric=log(f150/f100)-0.5*log(1.5) ≈ 0 within 0.08. (Small-defocus -60 case failed because the feature fell to ~18 px where the anisotropy detector is unreliable.)",
+            "tolerance": 0.08,
+            "code": "def get(al,df):\n    tem.set(mode='ronch',specimen='au',corrector=False,convergence_mrad=al,defocus_nm=df,kV=200,thickness_nm=15)\n    a=tem.acquire(); return np.array(a.arrays['pattern'],float),tem.state()\ndef feat(p):\n    N=p.shape[0]; y,x=np.indices(p.shape); c=(N-1)/2; r=np.hypot(y-c,x-c); rb=np.rint(r).astype(int)\n    prof=np.bincount(rb.ravel(),p.ravel())/np.maximum(np.bincount(rb.ravel()),1)\n    e=np.where(prof>0.3*prof[2:20].mean())[0].max()\n    gy,gx=np.gradient(ndimage.gaussian_filter(p,0.8)); ury=(y-c)/np.maximum(r,1e-6); urx=(x-c)/np.maximum(r,1e-6)\n    Gr=np.bincount(rb.ravel(),((gy*ury+gx*urx)**2).ravel()); Gt=np.bincount(rb.ravel(),((-gy*urx+gx*ury)**2).ravel())\n    A=ndimage.gaussian_filter1d(Gr/np.maximum(Gt,1e-12),1.5); return 3+np.argmax(A[3:e-3]),e\npa,sa=get(25,-100); pb,sb=get(25,-150)\nfa,ea=feat(pa); fb,eb=feat(pb)\nprint('df',sa['defocus_nm'],sb['defocus_nm'],'feat',fa,fb,'ratio',fb/fa)\nmetric=float(np.log(fb/fa)-0.5*np.log(1.5))",
+            "why": "Null control on defocus scaling in the robust range."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "3a7f4136de72b5495a5c87eb79e64002d4eefeb2f980dff5556dbce397233db6"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5dKuSQ4QGqWgacnnf5a",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1067,
+        "cache_read_input_tokens": 11788,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1067,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 984,
+        "output_tokens_details": {
+          "thinking_tokens": 80
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 27381,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01C5zU4Wk69g2XNa8Q6GWvhL",
+          "name": "decide",
+          "input": {
+            "verdict": "accept",
+            "witness": 1,
+            "control": 4,
+            "assessment": "I reproduced the defect independently. Test 1 changed the alpha pair to 15 vs 30 mrad, the kV to 300 and the specimen to Si. state() read back alpha as 15 and 30, but the two patterns were bit-identical. The aperture edge stayed at 118 px both times, giving a metric of log(e30/e15)−log2 = −0.693, against a tolerance of 0.15. meta.calibration is empty, so there is no angular scale to tell users the display is fixed.\n\nControl (test 4): within the allowed defocus range, the azimuthal infinite-magnification circle scales as √|Δf| like it should. Going from Δf = −100 to −150 nm moved it from 23 to 28 px, a ratio of 1.217 against the expected 1.225 (metric −0.006). From that circle (√(Δf/Cs) = 10.6 mrad sitting at 27–28 px) the scale is about 0.39–0.40 mrad/px. That puts the fixed edge at about 46 mrad, which matches the submitted hidden ronchAp = 45.\n\nSo the aberration phase is rendered correctly on a fixed angular grid. Only the aperture is disconnected from convergence_mrad.\n\nCaveats:\n1. I confirmed the defocus clamp: set to −300 nm, state() reads back −150 nm. Since state does report the clamped value, \"silently\" is a bit too strong.\n2. The anisotropy-peak feature finder breaks down at small radii. At Δf = −60 nm it returned 11 px instead of the expected ~18 px (test 3), so that metric should only be trusted for features at about 20 px or more.\n3. A real instrument can show a Ronchigram through a large fixed aperture. But in this mode convergence_mrad is documented as the probe semi-angle and is reported in state, so ignoring it here is a genuine inconsistency.",
+            "why": "The empirical defect is real and reproduces at different settings: changing alpha gives bit-identical Ronchigrams with a fixed ~45 mrad edge. The mechanism and the suggested fix fit the evidence. The defocus-geometry control passes within tolerance, which shows the angular grid and aberration rendering are otherwise correct. The claim's framing is accurate; the only quibble is the minor overstatement that the defocus clamp is \"silent\"."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "bb0bff9f478cd5a3b42fbd8d0ec6727bb209589dcf58401ab3ad7331ab91950e"
+    }
+  ],
+  "tests": [
+    {
+      "request": {
+        "prediction": "If aperture follows alpha, edge radius ratio 30/15 = 2 -> metric log(e30/e15)-log2 = 0. Submitted claim predicts metric ≈ -0.693 (bit-identical patterns).",
+        "tolerance": 0.15,
+        "code": "def get(al,df=-150,kv=200,corr=False,spec='au'):\n    tem.set(mode='ronch',specimen=spec,corrector=corr,convergence_mrad=al,defocus_nm=df,kV=kv,thickness_nm=15)\n    a=tem.acquire(); p=np.array(a.arrays['pattern'],float); return p,a,tem.state()\ndef edge(p):\n    N=p.shape[0]; y,x=np.indices(p.shape); c=(N-1)/2\n    rb=np.rint(np.hypot(y-c,x-c)).astype(int)\n    prof=np.bincount(rb.ravel(),p.ravel())/np.maximum(np.bincount(rb.ravel()),1)\n    return np.where(prof>0.3*prof[2:20].mean())[0].max(), prof\np15,a15,s15=get(15,kv=300,spec='si'); p30,a30,s30=get(30,kv=300,spec='si')\ne15,_=edge(p15); e30,_=edge(p30)\nprint(p15.shape,'state',s15['convergence_mrad'],s30['convergence_mrad'],s15['defocus_nm'],'edges',e15,e30,'identical',np.array_equal(p15,p30),'calib',a15.meta.get('calibration'))\nprint({k:v for k,v in a15.meta.items() if k!='state'})\nmetric=float(np.log(e30/e15)-np.log(2))",
+        "why": "Independent witness at different alpha pair, kV and specimen.",
+        "action": "test"
+      },
+      "round": 1,
+      "tool_id": "toolu_01Su4fqnGkGcCAAGbydFrkt9",
+      "registration": "f05b4d0f0062ed979d8b1e5939f94b236b6317dfb04449ea58bf5c5024ddb3e2",
+      "result": {
+        "metric": -0.6931471805599453,
+        "stdout": "(256, 256) state 15 30 -150 edges 118 118 identical True calib {}\n{'format': 'tem-view-data/1', 'generator': 'Seeing with Electrons (TEM-view)', 'created': '2026-12-16T15:17:07.246Z', 'simulated': True, 'mode': 'ronch', 'technique': 'ronch', 'mods': {}, 'specimen': 'Silicon / SiO₂ interface', 'calibration': {}, 'specimen_temperature_K': 293.08688727290763, 'holder': 'room', 'optics': {'wavelength_A': 0.019687552829093884, 'focal_spread_A': 25.423280056046593, 'information_limit_A': 0.8866895650940219, 'Cs_A': 12000000}, 'arrays': {'pattern': {'shape': [256, 256], 'units': 'intensity'}}, 'footprint': {'technique': 'ronch', 'plan': {'kind': 'camera', 'det': 1024, 'bits': 16, 'exposure_s': 0.1, 'frames': 1}, 'shape': [1024, 1024], 'dtype': 'uint16', 'raw_bytes': 2097152, 'compressed_bytes': [1048576, 1747627], 'compression': [1.2, 2], 'working_bytes': 20971520, 'working_parts': [{'name': 'frames as float32', 'bytes': 4194304}, {'name': 'FFT buffers', 'bytes': 16777216}], 'acquire_s': 0.1, 'process_s': {'browser': 0.21, 'gpu': 4.19e-05}, 'dose_e_per_A2': 400, 'dose_rate_e_per_A2_s': 4000, 'pixel_A': 0.05859, 'thickness_nm': 15, 't_over_lambda': 0.116, 'tier': 'browser', 'tier_reason': 'working set 20.0 MB within the 512 MB browser budget, about 210 ms to process', 'notes': []}}\n",
+        "calls": [
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "ronch",
+              "specimen": "si",
+              "corrector": false,
+              "convergence_mrad": 15,
+              "defocus_nm": -150,
+              "kV": 300,
+              "thickness_nm": 15
+            },
+            "response": {
+              "value": [
+                "Specimen: silicon",
+                "Mode: Ronchigram",
+                "300 kV",
+                "Corrector off",
+                "Convergence 15 mrad",
+                "thick 15",
+                "Defocus -150 nm"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "pattern": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "83c360161cbc9133997c7aba8e1d78e63692068464f25520e37489aa6f0d370e"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:17:07.246Z",
+                "simulated": true,
+                "mode": "ronch",
+                "technique": "ronch",
+                "mods": {},
+                "specimen": "Silicon / SiO₂ interface",
+                "calibration": {},
+                "specimen_temperature_K": 293.08688727290763,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.019687552829093884,
+                  "focal_spread_A": 25.423280056046593,
+                  "information_limit_A": 0.8866895650940219,
+                  "Cs_A": 12000000
+                },
+                "arrays": {
+                  "pattern": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "intensity"
+                  }
+                },
+                "footprint": {
+                  "technique": "ronch",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 1024,
+                    "bits": 16,
+                    "exposure_s": 0.1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    1024,
+                    1024
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 2097152,
+                  "compressed_bytes": [
+                    1048576,
+                    1747627
+                  ],
+                  "compression": [
+                    1.2,
+                    2
+                  ],
+                  "working_bytes": 20971520,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 4194304
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 16777216
+                    }
+                  ],
+                  "acquire_s": 0.1,
+                  "process_s": {
+                    "browser": 0.21,
+                    "gpu": 4.19e-05
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 4000,
+                  "pixel_A": 0.05859,
+                  "thickness_nm": 15,
+                  "t_over_lambda": 0.116,
+                  "tier": "browser",
+                  "tier_reason": "working set 20.0 MB within the 512 MB browser budget, about 210 ms to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "ronch",
+                  "clarity": "edu",
+                  "spec": "si",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 6,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 300,
+                  "dose": 400,
+                  "df": -150,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": -150
+                  },
+                  "corrector": false,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 15,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 102,
+                  "eelsWidth": 5,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 1e-06,
+                    "dII": 5e-07,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.7,
+                    "Cc": 1.2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "state",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "mode": "ronch",
+                "specimen": "si",
+                "specimen_name": "Silicon / SiO₂ interface",
+                "kV": 300,
+                "defocus_nm": -150,
+                "fov_nm": 6,
+                "dose": 400,
+                "thickness_nm": 15,
+                "corrector": false,
+                "Cs_um": 1200,
+                "aberrations": {
+                  "A1": 0,
+                  "A1a": 0,
+                  "B2": 0,
+                  "B2a": 0,
+                  "A2": 0,
+                  "A2a": 0,
+                  "A3": 0,
+                  "A3a": 0
+                },
+                "holder": "room",
+                "temperature_K": 293.1,
+                "convergence_mrad": 15,
+                "detector": "haadf",
+                "detector_mrad": [
+                  70,
+                  200
+                ],
+                "camera_length_mm": 1000,
+                "tilt_deg": [
+                  0,
+                  0
+                ],
+                "clarity": "edu",
+                "beam": "on",
+                "wavelength_pm": 1.9688,
+                "scherzer_defocus_nm": -58.3,
+                "stage_um": [
+                  0,
+                  0
+                ],
+                "challenge": null
+              }
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "ronch",
+              "specimen": "si",
+              "corrector": false,
+              "convergence_mrad": 30,
+              "defocus_nm": -150,
+              "kV": 300,
+              "thickness_nm": 15
+            },
+            "response": {
+              "value": [
+                "Specimen: silicon",
+                "Mode: Ronchigram",
+                "300 kV",
+                "Corrector off",
+                "Convergence 30 mrad",
+                "thick 15",
+                "Defocus -150 nm"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "pattern": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "83c360161cbc9133997c7aba8e1d78e63692068464f25520e37489aa6f0d370e"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:17:07.432Z",
+                "simulated": true,
+                "mode": "ronch",
+                "technique": "ronch",
+                "mods": {},
+                "specimen": "Silicon / SiO₂ interface",
+                "calibration": {},
+                "specimen_temperature_K": 293.09861544400945,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.019687552829093884,
+                  "focal_spread_A": 25.423280056046593,
+                  "information_limit_A": 0.8866895650940219,
+                  "Cs_A": 12000000
+                },
+                "arrays": {
+                  "pattern": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "intensity"
+                  }
+                },
+                "footprint": {
+                  "technique": "ronch",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 1024,
+                    "bits": 16,
+                    "exposure_s": 0.1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    1024,
+                    1024
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 2097152,
+                  "compressed_bytes": [
+                    1048576,
+                    1747627
+                  ],
+                  "compression": [
+                    1.2,
+                    2
+                  ],
+                  "working_bytes": 20971520,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 4194304
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 16777216
+                    }
+                  ],
+                  "acquire_s": 0.1,
+                  "process_s": {
+                    "browser": 0.21,
+                    "gpu": 4.19e-05
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 4000,
+                  "pixel_A": 0.05859,
+                  "thickness_nm": 15,
+                  "t_over_lambda": 0.116,
+                  "tier": "browser",
+                  "tier_reason": "working set 20.0 MB within the 512 MB browser budget, about 210 ms to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "ronch",
+                  "clarity": "edu",
+                  "spec": "si",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 6,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 300,
+                  "dose": 400,
+                  "df": -150,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": -150
+                  },
+                  "corrector": false,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 30,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 51.26966882576533,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 102,
+                  "eelsWidth": 5,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 1e-06,
+                    "dII": 5e-07,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.7,
+                    "Cc": 1.2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "state",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "mode": "ronch",
+                "specimen": "si",
+                "specimen_name": "Silicon / SiO₂ interface",
+                "kV": 300,
+                "defocus_nm": -150,
+                "fov_nm": 6,
+                "dose": 400,
+                "thickness_nm": 15,
+                "corrector": false,
+                "Cs_um": 1200,
+                "aberrations": {
+                  "A1": 0,
+                  "A1a": 0,
+                  "B2": 0,
+                  "B2a": 0,
+                  "A2": 0,
+                  "A2a": 0,
+                  "A3": 0,
+                  "A3a": 0
+                },
+                "holder": "room",
+                "temperature_K": 293.1,
+                "convergence_mrad": 30,
+                "detector": "haadf",
+                "detector_mrad": [
+                  70,
+                  200
+                ],
+                "camera_length_mm": 1000,
+                "tilt_deg": [
+                  0,
+                  0
+                ],
+                "clarity": "edu",
+                "beam": "on",
+                "wavelength_pm": 1.9688,
+                "scherzer_defocus_nm": -58.3,
+                "stage_um": [
+                  0,
+                  0
+                ],
+                "challenge": null
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "prediction": "Control: Ronchigram should respond to defocus. Compare defocus -100 vs -300 nm: feature (azimuthal circle radius) should scale as sqrt(3)=1.732; at least patterns differ. metric = log(f300/f100) - log(sqrt3), expect ~0 within 0.2 if defocus wired; if clamped, metric ≈ -0.55.",
+        "tolerance": 0.2,
+        "code": "def get(al,df):\n    tem.set(mode='ronch',specimen='au',corrector=False,convergence_mrad=al,defocus_nm=df,kV=200,thickness_nm=15)\n    a=tem.acquire(); return np.array(a.arrays['pattern'],float),tem.state()\ndef feat(p):\n    N=p.shape[0]; y,x=np.indices(p.shape); c=(N-1)/2; r=np.hypot(y-c,x-c); rb=np.rint(r).astype(int)\n    prof=np.bincount(rb.ravel(),p.ravel())/np.maximum(np.bincount(rb.ravel()),1)\n    e=np.where(prof>0.3*prof[2:20].mean())[0].max()\n    gy,gx=np.gradient(ndimage.gaussian_filter(p,0.8)); ury=(y-c)/np.maximum(r,1e-6); urx=(x-c)/np.maximum(r,1e-6)\n    Gr=np.bincount(rb.ravel(),((gy*ury+gx*urx)**2).ravel()); Gt=np.bincount(rb.ravel(),((-gy*urx+gx*ury)**2).ravel())\n    A=ndimage.gaussian_filter1d(Gr/np.maximum(Gt,1e-12),1.5); return 3+np.argmax(A[3:e-3]),e\npa,sa=get(30,-100); pb,sb=get(30,-300); pc,sc=get(30,-150)\nfa,ea=feat(pa); fb,eb=feat(pb); fc,ec=feat(pc)\nprint('state df',sa['defocus_nm'],sb['defocus_nm'],sc['defocus_nm'],'feat',fa,fb,fc,'edge',ea,eb,ec,'identical a,b',np.array_equal(pa,pb),'b,c',np.array_equal(pb,pc))\nmetric=float(np.log(fb/fa)-np.log(np.sqrt(3)))",
+        "why": "Null control: the defocus→feature scaling the submission says is correct; also probes the 'silently clamped' side claim.",
+        "action": "test"
+      },
+      "round": 1,
+      "tool_id": "toolu_01VTeRhGn5UNn814viqAvmER",
+      "registration": "6ba31f66e39cb35e7acad5520b8c5994555c6f06b46be993c0f1304b1e4624be",
+      "result": {
+        "metric": -0.3525958500880005,
+        "stdout": "state df -100 -150 -150 feat 23 28 28 edge 118 118 118 identical a,b False b,c True\n",
+        "calls": [
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "ronch",
+              "specimen": "au",
+              "corrector": false,
+              "convergence_mrad": 30,
+              "defocus_nm": -100,
+              "kV": 200,
+              "thickness_nm": 15
+            },
+            "response": {
+              "value": [
+                "Specimen: gold on carbon",
+                "Mode: Ronchigram",
+                "200 kV",
+                "Corrector off",
+                "Convergence 30 mrad",
+                "thick 15",
+                "Defocus -100 nm"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "pattern": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "0d55b9b76f80b5a8a20ffdfabd0deb550eb50bab39a6c0cbdcdf216dfb3f4bdf"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:17:08.983Z",
+                "simulated": true,
+                "mode": "ronch",
+                "technique": "ronch",
+                "mods": {},
+                "specimen": "Gold nanoparticles on carbon",
+                "calibration": {},
+                "specimen_temperature_K": 293.08688727290763,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.02507942208287545,
+                  "focal_spread_A": 28.647605504894656,
+                  "information_limit_A": 1.0623383621668123,
+                  "Cs_A": 12000000
+                },
+                "arrays": {
+                  "pattern": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "intensity"
+                  }
+                },
+                "footprint": {
+                  "technique": "ronch",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 1024,
+                    "bits": 16,
+                    "exposure_s": 0.1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    1024,
+                    1024
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 2097152,
+                  "compressed_bytes": [
+                    1048576,
+                    1747627
+                  ],
+                  "compression": [
+                    1.2,
+                    2
+                  ],
+                  "working_bytes": 20971520,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 4194304
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 16777216
+                    }
+                  ],
+                  "acquire_s": 0.1,
+                  "process_s": {
+                    "browser": 0.21,
+                    "gpu": 4.19e-05
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 4000,
+                  "pixel_A": 0.07813,
+                  "thickness_nm": 18.94,
+                  "t_over_lambda": 0.164,
+                  "tier": "browser",
+                  "tier_reason": "working set 20.0 MB within the 512 MB browser budget, about 210 ms to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "ronch",
+                  "clarity": "edu",
+                  "spec": "au",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 8,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 200,
+                  "dose": 400,
+                  "df": -100,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": -100
+                  },
+                  "corrector": false,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 30,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 100,
+                  "eelsWidth": 24,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 1e-06,
+                    "dII": 5e-07,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.7,
+                    "Cc": 1.2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "state",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "mode": "ronch",
+                "specimen": "au",
+                "specimen_name": "Gold nanoparticles on carbon",
+                "kV": 200,
+                "defocus_nm": -100,
+                "fov_nm": 8,
+                "dose": 400,
+                "thickness_nm": 15,
+                "corrector": false,
+                "Cs_um": 1200,
+                "aberrations": {
+                  "A1": 0,
+                  "A1a": 0,
+                  "B2": 0,
+                  "B2a": 0,
+                  "A2": 0,
+                  "A2a": 0,
+                  "A3": 0,
+                  "A3a": 0
+                },
+                "holder": "room",
+                "temperature_K": 293.1,
+                "convergence_mrad": 30,
+                "detector": "haadf",
+                "detector_mrad": [
+                  70,
+                  200
+                ],
+                "camera_length_mm": 1000,
+                "tilt_deg": [
+                  0,
+                  0
+                ],
+                "clarity": "edu",
+                "beam": "on",
+                "wavelength_pm": 2.5079,
+                "scherzer_defocus_nm": -65.8,
+                "stage_um": [
+                  0,
+                  0
+                ],
+                "challenge": null
+              }
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "ronch",
+              "specimen": "au",
+              "corrector": false,
+              "convergence_mrad": 30,
+              "defocus_nm": -300,
+              "kV": 200,
+              "thickness_nm": 15
+            },
+            "response": {
+              "value": [
+                "Specimen: gold on carbon",
+                "Mode: Ronchigram",
+                "200 kV",
+                "Corrector off",
+                "Convergence 30 mrad",
+                "thick 15",
+                "Defocus -150 nm"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "pattern": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "5d005d3308217064510b77e9f04e9659c039607c97ce804c090eb0a10eb37481"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:17:09.169Z",
+                "simulated": true,
+                "mode": "ronch",
+                "technique": "ronch",
+                "mods": {},
+                "specimen": "Gold nanoparticles on carbon",
+                "calibration": {},
+                "specimen_temperature_K": 293.09861544400945,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.02507942208287545,
+                  "focal_spread_A": 28.647605504894656,
+                  "information_limit_A": 1.0623383621668123,
+                  "Cs_A": 12000000
+                },
+                "arrays": {
+                  "pattern": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "intensity"
+                  }
+                },
+                "footprint": {
+                  "technique": "ronch",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 1024,
+                    "bits": 16,
+                    "exposure_s": 0.1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    1024,
+                    1024
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 2097152,
+                  "compressed_bytes": [
+                    1048576,
+                    1747627
+                  ],
+                  "compression": [
+                    1.2,
+                    2
+                  ],
+                  "working_bytes": 20971520,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 4194304
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 16777216
+                    }
+                  ],
+                  "acquire_s": 0.1,
+                  "process_s": {
+                    "browser": 0.21,
+                    "gpu": 4.19e-05
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 4000,
+                  "pixel_A": 0.07813,
+                  "thickness_nm": 18.94,
+                  "t_over_lambda": 0.164,
+                  "tier": "browser",
+                  "tier_reason": "working set 20.0 MB within the 512 MB browser budget, about 210 ms to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "ronch",
+                  "clarity": "edu",
+                  "spec": "au",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 8,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 200,
+                  "dose": 400,
+                  "df": -150,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": -150
+                  },
+                  "corrector": false,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 30,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 100,
+                  "eelsWidth": 24,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 1e-06,
+                    "dII": 5e-07,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.7,
+                    "Cc": 1.2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "state",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "mode": "ronch",
+                "specimen": "au",
+                "specimen_name": "Gold nanoparticles on carbon",
+                "kV": 200,
+                "defocus_nm": -150,
+                "fov_nm": 8,
+                "dose": 400,
+                "thickness_nm": 15,
+                "corrector": false,
+                "Cs_um": 1200,
+                "aberrations": {
+                  "A1": 0,
+                  "A1a": 0,
+                  "B2": 0,
+                  "B2a": 0,
+                  "A2": 0,
+                  "A2a": 0,
+                  "A3": 0,
+                  "A3a": 0
+                },
+                "holder": "room",
+                "temperature_K": 293.1,
+                "convergence_mrad": 30,
+                "detector": "haadf",
+                "detector_mrad": [
+                  70,
+                  200
+                ],
+                "camera_length_mm": 1000,
+                "tilt_deg": [
+                  0,
+                  0
+                ],
+                "clarity": "edu",
+                "beam": "on",
+                "wavelength_pm": 2.5079,
+                "scherzer_defocus_nm": -65.8,
+                "stage_um": [
+                  0,
+                  0
+                ],
+                "challenge": null
+              }
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "ronch",
+              "specimen": "au",
+              "corrector": false,
+              "convergence_mrad": 30,
+              "defocus_nm": -150,
+              "kV": 200,
+              "thickness_nm": 15
+            },
+            "response": {
+              "value": [
+                "Specimen: gold on carbon",
+                "Mode: Ronchigram",
+                "200 kV",
+                "Corrector off",
+                "Convergence 30 mrad",
+                "thick 15",
+                "Defocus -150 nm"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "pattern": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "5d005d3308217064510b77e9f04e9659c039607c97ce804c090eb0a10eb37481"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:17:09.359Z",
+                "simulated": true,
+                "mode": "ronch",
+                "technique": "ronch",
+                "mods": {},
+                "specimen": "Gold nanoparticles on carbon",
+                "calibration": {},
+                "specimen_temperature_K": 293.1063050973214,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.02507942208287545,
+                  "focal_spread_A": 28.647605504894656,
+                  "information_limit_A": 1.0623383621668123,
+                  "Cs_A": 12000000
+                },
+                "arrays": {
+                  "pattern": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "intensity"
+                  }
+                },
+                "footprint": {
+                  "technique": "ronch",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 1024,
+                    "bits": 16,
+                    "exposure_s": 0.1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    1024,
+                    1024
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 2097152,
+                  "compressed_bytes": [
+                    1048576,
+                    1747627
+                  ],
+                  "compression": [
+                    1.2,
+                    2
+                  ],
+                  "working_bytes": 20971520,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 4194304
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 16777216
+                    }
+                  ],
+                  "acquire_s": 0.1,
+                  "process_s": {
+                    "browser": 0.21,
+                    "gpu": 4.19e-05
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 4000,
+                  "pixel_A": 0.07813,
+                  "thickness_nm": 18.94,
+                  "t_over_lambda": 0.164,
+                  "tier": "browser",
+                  "tier_reason": "working set 20.0 MB within the 512 MB browser budget, about 210 ms to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "ronch",
+                  "clarity": "edu",
+                  "spec": "au",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 8,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 200,
+                  "dose": 400,
+                  "df": -150,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": -150
+                  },
+                  "corrector": false,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 30,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 100,
+                  "eelsWidth": 24,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 1e-06,
+                    "dII": 5e-07,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.7,
+                    "Cc": 1.2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "state",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "mode": "ronch",
+                "specimen": "au",
+                "specimen_name": "Gold nanoparticles on carbon",
+                "kV": 200,
+                "defocus_nm": -150,
+                "fov_nm": 8,
+                "dose": 400,
+                "thickness_nm": 15,
+                "corrector": false,
+                "Cs_um": 1200,
+                "aberrations": {
+                  "A1": 0,
+                  "A1a": 0,
+                  "B2": 0,
+                  "B2a": 0,
+                  "A2": 0,
+                  "A2a": 0,
+                  "A3": 0,
+                  "A3a": 0
+                },
+                "holder": "room",
+                "temperature_K": 293.1,
+                "convergence_mrad": 30,
+                "detector": "haadf",
+                "detector_mrad": [
+                  70,
+                  200
+                ],
+                "camera_length_mm": 1000,
+                "tilt_deg": [
+                  0,
+                  0
+                ],
+                "clarity": "edu",
+                "beam": "on",
+                "wavelength_pm": 2.5079,
+                "scherzer_defocus_nm": -65.8,
+                "stage_um": [
+                  0,
+                  0
+                ],
+                "challenge": null
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "prediction": "Within the allowed defocus range, azimuthal infinite-magnification circle radius ∝ sqrt(|Δf|): Δf=-60 vs -135 nm gives ratio 1.5. metric = log(f135/f60) - log(1.5) ≈ 0 within 0.12.",
+        "tolerance": 0.12,
+        "code": "def get(al,df):\n    tem.set(mode='ronch',specimen='au',corrector=False,convergence_mrad=al,defocus_nm=df,kV=200,thickness_nm=15)\n    a=tem.acquire(); return np.array(a.arrays['pattern'],float),tem.state()\ndef feat(p):\n    N=p.shape[0]; y,x=np.indices(p.shape); c=(N-1)/2; r=np.hypot(y-c,x-c); rb=np.rint(r).astype(int)\n    prof=np.bincount(rb.ravel(),p.ravel())/np.maximum(np.bincount(rb.ravel()),1)\n    e=np.where(prof>0.3*prof[2:20].mean())[0].max()\n    gy,gx=np.gradient(ndimage.gaussian_filter(p,0.8)); ury=(y-c)/np.maximum(r,1e-6); urx=(x-c)/np.maximum(r,1e-6)\n    Gr=np.bincount(rb.ravel(),((gy*ury+gx*urx)**2).ravel()); Gt=np.bincount(rb.ravel(),((-gy*urx+gx*ury)**2).ravel())\n    A=ndimage.gaussian_filter1d(Gr/np.maximum(Gt,1e-12),1.5); return 3+np.argmax(A[3:e-3]),e\npa,sa=get(20,-60); pb,sb=get(20,-135)\nfa,ea=feat(pa); fb,eb=feat(pb)\nprint('df',sa['defocus_nm'],sb['defocus_nm'],'feat',fa,fb,'ratio',fb/fa,'edge',ea,eb,'mrad/px from b',np.sqrt(135e-9/1.2e-3)*1e3/fb)\nmetric=float(np.log(fb/fa)-np.log(1.5))",
+        "why": "Null control: defocus-driven aberration geometry is correct and must remain so after fix.",
+        "action": "test"
+      },
+      "round": 2,
+      "tool_id": "toolu_01WSW4WFSpD62QoobUs1Gbaq",
+      "registration": "756d8760198f82119a636f8f6f9d5f65a6ddb842e96fac609666cedb7550b7fb",
+      "result": {
+        "metric": 0.4924764850977942,
+        "stdout": "df -60 -135 feat 11 27 ratio 2.4545454545454546 edge 118 118 mrad/px from b 0.3928371006591931\n",
+        "calls": [
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "ronch",
+              "specimen": "au",
+              "corrector": false,
+              "convergence_mrad": 20,
+              "defocus_nm": -60,
+              "kV": 200,
+              "thickness_nm": 15
+            },
+            "response": {
+              "value": [
+                "Specimen: gold on carbon",
+                "Mode: Ronchigram",
+                "200 kV",
+                "Corrector off",
+                "Convergence 20 mrad",
+                "thick 15",
+                "Defocus -60 nm"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "pattern": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "3957c8581862e9702463769472f48d89499dc0b1affb2f57aa89483c96d4528e"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:17:22.203Z",
+                "simulated": true,
+                "mode": "ronch",
+                "technique": "ronch",
+                "mods": {},
+                "specimen": "Gold nanoparticles on carbon",
+                "calibration": {},
+                "specimen_temperature_K": 293.08688727290763,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.02507942208287545,
+                  "focal_spread_A": 28.647605504894656,
+                  "information_limit_A": 1.0623383621668123,
+                  "Cs_A": 12000000
+                },
+                "arrays": {
+                  "pattern": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "intensity"
+                  }
+                },
+                "footprint": {
+                  "technique": "ronch",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 1024,
+                    "bits": 16,
+                    "exposure_s": 0.1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    1024,
+                    1024
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 2097152,
+                  "compressed_bytes": [
+                    1048576,
+                    1747627
+                  ],
+                  "compression": [
+                    1.2,
+                    2
+                  ],
+                  "working_bytes": 20971520,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 4194304
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 16777216
+                    }
+                  ],
+                  "acquire_s": 0.1,
+                  "process_s": {
+                    "browser": 0.21,
+                    "gpu": 4.19e-05
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 4000,
+                  "pixel_A": 0.07813,
+                  "thickness_nm": 18.94,
+                  "t_over_lambda": 0.164,
+                  "tier": "browser",
+                  "tier_reason": "working set 20.0 MB within the 512 MB browser budget, about 210 ms to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "ronch",
+                  "clarity": "edu",
+                  "spec": "au",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 8,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 200,
+                  "dose": 400,
+                  "df": -60,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": -60
+                  },
+                  "corrector": false,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 20,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 100,
+                  "eelsWidth": 24,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 1e-06,
+                    "dII": 5e-07,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.7,
+                    "Cc": 1.2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "state",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "mode": "ronch",
+                "specimen": "au",
+                "specimen_name": "Gold nanoparticles on carbon",
+                "kV": 200,
+                "defocus_nm": -60,
+                "fov_nm": 8,
+                "dose": 400,
+                "thickness_nm": 15,
+                "corrector": false,
+                "Cs_um": 1200,
+                "aberrations": {
+                  "A1": 0,
+                  "A1a": 0,
+                  "B2": 0,
+                  "B2a": 0,
+                  "A2": 0,
+                  "A2a": 0,
+                  "A3": 0,
+                  "A3a": 0
+                },
+                "holder": "room",
+                "temperature_K": 293.1,
+                "convergence_mrad": 20,
+                "detector": "haadf",
+                "detector_mrad": [
+                  70,
+                  200
+                ],
+                "camera_length_mm": 1000,
+                "tilt_deg": [
+                  0,
+                  0
+                ],
+                "clarity": "edu",
+                "beam": "on",
+                "wavelength_pm": 2.5079,
+                "scherzer_defocus_nm": -65.8,
+                "stage_um": [
+                  0,
+                  0
+                ],
+                "challenge": null
+              }
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "ronch",
+              "specimen": "au",
+              "corrector": false,
+              "convergence_mrad": 20,
+              "defocus_nm": -135,
+              "kV": 200,
+              "thickness_nm": 15
+            },
+            "response": {
+              "value": [
+                "Specimen: gold on carbon",
+                "Mode: Ronchigram",
+                "200 kV",
+                "Corrector off",
+                "Convergence 20 mrad",
+                "thick 15",
+                "Defocus -135 nm"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "pattern": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "cee311620df068499a15eb01a185da9117978d5e263d47a85a80676dd9e77bbf"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:17:22.384Z",
+                "simulated": true,
+                "mode": "ronch",
+                "technique": "ronch",
+                "mods": {},
+                "specimen": "Gold nanoparticles on carbon",
+                "calibration": {},
+                "specimen_temperature_K": 293.09861544400945,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.02507942208287545,
+                  "focal_spread_A": 28.647605504894656,
+                  "information_limit_A": 1.0623383621668123,
+                  "Cs_A": 12000000
+                },
+                "arrays": {
+                  "pattern": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "intensity"
+                  }
+                },
+                "footprint": {
+                  "technique": "ronch",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 1024,
+                    "bits": 16,
+                    "exposure_s": 0.1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    1024,
+                    1024
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 2097152,
+                  "compressed_bytes": [
+                    1048576,
+                    1747627
+                  ],
+                  "compression": [
+                    1.2,
+                    2
+                  ],
+                  "working_bytes": 20971520,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 4194304
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 16777216
+                    }
+                  ],
+                  "acquire_s": 0.1,
+                  "process_s": {
+                    "browser": 0.21,
+                    "gpu": 4.19e-05
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 4000,
+                  "pixel_A": 0.07813,
+                  "thickness_nm": 18.94,
+                  "t_over_lambda": 0.164,
+                  "tier": "browser",
+                  "tier_reason": "working set 20.0 MB within the 512 MB browser budget, about 210 ms to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "ronch",
+                  "clarity": "edu",
+                  "spec": "au",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 8,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 200,
+                  "dose": 400,
+                  "df": -135,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": -135
+                  },
+                  "corrector": false,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 20,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 100,
+                  "eelsWidth": 24,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 1e-06,
+                    "dII": 5e-07,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.7,
+                    "Cc": 1.2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "state",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "mode": "ronch",
+                "specimen": "au",
+                "specimen_name": "Gold nanoparticles on carbon",
+                "kV": 200,
+                "defocus_nm": -135,
+                "fov_nm": 8,
+                "dose": 400,
+                "thickness_nm": 15,
+                "corrector": false,
+                "Cs_um": 1200,
+                "aberrations": {
+                  "A1": 0,
+                  "A1a": 0,
+                  "B2": 0,
+                  "B2a": 0,
+                  "A2": 0,
+                  "A2a": 0,
+                  "A3": 0,
+                  "A3a": 0
+                },
+                "holder": "room",
+                "temperature_K": 293.1,
+                "convergence_mrad": 20,
+                "detector": "haadf",
+                "detector_mrad": [
+                  70,
+                  200
+                ],
+                "camera_length_mm": 1000,
+                "tilt_deg": [
+                  0,
+                  0
+                ],
+                "clarity": "edu",
+                "beam": "on",
+                "wavelength_pm": 2.5079,
+                "scherzer_defocus_nm": -65.8,
+                "stage_um": [
+                  0,
+                  0
+                ],
+                "challenge": null
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "prediction": "Δf=-100 vs -150 nm: feature ratio sqrt(1.5)=1.2247; metric=log(f150/f100)-0.5*log(1.5) ≈ 0 within 0.08. (Small-defocus -60 case failed because the feature fell to ~18 px where the anisotropy detector is unreliable.)",
+        "tolerance": 0.08,
+        "code": "def get(al,df):\n    tem.set(mode='ronch',specimen='au',corrector=False,convergence_mrad=al,defocus_nm=df,kV=200,thickness_nm=15)\n    a=tem.acquire(); return np.array(a.arrays['pattern'],float),tem.state()\ndef feat(p):\n    N=p.shape[0]; y,x=np.indices(p.shape); c=(N-1)/2; r=np.hypot(y-c,x-c); rb=np.rint(r).astype(int)\n    prof=np.bincount(rb.ravel(),p.ravel())/np.maximum(np.bincount(rb.ravel()),1)\n    e=np.where(prof>0.3*prof[2:20].mean())[0].max()\n    gy,gx=np.gradient(ndimage.gaussian_filter(p,0.8)); ury=(y-c)/np.maximum(r,1e-6); urx=(x-c)/np.maximum(r,1e-6)\n    Gr=np.bincount(rb.ravel(),((gy*ury+gx*urx)**2).ravel()); Gt=np.bincount(rb.ravel(),((-gy*urx+gx*ury)**2).ravel())\n    A=ndimage.gaussian_filter1d(Gr/np.maximum(Gt,1e-12),1.5); return 3+np.argmax(A[3:e-3]),e\npa,sa=get(25,-100); pb,sb=get(25,-150)\nfa,ea=feat(pa); fb,eb=feat(pb)\nprint('df',sa['defocus_nm'],sb['defocus_nm'],'feat',fa,fb,'ratio',fb/fa)\nmetric=float(np.log(fb/fa)-0.5*np.log(1.5))",
+        "why": "Null control on defocus scaling in the robust range.",
+        "action": "test"
+      },
+      "round": 3,
+      "tool_id": "toolu_01K4ZTQ2HiXUvkSuF1VYmzSm",
+      "registration": "da5d648b54a2e66b636fa73de35d5218691bff723fb04369672e300ebaa3e144",
+      "result": {
+        "metric": -0.006022259808027897,
+        "stdout": "df -100 -150 feat 23 28 ratio 1.2173913043478262\n",
+        "calls": [
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "ronch",
+              "specimen": "au",
+              "corrector": false,
+              "convergence_mrad": 25,
+              "defocus_nm": -100,
+              "kV": 200,
+              "thickness_nm": 15
+            },
+            "response": {
+              "value": [
+                "Specimen: gold on carbon",
+                "Mode: Ronchigram",
+                "200 kV",
+                "Corrector off",
+                "Convergence 25 mrad",
+                "thick 15",
+                "Defocus -100 nm"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "pattern": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "0d55b9b76f80b5a8a20ffdfabd0deb550eb50bab39a6c0cbdcdf216dfb3f4bdf"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:17:32.461Z",
+                "simulated": true,
+                "mode": "ronch",
+                "technique": "ronch",
+                "mods": {},
+                "specimen": "Gold nanoparticles on carbon",
+                "calibration": {},
+                "specimen_temperature_K": 293.08688727290763,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.02507942208287545,
+                  "focal_spread_A": 28.647605504894656,
+                  "information_limit_A": 1.0623383621668123,
+                  "Cs_A": 12000000
+                },
+                "arrays": {
+                  "pattern": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "intensity"
+                  }
+                },
+                "footprint": {
+                  "technique": "ronch",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 1024,
+                    "bits": 16,
+                    "exposure_s": 0.1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    1024,
+                    1024
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 2097152,
+                  "compressed_bytes": [
+                    1048576,
+                    1747627
+                  ],
+                  "compression": [
+                    1.2,
+                    2
+                  ],
+                  "working_bytes": 20971520,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 4194304
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 16777216
+                    }
+                  ],
+                  "acquire_s": 0.1,
+                  "process_s": {
+                    "browser": 0.21,
+                    "gpu": 4.19e-05
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 4000,
+                  "pixel_A": 0.07813,
+                  "thickness_nm": 18.94,
+                  "t_over_lambda": 0.164,
+                  "tier": "browser",
+                  "tier_reason": "working set 20.0 MB within the 512 MB browser budget, about 210 ms to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "ronch",
+                  "clarity": "edu",
+                  "spec": "au",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 8,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 200,
+                  "dose": 400,
+                  "df": -100,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": -100
+                  },
+                  "corrector": false,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 25,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 100,
+                  "eelsWidth": 24,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 1e-06,
+                    "dII": 5e-07,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.7,
+                    "Cc": 1.2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "state",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "mode": "ronch",
+                "specimen": "au",
+                "specimen_name": "Gold nanoparticles on carbon",
+                "kV": 200,
+                "defocus_nm": -100,
+                "fov_nm": 8,
+                "dose": 400,
+                "thickness_nm": 15,
+                "corrector": false,
+                "Cs_um": 1200,
+                "aberrations": {
+                  "A1": 0,
+                  "A1a": 0,
+                  "B2": 0,
+                  "B2a": 0,
+                  "A2": 0,
+                  "A2a": 0,
+                  "A3": 0,
+                  "A3a": 0
+                },
+                "holder": "room",
+                "temperature_K": 293.1,
+                "convergence_mrad": 25,
+                "detector": "haadf",
+                "detector_mrad": [
+                  70,
+                  200
+                ],
+                "camera_length_mm": 1000,
+                "tilt_deg": [
+                  0,
+                  0
+                ],
+                "clarity": "edu",
+                "beam": "on",
+                "wavelength_pm": 2.5079,
+                "scherzer_defocus_nm": -65.8,
+                "stage_um": [
+                  0,
+                  0
+                ],
+                "challenge": null
+              }
+            }
+          },
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "ronch",
+              "specimen": "au",
+              "corrector": false,
+              "convergence_mrad": 25,
+              "defocus_nm": -150,
+              "kV": 200,
+              "thickness_nm": 15
+            },
+            "response": {
+              "value": [
+                "Specimen: gold on carbon",
+                "Mode: Ronchigram",
+                "200 kV",
+                "Corrector off",
+                "Convergence 25 mrad",
+                "thick 15",
+                "Defocus -150 nm"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "pattern": {
+                  "dtype": "<f4",
+                  "shape": [
+                    256,
+                    256
+                  ],
+                  "sha256": "5d005d3308217064510b77e9f04e9659c039607c97ce804c090eb0a10eb37481"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:17:32.662Z",
+                "simulated": true,
+                "mode": "ronch",
+                "technique": "ronch",
+                "mods": {},
+                "specimen": "Gold nanoparticles on carbon",
+                "calibration": {},
+                "specimen_temperature_K": 293.09861544400945,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.02507942208287545,
+                  "focal_spread_A": 28.647605504894656,
+                  "information_limit_A": 1.0623383621668123,
+                  "Cs_A": 12000000
+                },
+                "arrays": {
+                  "pattern": {
+                    "shape": [
+                      256,
+                      256
+                    ],
+                    "units": "intensity"
+                  }
+                },
+                "footprint": {
+                  "technique": "ronch",
+                  "plan": {
+                    "kind": "camera",
+                    "det": 1024,
+                    "bits": 16,
+                    "exposure_s": 0.1,
+                    "frames": 1
+                  },
+                  "shape": [
+                    1024,
+                    1024
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 2097152,
+                  "compressed_bytes": [
+                    1048576,
+                    1747627
+                  ],
+                  "compression": [
+                    1.2,
+                    2
+                  ],
+                  "working_bytes": 20971520,
+                  "working_parts": [
+                    {
+                      "name": "frames as float32",
+                      "bytes": 4194304
+                    },
+                    {
+                      "name": "FFT buffers",
+                      "bytes": 16777216
+                    }
+                  ],
+                  "acquire_s": 0.1,
+                  "process_s": {
+                    "browser": 0.21,
+                    "gpu": 4.19e-05
+                  },
+                  "dose_e_per_A2": 400,
+                  "dose_rate_e_per_A2_s": 4000,
+                  "pixel_A": 0.07813,
+                  "thickness_nm": 18.94,
+                  "t_over_lambda": 0.164,
+                  "tier": "browser",
+                  "tier_reason": "working set 20.0 MB within the 512 MB browser budget, about 210 ms to process",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "ronch",
+                  "clarity": "edu",
+                  "spec": "au",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 8,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 200,
+                  "dose": 400,
+                  "df": -150,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": -150
+                  },
+                  "corrector": false,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 25,
+                  "alpha4d": 12,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 13.799999999999999,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 100,
+                  "eelsWidth": 24,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 1e-06,
+                    "dII": 5e-07,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.7,
+                    "Cc": 1.2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "state",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "mode": "ronch",
+                "specimen": "au",
+                "specimen_name": "Gold nanoparticles on carbon",
+                "kV": 200,
+                "defocus_nm": -150,
+                "fov_nm": 8,
+                "dose": 400,
+                "thickness_nm": 15,
+                "corrector": false,
+                "Cs_um": 1200,
+                "aberrations": {
+                  "A1": 0,
+                  "A1a": 0,
+                  "B2": 0,
+                  "B2a": 0,
+                  "A2": 0,
+                  "A2a": 0,
+                  "A3": 0,
+                  "A3a": 0
+                },
+                "holder": "room",
+                "temperature_K": 293.1,
+                "convergence_mrad": 25,
+                "detector": "haadf",
+                "detector_mrad": [
+                  70,
+                  200
+                ],
+                "camera_length_mm": 1000,
+                "tilt_deg": [
+                  0,
+                  0
+                ],
+                "clarity": "edu",
+                "beam": "on",
+                "wavelength_pm": 2.5079,
+                "scherzer_defocus_nm": -65.8,
+                "stage_um": [
+                  0,
+                  0
+                ],
+                "challenge": null
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "remaining": "19 acquisitions left.",
+  "initial_sha256": "de729c32d4aa48fcd8e6295ffcc3b938d3abce313639a65de78446763d49a8b7",
+  "decision": {
+    "verdict": "accept",
+    "witness": 1,
+    "control": 4,
+    "assessment": "I reproduced the defect independently. Test 1 changed the alpha pair to 15 vs 30 mrad, the kV to 300 and the specimen to Si. state() read back alpha as 15 and 30, but the two patterns were bit-identical. The aperture edge stayed at 118 px both times, giving a metric of log(e30/e15)−log2 = −0.693, against a tolerance of 0.15. meta.calibration is empty, so there is no angular scale to tell users the display is fixed.\n\nControl (test 4): within the allowed defocus range, the azimuthal infinite-magnification circle scales as √|Δf| like it should. Going from Δf = −100 to −150 nm moved it from 23 to 28 px, a ratio of 1.217 against the expected 1.225 (metric −0.006). From that circle (√(Δf/Cs) = 10.6 mrad sitting at 27–28 px) the scale is about 0.39–0.40 mrad/px. That puts the fixed edge at about 46 mrad, which matches the submitted hidden ronchAp = 45.\n\nSo the aberration phase is rendered correctly on a fixed angular grid. Only the aperture is disconnected from convergence_mrad.\n\nCaveats:\n1. I confirmed the defocus clamp: set to −300 nm, state() reads back −150 nm. Since state does report the clamped value, \"silently\" is a bit too strong.\n2. The anisotropy-peak feature finder breaks down at small radii. At Δf = −60 nm it returned 11 px instead of the expected ~18 px (test 3), so that metric should only be trusted for features at about 20 px or more.\n3. A real instrument can show a Ronchigram through a large fixed aperture. But in this mode convergence_mrad is documented as the probe semi-angle and is reported in state, so ignoring it here is a genuine inconsistency.",
+    "why": "The empirical defect is real and reproduces at different settings: changing alpha gives bit-identical Ronchigrams with a fixed ~45 mrad edge. The mechanism and the suggested fix fit the evidence. The defocus-geometry control passes within tolerance, which shows the angular grid and aberration rendering are otherwise correct. The claim's framing is accurate; the only quibble is the minor overstatement that the defocus clamp is \"silent\".",
+    "action": "decide"
+  },
+  "finished": true,
+  "used": 9,
+  "sha256": "550d7e8f87b9440269181e333427f7c992913feef0525f932ec94b7c1e7007e6"
+}

@@ -1,0 +1,1610 @@
+{
+  "schema": "unhobbled-repair-v3",
+  "transport": "native_tools",
+  "key": "fable-61",
+  "model": "claude-fable-5-2",
+  "instructions": "You are a scientific software engineer fixing a verified physics or calibration bug in the\nopen-source TEM-view electron microscope simulator (JavaScript, under `js/`).\n\nAn independent black-box audit and peer review have confirmed the discrepancy described in the user message.\nWorkflow:\n1. Use `search_simulator_code` and `read_simulator_file` to find the relevant calculation or export in `js/`.\n2. Diagnose the root cause (citing file and line numbers).\n3. Submit a minimal, general, physically justified edit via `apply_fix`. Each call tests your edit on a\n   clean copy of TEM-view against the finding's reproduction, the independent witness and null control,\n   and the simulator regression suite.\n4. You have up to 16 rounds and 3 patch attempts. Batch independent searches/reads when convenient.\n5. Stop after a passing patch, OR call `finish` if reading the code shows the optical behavior is\n   intentional and only documentation/metadata (or no code edit) is appropriate.",
+  "initial": "{\"bug_title\":\"STEM images and probe ignore chromatic aberration: a 450× change in focal spread (Cc·dE) leaves lattice contrast and the probe array unchanged\",\"expected_vs_observed\":\"Expected: the STEM probe is an incoherent average over the chromatic defocus distribution (rms Delta = Cc·sqrt((σ_E/E)^2+…), the same quantity TEM-view reports as optics.focal_spread_A). The optical transfer at frequency k is T(k)=∫A(q)A(q+k)·exp(-½(πλΔ)^2(|q+k|^2-|q|^2)^2)dq. At 200 kV, α=22 mrad the depth of focus λ/α^2 is 52 Å; evaluating the integral numerically (in the repro) gives, relative to the Δ=1.7 Å case, a 2.13 Å graphene-lattice transfer of 0.82 at the default Δ=28.6 Å and 0.047 at Δ=759 Å (dE=3 eV, Cc=10 mm); for 1.23 Å, 0.74 and 0.038. Observed (mode='stem', graphene, HAADF, fov 4 nm, sourceSize 0.05 Å, noise-free, Fourier amplitude normalised to image mean): amplitude ratios hi/lo = 1.0015 (2.13 Å) and 1.0001 (1.23 Å), default/lo = 1.0015/1.0001; the returned 'probe' array has identical peak/sum (0.02338) and FWHM (0.579 Å) for dE 0.05–3 eV. metric = observed − predicted ratio = +0.955 (tolerance 0.15). Controls: meta focal_spread_A changes 1.7→28.6→759 Å, proving the profile knobs registered; the same image pipeline does respond correctly to sourceSize (ratio 0.045 vs Gaussian-MTF prediction 0.044 for 2 Å; 0.684 vs 0.683 for 0.7 Å; hypothesis H15), and the TEM-mode temporal envelope follows the same focal spread within 0.3 % (H3). So only the STEM/probe path omits chromatic blur.\",\"impact\":\"In aberration-corrected STEM chromatic aberration is the resolution/contrast-limiting term at large apertures and low kV; the simulator lets a user open α at 80 kV with a 3 eV source and Cc=10 mm at no cost, so the lessons 'why monochromate / why cold FEG / why Cc correction / optimum aperture with Cc' cannot be learned, and predicted HAADF lattice contrast at defaults is ~20–25 % too high at 1–2 Å (20× too high in the worst case). The 'probe' panel also misreports the probe (no chromatic tail). Fix: average the probe intensity over a Gaussian defocus distribution of rms focal_spread_A (5–9 defocus samples suffice) before convolving with the object, and reuse it for the 'probe' array, Ronchigram and 4D-STEM.\",\"measured_before_metric\":0.949777252657796,\"reproduction_script\":\"base=tem.profile()\\ndef Tchrom(k,Delta,alpha=0.022,lam=0.025079,n=801):\\n    qa=alpha/lam; q=np.linspace(-qa,qa,n); QX,QY=np.meshgrid(q,q); A1=(QX**2+QY**2<=qa**2); A2=((QX+k)**2+QY**2<=qa**2)\\n    ph=((QX+k)**2+QY**2)-(QX**2+QY**2)\\n    return (A1*A2*np.exp(-0.5*(np.pi*lam*Delta)**2*ph**2)).sum()/(A1.sum())\\ndef acq(dE,Cc):\\n    tem.set_profile({**base,'sourceSize':0.05,'dE':dE,'Cc':Cc})\\n    tem.set(mode='stem',specimen='gr',kV=200,convergence_mrad=22,defocus_nm=0,fov_nm=4,detector='haadf',thickness_nm=2)\\n    a=tem.acquire(); im=a.arrays['image'].astype(float); px=a.meta['calibration']['pixel_A']\\n    N=im.shape[0]; w=np.outer(np.hanning(N),np.hanning(N)); F=np.abs(np.fft.fftshift(np.fft.fft2((im-im.mean())*w)))/(im.mean()*w.sum())\\n    f=np.fft.fftshift(np.fft.fftfreq(N,px)); kx,ky=np.meshgrid(f,f); k=np.hypot(kx,ky)\\n    p=a.arrays['probe'].astype(float)\\n    return F[(k>0.44)&(k<0.50)].max(),F[(k>0.78)&(k<0.85)].max(),a.meta['optics']['focal_spread_A'],p.max()/p.sum()\\nr={}\\nfor key,(dE,Cc) in (('lo',(0.05,0.1)),('default',(0.7,1.2)),('hi',(3.0,10.0))):\\n    r[key]=acq(dE,Cc); D=r[key][2]\\n    print(key,'dE',dE,'Cc',Cc,'meta focal spread %.1f Å | A(2.13Å)=%.5f A(1.23Å)=%.5f probe peak/sum %.5f | theory T(0.469)=%.4f T(0.813)=%.4f'%(D,r[key][0],r[key][1],r[key][3],Tchrom(0.469,D),Tchrom(0.813,D)))\\npred=Tchrom(0.469,r['hi'][2])/Tchrom(0.469,r['lo'][2]); obs=r['hi'][0]/r['lo'][0]\\nprint('2.13 Å: observed hi/lo %.4f predicted %.4f ; default/lo observed %.4f predicted %.4f'%(obs,pred,r['default'][0]/r['lo'][0],Tchrom(0.469,r['default'][2])/Tchrom(0.469,r['lo'][2])))\\nmetric=float(obs-pred); print('metric',metric)\",\"reproduction_stdout\":\"lo dE 0.05 Cc 0.1 meta focal spread 1.7 Å | A(2.13Å)=0.18567 A(1.23Å)=0.10483 probe peak/sum 0.02338 | theory T(0.469)=0.6633 T(0.813)=0.4313\\ndefault dE 0.7 Cc 1.2 meta focal spread 28.6 Å | A(2.13Å)=0.18567 A(1.23Å)=0.10483 probe peak/sum 0.02338 | theory T(0.469)=0.5432 T(0.813)=0.3210\\nhi dE 3.0 Cc 10.0 meta focal spread 759.2 Å | A(2.13Å)=0.18505 A(1.23Å)=0.10459 probe peak/sum 0.02338 | theory T(0.469)=0.0311 T(0.813)=0.0165\\n2.13 Å: observed hi/lo 0.9967 predicted 0.0469 ; default/lo observed 1.0000 predicted 0.8190\\nmetric 0.949777252657796\\n\",\"tolerance\":0.15}",
+  "tools": [
+    {
+      "name": "search_simulator_code",
+      "description": "Case-insensitive literal search across JavaScript files under js/.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "read_simulator_file",
+      "description": "Read lines from a JavaScript file under js/ (1-based start line, up to 55 lines).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "start",
+          "count",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "apply_fix",
+      "description": "Apply 1-12 exact text replacements to js/ files and run the physical validation and regression suite.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "old": {
+                  "type": "string"
+                },
+                "new": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "old",
+                "new"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "root_cause": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "edits",
+          "root_cause",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "finish",
+      "description": "Conclude if no code change is warranted or after summarizing the outcome.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": {
+    "max_tokens": 16384,
+    "output_config": {
+      "effort": "high"
+    },
+    "thinking": {
+      "type": "adaptive"
+    }
+  },
+  "rounds": 24,
+  "remaining": "2 patch attempts left.",
+  "receipts": [
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5hKDbz6mDdLY4hyvedF",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 2587,
+        "cache_read_input_tokens": 1149,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2587,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 260,
+        "output_tokens_details": {
+          "thinking_tokens": 12
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 36532,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01WaSEGyQWMEuUHMUhMuiL1y",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "focal_spread",
+            "why": "Find where focal spread is computed and used"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_012phoFF5Psj8qqFSs2U8uQZ",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "probe",
+            "why": "Find STEM probe computation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_011CoKz3mhBD7gFk5xED6ARW",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "focalSpread",
+            "why": "Find focal spread helper usage"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "847595575ec73221bd030ef979f7ec18edff4b33dddeb48da0e6fa2305633087"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5hKSfoNxtCNPcqdghEL",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 3267,
+        "cache_read_input_tokens": 3736,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 3267,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 466,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 52074,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01FyeVrxzJapHjrqX93fPK63",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "probe",
+            "why": "narrowed: probe in sim.js (results truncated previously)"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01StQkmEFG1p4w8snF8KWpFg",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "sourceSize",
+            "why": "Find where the STEM probe is blurred by source size, which is in the same path"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01KH479pBKZ5zQp9ezbdEYEq",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/profile.js",
+            "start": 35,
+            "count": 30,
+            "why": "focalSpread definition"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_012S82GDfGf2yU2aaMdDDrY4",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "makeProbe",
+            "why": "Find probe builder"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01MYfYEiAKCkGoyPtbQEZnaM",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "this.probe",
+            "why": "Find where the probe is set"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "d620296388edfbeb98ffd7bd5fbb13420e429cf452c295d6d72db944c10dcbd6"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5hKnyS2uJxGD5cX2QWv",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 4373,
+        "cache_read_input_tokens": 7003,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 4373,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 375,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 60147,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_017zJmdk6kyBvkQqKyDmNyd1",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 320,
+            "count": 55,
+            "why": "Probe calculation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01Up5PvXkH18vD63go72NSyr",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 375,
+            "count": 55,
+            "why": "STEM image formation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_0137ueco7ACQnyob5WA8a1gm",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 236,
+            "count": 40,
+            "why": "TEM envelope use of focal spread for convention"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "46cb18ba7f602f905815b20023fe543f58597a469350f4ab13802f5d45962655"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5hL68oZAhnTLPLx4tWa",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 4316,
+        "cache_read_input_tokens": 11376,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 4316,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 4465,
+        "output_tokens_details": {
+          "thinking_tokens": 4180
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 224052,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01U6pPq1BzHZKSMKsRtzfgtc",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "chiFull",
+            "why": "Find all probe/aberration-phase builders (Ronchigram, 4D-STEM, multislice) and the defocus sign convention"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01EQpXp5JgTkk7qhRxX8Em8d",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "computeProbe",
+            "why": "Find callers of computeProbe"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01P6N5iqMzUqMT7UK756G3mM",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "alpha()",
+            "why": "Confirm units of alpha() and its definition"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "b858195f6f1098223897d2f3dce346be71e8784037d64ef1ae660b09de73df84"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5hPnMLQ6jTY3KsEwtwj",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 5692,
+        "cache_read_input_tokens": 15692,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 5692,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 500,
+        "output_tokens_details": {
+          "thinking_tokens": 74
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 80075,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01LtxnyfmbU3D2DRwWXX9X2k",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/physics.js",
+            "start": 70,
+            "count": 30,
+            "why": "chiFull convention"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01L8DXDxe8FoqpMzWg7q9i6n",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "stale.probe",
+            "why": "Check invalidation of the probe cache when profile (dE, Cc) changes"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01XstkeNYVyF4Mfhk5rLMsLD",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "probe:",
+            "why": "Find stale dependency table for probe"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01BcRbRAvjQtsvgXo92LnFyW",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 172,
+            "count": 14,
+            "why": "alpha() definition/units"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "82794472ec224fc9a7e97e19ea0fdd10a0b6c1dedb65ed85d06b3348b97343d8"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5hQAEipd7eM3mttMRdD",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 3292,
+        "cache_read_input_tokens": 21384,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 3292,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 476,
+        "output_tokens_details": {
+          "thinking_tokens": 57
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 56253,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01HFkcSRU3KoCbDsDxAUAUm3",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/ops.js",
+            "start": 60,
+            "count": 32,
+            "why": "Check when probe cache is invalidated (profile changes must invalidate the probe)"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_016TWoUYn4gszZVgW64Nt9S2",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 1722,
+            "count": 30,
+            "why": "See update loop and how stale flags drive recompute"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01DJADtr6XQNJ9PonFm7zd3j",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 640,
+            "count": 40,
+            "why": "Other probe-forming path (Ronchigram / 4D-STEM) near line 658"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "df40bcdf51baa486fed07c1073ff42b68737ddd874d123f5f93ab9c55794abb2"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5hQX8pgVkxBiKT1dpFN",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 3681,
+        "cache_read_input_tokens": 24676,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 3681,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 277,
+        "output_tokens_details": {
+          "thinking_tokens": 87
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 52842,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01FuQMgeMf7SymBGUHTtGf9x",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "invalidate(what",
+            "why": "Find invalidate definition to verify the probe gets recomputed on profile change"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01WrUAGFUShorQPVWaxtSSTk",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "invalidate(",
+            "why": "Find invalidate definition and profile-change invalidation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "dfa4de052846405cfa9aee4c5bcf80ec1991a3f34fb238bf4bc4873d393d9a5b"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5hQnEfnAV73FAaR2w9E",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1738,
+        "cache_read_input_tokens": 28357,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1738,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 302,
+        "output_tokens_details": {
+          "thinking_tokens": 39
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 35148,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01SBmnxdcopUbAKnFcfWBXYJ",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "  invalidate(",
+            "why": "Locate the method definition in sim.js"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01DrtBibHWH3Zf7d6LTjZrz6",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "needsProbe",
+            "why": "See which modes use the probe panel"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01WehxPUNdWmFZud5r1CYkei",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "probe.I",
+            "why": "See how the probe array is exported/displayed (normalisation by max)"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "3bb9ff78553d597be454995c2d3187b96419bb8d70fc392588e9d1997d5472d7"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5hR6UHLuQpb7vR5FkTt",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2012,
+        "cache_read_input_tokens": 30095,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2012,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 315,
+        "output_tokens_details": {
+          "thinking_tokens": 60
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 38755,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01UJmBhLkJXsB26FsYvhya9G",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "probe = 1",
+            "why": "Find where the probe cache is invalidated inside sim.js"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01Xfy9bnrcX4SzVYUg5vgSkz",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "stale.stem = 1",
+            "why": "Find invalidate body"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01ELmXq1M95vQz1T3cRLkzvs",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "this.stale",
+            "why": "Find invalidate body"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "3b48694e1a6502cf2e74a33c4d70537d1a7a2446b6a8f8a85d79bb49fd5152cc"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5hRPftL9KBCrEMgS3aN",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1430,
+        "cache_read_input_tokens": 32107,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1430,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 140,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 26338,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01B2Ynuo2teih3njUhuHTD4F",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 188,
+            "count": 24,
+            "why": "invalidate map: confirm whether profile changes invalidate the probe"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "996f8b0bb3c881e7e228b2a7390ad8715bcf6a3ba56d6f3b1aed6f234c45ac63"
+    },
+    {
+      "model": "claude-fable-5-2",
+      "message_id": "msg_011Ci5hRZXiSW1YUtwVQSELC",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1527,
+        "cache_read_input_tokens": 33537,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1527,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 10448,
+        "output_tokens_details": {
+          "thinking_tokens": 7250
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 439914,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_0173eiRNa2i8jAJvkCegqXiM",
+          "name": "apply_fix",
+          "input": {
+            "edits": [
+              {
+                "file": "js/sim.js",
+                "old": "  computeProbe() {\n    const n = 128, dx = 0.1, lam = this.lam, a = this.alpha(), kAp = a / lam;\n    const df = this.dfA(), Cs = this.CsA(), ab = this.abA();\n    const re = new Float64Array(n * n), im = new Float64Array(n * n);\n    for (let y = 0; y < n; y++)\n      for (let x = 0; x < n; x++) {\n        const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n        const A = clamp((kAp - Math.sqrt(k2)) / 0.03 + 0.5, 0, 1);\n        if (!A) continue;\n        const c = P.chiFull(kx, ky, lam, df, Cs, ab);\n        re[y * n + x] = A * Math.cos(-c);\n        im[y * n + x] = A * Math.sin(-c);\n      }\n    P.fft2(re, im, n, true);\n    const I = new Float32Array(n * n);",
+                "new": "  // Chromatic focal spread of the probe: electrons of different energy focus at different heights, so the probe is the\n  // incoherent average of coherent probes over a Gaussian defocus distribution of rms focalSpread() (the same quantity\n  // that drives the TEM temporal envelope). Returns [defocus offset (A), weight] pairs, weights summing to 1.\n  // The step resolves the Gaussian (<= 1 sigma) and the fastest defocus phase across the aperture, pi*alpha^2*d/lam\n  // (<= half a depth of focus lam/alpha^2), so the sum reproduces the envelope exp(-0.5(pi*lam*D)^2 (|q+k|^2-|q|^2)^2).\n  chromaticDefoci(a) {\n    const D = this.focalSpread(), lam = this.lam;\n    if (!(D > 1e-3)) return [[0, 1]];\n    let h = Math.min(D, (0.5 * lam) / Math.max(a * a, 1e-12));\n    let m = Math.ceil((3.5 * D) / h);\n    if (m > 160) { m = 160; h = (3.5 * D) / m; }\n    const out = [];\n    let s = 0;\n    for (let j = -m; j <= m; j++) { const d = j * h, w = Math.exp(-0.5 * (d / D) * (d / D)); out.push([d, w]); s += w; }\n    for (const o of out) o[1] /= s;\n    return out;\n  }\n\n  // Probe intensity on an n x n grid (origin at pixel 0, unnormalised), averaged over the chromatic defocus distribution.\n  // `edge` is the soft aperture edge width (1/A).\n  probeIntensity(n, dx, a, edge) {\n    const lam = this.lam, kAp = a / lam, df = this.dfA(), Cs = this.CsA(), ab = this.abA();\n    const idx = [], amp = [], c0 = [], c1 = [];\n    for (let y = 0; y < n; y++)\n      for (let x = 0; x < n; x++) {\n        const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n        const A = clamp((kAp - Math.sqrt(k2)) / edge + 0.5, 0, 1);\n        if (!A) continue;\n        idx.push(y * n + x); amp.push(A);\n        c0.push(P.chiFull(kx, ky, lam, df, Cs, ab)); c1.push(Math.PI * lam * k2); // d(chi)/d(defocus)\n      }\n    const re = new Float64Array(n * n), im = new Float64Array(n * n), I = new Float64Array(n * n);\n    for (const [d, w] of this.chromaticDefoci(a)) {\n      re.fill(0); im.fill(0);\n      for (let j = 0; j < idx.length; j++) {\n        const c = c0[j] + d * c1[j];\n        re[idx[j]] = amp[j] * Math.cos(-c);\n        im[idx[j]] = amp[j] * Math.sin(-c);\n      }\n      P.fft2(re, im, n, true);\n      for (let i = 0; i < n * n; i++) I[i] += w * (re[i] * re[i] + im[i] * im[i]);\n    }\n    return I;\n  }\n\n  computeProbe() {\n    const n = 128, dx = 0.1;\n    const J = this.probeIntensity(n, dx, this.alpha(), 0.03);\n    const I = new Float32Array(n * n);"
+              },
+              {
+                "file": "js/sim.js",
+                "old": "        I[j] = re[i] * re[i] + im[i] * im[i];\n        if (I[j] > mx) mx = I[j];",
+                "new": "        I[j] = J[i];\n        if (I[j] > mx) mx = I[j];"
+              },
+              {
+                "file": "js/sim.js",
+                "old": "      const kAp = a / lam, df = this.dfA(), Cs = this.CsA(), ab = this.abA();\n      const pr = new Float64Array(n * n), pi = new Float64Array(n * n);\n      for (let y = 0; y < n; y++)\n        for (let x = 0; x < n; x++) {\n          const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n          const A = clamp((kAp - Math.sqrt(k2)) * n * dx + 0.5, 0, 1);\n          if (!A) continue;\n          const ch = P.chiFull(kx, ky, lam, df, Cs, ab);\n          pr[y * n + x] = A * Math.cos(-ch);\n          pi[y * n + x] = A * Math.sin(-ch);\n        }\n      P.fft2(pr, pi, n, true);\n      const pre = new Float64Array(n * n), pim = new Float64Array(n * n);\n      let ps = 0;\n      for (let i = 0; i < n * n; i++) { pre[i] = pr[i] * pr[i] + pi[i] * pi[i]; ps += pre[i]; }\n      if (ps === 0) { pre[0] = 1; ps = 1; }\n      for (let i = 0; i < n * n; i++) pre[i] /= ps;\n      P.fft2(pre, pim, n);",
+                "new": "      // The probe includes the chromatic defocus average (probeIntensity); its transfer function is kept between\n      // frames that do not change the optics (damage, drift), since a large focal spread needs many defocus samples.\n      const key = [n, dx, lam, a, this.dfA(), this.CsA(), JSON.stringify(this.abA()), this.focalSpread()].join('|');\n      if (this._stemOTF?.key !== key) {\n        const pI = this.probeIntensity(n, dx, a, 1 / (n * dx)), pQ = new Float64Array(n * n);\n        let ps = 0;\n        for (let i = 0; i < n * n; i++) ps += pI[i];\n        if (ps === 0) { pI[0] = 1; ps = 1; }\n        for (let i = 0; i < n * n; i++) pI[i] /= ps;\n        P.fft2(pI, pQ, n);\n        this._stemOTF = { key, pre: pI, pim: pQ };\n      }\n      const { pre, pim } = this._stemOTF;"
+              }
+            ],
+            "root_cause": "js/sim.js computeSTEM (lines 376-394) and computeProbe (lines 326-347) build the STEM probe as a single coherent wave at one defocus, |FT{A(k)·exp(-iχ(k))}|². The profile's focal spread (focalSpread() = Cc·sqrt((σE/E)²+(σV/V)²+(2σI/I)²), used for the TEM temporal envelope at sim.js:250-261 and reported as optics.focal_spread_A) is never read on the probe path, so Cc and dE have no effect on the STEM transfer or the exported probe array.",
+            "why": "Make the probe an incoherent average of coherent probes over a Gaussian defocus distribution with rms focalSpread(), which is the physical definition of chromatic blur and is equivalent to the envelope exp(-½(πλΔ)²(|q+k|²-|q|²)²) on the STEM OTF. Sampling is adaptive (step ≤ 1σ and ≤ half a depth of focus λ/α², range ±3.5σ) so it stays accurate for both tiny and very large focal spreads; one shared helper feeds both the STEM image (HAADF/ADF/ABF convolution path) and the displayed/exported probe and its FWHM. With negligible focal spread the result reduces to the previous single-defocus probe. The STEM OTF is cached on its optical parameters so live rescans (damage/drift) do not repeat the defocus sum."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "ae4807fde7f28f12828747872fa8f702c74214c34c633a92cd0d86ba6fe52051"
+    }
+  ],
+  "turns": [
+    {
+      "round": 1,
+      "tool_id": "toolu_01WaSEGyQWMEuUHMUhMuiL1y",
+      "request": {
+        "query": "focal_spread",
+        "why": "Find where focal spread is computed and used",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/abtem.js:38     focal_spread_A: Math.SQRT2 * sim.focalSpread(), // TEM-view: standard deviation; abTEM: 1/e width",
+          "js/export.js:136     optics: { wavelength_A: sim.lam, focal_spread_A: sim.focalSpread(), information_limit_A: sim.infoLimit(), Cs_A: sim.CsA() },"
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "tool_id": "toolu_012phoFF5Psj8qqFSs2U8uQZ",
+      "request": {
+        "query": "probe",
+        "why": "Find STEM probe computation",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/abtem.js:33   const sp = sim.spec, ab = sim.abA(), m = S.mode, probe = !['tem', 'diff'].includes(m);",
+          "js/abtem.js:45   if (probe) optics.semiangle_mrad = sim.alpha() * 1000;",
+          "js/abtem.js:74     run: { algorithm: probe && m !== 'cbed' ? algorithm : 'multislice', seed },",
+          "js/components.js:15 le: 'Emits the electrons. Its <b>brightness</b> and <b>energy spread</b> set the ultimate limits on probe current, coherence and chromatic resolution.',",
+          "js/components.js:18  is read directly as the <b>FWHM of the zero-loss peak</b> in EELS. Brightness comes from measuring probe current (Faraday cup or calibrated screen current) against probe size and convergence angle. Emission stability is logged as %/hour.',",
+          "js/components.js:19     limits: 'Brightness caps how much current fits into an atomic probe; energy spread couples to chromatic aberration and sets the information limit.',",
+          "js/components.js:42 es at the sample: <b>parallel</b> for TEM and diffraction, or a <b>converging cone</b> focused to a probe for STEM.',",
+          "js/components.js:51     role: 'A platinum or molybdenum disk with a precise hole. In STEM it is the <b>probe-forming aperture</b> and directly sets α and probe current.',",
+          "js/components.js:52     physics: 'The aperture selects which rays reach the specimen. The probe’s diffraction limit ∝ λ/α fights spherical aberration ∝ C<sub>s</sub>α³, so there is an optimum aperture for each C<sub>s</sub>.',",
+          "js/components.js:60  'A stack of multipole lenses that cancels the unavoidable aberrations of round lenses. Here it’s a probe corrector above the objective, so the STEM probe can reach sub-ångström size.',",
+          "js/components.js:69 : at an upper and a lower level, <b>one pair deflects in x and one in y</b>. They <b>raster</b> the probe in STEM; in TEM they set the beam shift and beam tilt, whose pivot points are aligned so one does not disturb the other.',",
+          "js/components.js:72 rotation and fitting a nonlinear correction. Pivot points are aligned so beam tilt doesn’t move the probe.',",
+          "js/components.js:78 he strongest lens, with the specimen immersed in its field. It forms the first image in TEM and the probe in STEM, and its <b>aberrations set the resolution of the whole instrument</b>.',",
+          "js/components.js:102 . Quantification uses <b>Cliff–Lorimer k-factors</b> or the <b>ζ-factor</b> method, which needs the probe current measured. Spurious signals (the \"hole count\", Cu grid and system peaks) are measured on a blank area.',",
+          "js/components.js:151     limits: 'Descan errors move the pattern as the probe scans, which is critical for DPC and 4D-STEM.',",
+          "js/compute.js:112   post(m) { this.w.postMessage(m); } // the slices and probe are copied once per job (a few MB)",
+          "js/config.js:27 // temview-connect/1 connectors (tools/connect: `temview-connect serve`), probed when Connections opens;",
+          "js/explain.js:24   const probe = sim.probe?.fwhm;",
+          "js/explain.js:38         title: 'A probe smaller than <em>an atom</em>',",
+          "js/explain.js:39 s therefore reads almost directly as atomic number: gold blazes, carbon nearly vanishes. Right: the probe itself, and where each detector sits in the diffraction plane.`,",
+          "js/explain.js:41           ['Probe size', probe ? `${f2(probe)} Å` : '—', 'full width at half maximum'],",
+          "js/explain.js:51 or</b> running at thousands of frames per second records the <b>entire diffraction pattern at every probe position</b>, a four-dimensional dataset: two scan axes × two detector axes. Detectors are designed afterwards, in software. Drag the orange shape on the pattern and the imag"
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "tool_id": "toolu_011CoKz3mhBD7gFk5xED6ARW",
+      "request": {
+        "query": "focalSpread",
+        "why": "Find focal spread helper usage",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/abtem.js:38     focal_spread_A: Math.SQRT2 * sim.focalSpread(), // TEM-view: standard deviation; abTEM: 1/e width",
+          "js/components.js:20 S, sim) => [['Energy spread (profile)', `${S.profile.dE.toFixed(2)} eV`], ['Focal spread Δ', `${sim.focalSpread().toFixed(0)} Å`], ['Information limit', `${f2(sim.infoLimit())} Å`]],",
+          "js/explain.js:307 rofile.corrector ? ', with an aberration corrector' : ''}. With these, the focal spread is <b>${sim.focalSpread().toFixed(0)} Å</b> and the information limit <b>${f2(sim.infoLimit())} Å</b> at ${S.kV} kV. Its magnification, camera length, scan, EDS and holography calibrations sta",
+          "js/export.js:136     optics: { wavelength_A: sim.lam, focal_spread_A: sim.focalSpread(), information_limit_A: sim.infoLimit(), Cs_A: sim.CsA() },",
+          "js/holography.js:46   const lam = sim.lam, Cs = sim.CsA(), ab = sim.abA(), D = sim.focalSpread(), ac = sim.convTEM();",
+          "js/main.js:1706 h(['Gun', `${pr.gun}, ΔE ${pr.dE.toFixed(2)} eV${ok('zlp')}`], ['Focal spread / info limit', `${sim.focalSpread().toFixed(0)} Å / ${sim.infoLimit().toFixed(2)} Å`]);",
+          "js/physics.js:27 export const infoLimit = (lam, focalSpread) => Math.sqrt((Math.PI * lam * focalSpread) / 2);",
+          "js/profile.js:48 export function focalSpread(pr, kV) {",
+          "js/render2d.js:310   const D = sim.focalSpread(), ac = sim.convTEM(), zpp = S.objAp === 'zpp';",
+          "js/sim.js:7 import { focalSpread } from './profile.js';",
+          "js/sim.js:153   focalSpread() { return focalSpread(this.S.profile, this.S.kV); } // Å",
+          "js/sim.js:155   infoLimit() { return P.infoLimit(this.lam, this.focalSpread()); } // Å",
+          "js/sim.js:250     const D = this.focalSpread(), ac = this.convTEM();",
+          "js/sim.js:964       kV: S.kV, Cs: this.CsA() / 1e7, focalSpread: this.focalSpread(), conv: this.convTEM(), ice: clamp(S.thick * 10, 130, 3000), dmgScale: +dmgScale.toPrecision(3),",
+          "js/spa.js:161   return { lam, Cs: (o.Cs ?? 2.7) * 1e7, A: o.A ?? 0.07, zpp: !!o.zpp, D: o.focalSpread ?? 40, conv: o.conv ?? 1e-5, dose: o.dose ?? 40, dmgScale: o.dmgScale ?? 1 };",
+          "js/spa.js:179  2000, dose: 40, pref: 0, angErr: 2, df: 1.5, dfSpread: 0.6, zpp: false, kV: 300, Cs: 2.7, A: 0.07, focalSpread: 40, conv: 1e-5, ice: 300, dmgScale: 1, seed: 11, perMic: 40, subset: 1200, classes: 24, mic: 512 }; // mic: a power of 2 (radix-2 FFT)"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01FyeVrxzJapHjrqX93fPK63",
+      "request": {
+        "query": "probe",
+        "why": "narrowed: probe in sim.js (results truncated previously)",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/abtem.js:33   const sp = sim.spec, ab = sim.abA(), m = S.mode, probe = !['tem', 'diff'].includes(m);",
+          "js/abtem.js:45   if (probe) optics.semiangle_mrad = sim.alpha() * 1000;",
+          "js/abtem.js:74     run: { algorithm: probe && m !== 'cbed' ? algorithm : 'multislice', seed },",
+          "js/components.js:15 le: 'Emits the electrons. Its <b>brightness</b> and <b>energy spread</b> set the ultimate limits on probe current, coherence and chromatic resolution.',",
+          "js/components.js:18  is read directly as the <b>FWHM of the zero-loss peak</b> in EELS. Brightness comes from measuring probe current (Faraday cup or calibrated screen current) against probe size and convergence angle. Emission stability is logged as %/hour.',",
+          "js/components.js:19     limits: 'Brightness caps how much current fits into an atomic probe; energy spread couples to chromatic aberration and sets the information limit.',",
+          "js/components.js:42 es at the sample: <b>parallel</b> for TEM and diffraction, or a <b>converging cone</b> focused to a probe for STEM.',",
+          "js/components.js:51     role: 'A platinum or molybdenum disk with a precise hole. In STEM it is the <b>probe-forming aperture</b> and directly sets α and probe current.',",
+          "js/components.js:52     physics: 'The aperture selects which rays reach the specimen. The probe’s diffraction limit ∝ λ/α fights spherical aberration ∝ C<sub>s</sub>α³, so there is an optimum aperture for each C<sub>s</sub>.',",
+          "js/components.js:60  'A stack of multipole lenses that cancels the unavoidable aberrations of round lenses. Here it’s a probe corrector above the objective, so the STEM probe can reach sub-ångström size.',",
+          "js/components.js:69 : at an upper and a lower level, <b>one pair deflects in x and one in y</b>. They <b>raster</b> the probe in STEM; in TEM they set the beam shift and beam tilt, whose pivot points are aligned so one does not disturb the other.',",
+          "js/components.js:72 rotation and fitting a nonlinear correction. Pivot points are aligned so beam tilt doesn’t move the probe.',",
+          "js/components.js:78 he strongest lens, with the specimen immersed in its field. It forms the first image in TEM and the probe in STEM, and its <b>aberrations set the resolution of the whole instrument</b>.',",
+          "js/components.js:102 . Quantification uses <b>Cliff–Lorimer k-factors</b> or the <b>ζ-factor</b> method, which needs the probe current measured. Spurious signals (the \"hole count\", Cu grid and system peaks) are measured on a blank area.',",
+          "js/components.js:151     limits: 'Descan errors move the pattern as the probe scans, which is critical for DPC and 4D-STEM.',",
+          "js/compute.js:112   post(m) { this.w.postMessage(m); } // the slices and probe are copied once per job (a few MB)",
+          "js/config.js:27 // temview-connect/1 connectors (tools/connect: `temview-connect serve`), probed when Connections opens;",
+          "js/explain.js:24   const probe = sim.probe?.fwhm;",
+          "js/explain.js:38         title: 'A probe smaller than <em>an atom</em>',",
+          "js/explain.js:39 s therefore reads almost directly as atomic number: gold blazes, carbon nearly vanishes. Right: the probe itself, and where each detector sits in the diffraction plane.`,",
+          "js/explain.js:41           ['Probe size', probe ? `${f2(probe)} Å` : '—', 'full width at half maximum'],",
+          "js/explain.js:51 or</b> running at thousands of frames per second records the <b>entire diffraction pattern at every probe position</b>, a four-dimensional dataset: two scan axes × two detector axes. Detectors are designed afterwards, in software. Drag the orange shape on the pattern and the imag"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01StQkmEFG1p4w8snF8KWpFg",
+      "request": {
+        "query": "sourceSize",
+        "why": "Find where the STEM probe is blurred by source size, which is in the same path",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/main.js:1709 `${pr.scanAspect.toFixed(4)} / ${pr.scanShear.toFixed(2)}°${ok('lattice')}`], ['Source size', `${pr.sourceSize} Å`]);",
+          "js/profile.js:12 //  STEM: sourceSize (effective source at the specimen, Å FWHM), scanAspect (y/x pixel size), scanShear (°)",
+          "js/profile.js:18   sourceSize: 0.7, scanAspect: 1, scanShear: 0, edsFWHM: 128, holoMu0: 0.8, holoCoh: 25,",
+          "js/profile.js:27    gun: 'Schottky FEG', dE: 0.8, Cc: 2.7, CsUnc: 2.7, corrector: false, dVV: 0.5e-6, convTEM: 0.03, sourceSize: 1.2, edsFWHM: 136,",
+          "js/profile.js:31 35, Cc: 1.5, CsUnc: 1.2, corrector: true, dVV: 0.5e-6, dII: 0.3e-6, convTEM: 0.05, brightness: 5e8, sourceSize: 0.5, edsFWHM: 125,",
+          "js/profile.js:39   ['magCal', 'Magnification calibration (true / nominal)', '×', 0.5, 2], ['sourceSize', 'STEM effective source size (FWHM)', 'Å', 0.05, 5],",
+          "js/sim.js:418     blur(img, n, S.profile.sourceSize / 2.355 / dx);"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01KH479pBKZ5zQp9ezbdEYEq",
+      "request": {
+        "file": "js/profile.js",
+        "start": 35,
+        "count": 30,
+        "why": "focalSpread definition",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "35 // Editable fields, with units and sane ranges (used by the profile editor and to validate files)\n36 export const FIELDS = [\n37   ['dE', 'Energy spread (FWHM)', 'eV', 0.05, 3], ['Cc', 'Chromatic aberration Cc', 'mm', 0.1, 10], ['CsUnc', 'Spherical aberration Cs (uncorrected)', 'mm', 0.01, 10],\n38   ['convTEM', 'TEM illumination semi-angle', 'mrad', 0.005, 2], ['dVV', 'High-voltage instability (rms)', 'ΔV/V', 0, 1e-4], ['dII', 'Objective current instability (rms)', 'ΔI/I', 0, 1e-4],\n39   ['magCal', 'Magnification calibration (true / nominal)', '×', 0.5, 2], ['sourceSize', 'STEM effective source size (FWHM)', 'Å', 0.05, 5],\n40   ['scanAspect', 'STEM scan aspect (y / x pixel size)', '×', 0.7, 1.3], ['scanShear', 'STEM scan shear', '°', -10, 10],\n41   ['camLCal', 'Camera length calibration (true / nominal)', '×', 0.5, 2], ['ellip', 'Diffraction ellipticity', 'fraction', 0, 0.2], ['ellipAng', 'Ellipticity axis', '°', -180, 180],\n42   ['edsFWHM', 'EDS resolution at Mn Kα', 'eV', 110, 250], ['holoMu0', 'Holography fringe contrast (overlap → 0)', '', 0.05, 1], ['holoCoh', 'Holography coherence width', 'nm', 1, 500],\n43 ];\n44 \n45 export const newProfile = (key = 'generic200') => ({ format: PROFILE_FORMAT, preset: key, calibrated: {}, ...structuredClone(PRESETS[key]) });\n46 \n47 // Focal spread Δ (Å): Δ = Cc·√[(σE/E)² + (σV/V)² + (2σI/I)²] with the relativistic factor (1 + eV/mc²)/(1 + eV/2mc²).\n48 export function focalSpread(pr, kV) {\n49   const E = kV * 1e3, sE = pr.dE / 2.355 / E;\n50   const rel = (1 + E / P.MC2) / (1 + E / (2 * P.MC2));\n51   return pr.Cc * 1e7 * rel * Math.sqrt(sE * sE + pr.dVV * pr.dVV + 4 * pr.dII * pr.dII);\n52 }\n53 \n54 // Accept a profile from a file: keep known fields, fill the rest from its preset.\n55 export function sanitizeProfile(o) {\n56   if (!o || typeof o !== 'object') throw new Error('not a profile');\n57   const base = newProfile(PRESETS[o.preset] ? o.preset : 'generic200');\n58   for (const k of Object.keys(base)) if (k in o && typeof o[k] === typeof base[k] && typeof o[k] !== 'object') base[k] = o[k];\n59   if (typeof o.name === 'string') base.name = o.name.slice(0, 120);\n60   if (typeof o.gun === 'string') base.gun = o.gun.slice(0, 60);\n61   if (o.calibrated && typeof o.calibrated === 'object') base.calibrated = JSON.parse(JSON.stringify(o.calibrated));\n62   for (const [k, label, , lo, hi] of FIELDS) if (!(base[k] >= lo && base[k] <= hi)) throw new Error(`${label} out of range (${base[k]})`);\n63   return base;\n64 }"
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_012S82GDfGf2yU2aaMdDDrY4",
+      "request": {
+        "query": "makeProbe",
+        "why": "Find probe builder",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": []
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01MYfYEiAKCkGoyPtbQEZnaM",
+      "request": {
+        "query": "this.probe",
+        "why": "Find where the probe is set",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/gpu.js:267     this.probe = G.upload(interleave(job.pr, job.pi)); this.H = G.upload(interleave(job.prop.re, job.prop.im));",
+          "js/gpu.js:272     this.init = G.bind(MS_INIT, [u0, this.probe, this.A]);",
+          "js/gpu.js:295   destroy() { for (const b of [this.slices, this.probe, this.H, this.corner, this.A, this.Bb, this.out]) b.destroy(); }",
+          "js/sim.js:364     this.probe = { I, n, dx, max: mx, fwhm: (tot / 4) * 2 * dx };",
+          "js/sim.js:1232     const s = Math.hypot(this.probe.fwhm / 2.355, (this.driftSpeed() * 20) / 3.5) / dx;"
+        ]
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_017zJmdk6kyBvkQqKyDmNyd1",
+      "request": {
+        "file": "js/sim.js",
+        "start": 320,
+        "count": 55,
+        "why": "Probe calculation",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "320     this.tem = { img: cropArr(I, n, c), c, dx, fft: F, n, apK, apCenter, kmax: 1 / (2 * dx) };\n321     this.gasContrast(this.tem.img); // on the image as shown (its own mean)\n322     this.main = { arr: this.tem.img, w: c, h: c };\n323   }\n324 \n325   // Probe at fine sampling (for display and size readouts)\n326   computeProbe() {\n327     const n = 128, dx = 0.1, lam = this.lam, a = this.alpha(), kAp = a / lam;\n328     const df = this.dfA(), Cs = this.CsA(), ab = this.abA();\n329     const re = new Float64Array(n * n), im = new Float64Array(n * n);\n330     for (let y = 0; y < n; y++)\n331       for (let x = 0; x < n; x++) {\n332         const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n333         const A = clamp((kAp - Math.sqrt(k2)) / 0.03 + 0.5, 0, 1);\n334         if (!A) continue;\n335         const c = P.chiFull(kx, ky, lam, df, Cs, ab);\n336         re[y * n + x] = A * Math.cos(-c);\n337         im[y * n + x] = A * Math.sin(-c);\n338       }\n339     P.fft2(re, im, n, true);\n340     const I = new Float32Array(n * n);\n341     let mx = 0;\n342     for (let y = 0; y < n; y++)\n343       for (let x = 0; x < n; x++) {\n344         const i = y * n + x, j = ((y + n / 2) % n) * n + ((x + n / 2) % n);\n345         I[j] = re[i] * re[i] + im[i] * im[i];\n346         if (I[j] > mx) mx = I[j];\n347       }\n348     // FWHM from the peak outward (average of four directions)\n349     let pk = 0, px = n / 2, py = n / 2;\n350     for (let i = 0; i < n * n; i++) if (I[i] > pk) { pk = I[i]; px = i % n; py = (i / n) | 0; }\n351     const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];\n352     let tot = 0;\n353     for (const [ux, uy] of dirs) {\n354       let r = 0, prev = pk;\n355       for (let s = 1; s < n / 2; s++) {\n356         const x = px + ux * s, y = py + uy * s;\n357         if (x < 0 || y < 0 || x >= n || y >= n) { r = s; break; }\n358         const v = I[y * n + x];\n359         if (v < pk / 2) { r = s - 1 + (prev - pk / 2) / (prev - v); break; }\n360         prev = v; r = s;\n361       }\n362       tot += r;\n363     }\n364     this.probe = { I, n, dx, max: mx, fwhm: (tot / 4) * 2 * dx };\n365   }\n366 \n367   computeSTEM() {\n368     const S = this.S, n = 256, c = 224, dx = this.fovA() / c, lam = this.lam, a = this.alpha();\n369     const maps = this.maps({ n, dx });\n370     const type = stemDetType(S.detIn, S.detOut, S.alpha);\n371     let img;\n372     if (type === 'BF') {\n373       // Reciprocity: a small axial detector in STEM behaves like conventional TEM.\n374       img = this.lensImage(maps, { apK: a / lam });"
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_01Up5PvXkH18vD63go72NSyr",
+      "request": {
+        "file": "js/sim.js",
+        "start": 375,
+        "count": 55,
+        "why": "STEM image formation",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "375     } else {\n376       // Probe intensity on this grid, then convolve with the scattering-power map.\n377       const kAp = a / lam, df = this.dfA(), Cs = this.CsA(), ab = this.abA();\n378       const pr = new Float64Array(n * n), pi = new Float64Array(n * n);\n379       for (let y = 0; y < n; y++)\n380         for (let x = 0; x < n; x++) {\n381           const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n382           const A = clamp((kAp - Math.sqrt(k2)) * n * dx + 0.5, 0, 1);\n383           if (!A) continue;\n384           const ch = P.chiFull(kx, ky, lam, df, Cs, ab);\n385           pr[y * n + x] = A * Math.cos(-ch);\n386           pi[y * n + x] = A * Math.sin(-ch);\n387         }\n388       P.fft2(pr, pi, n, true);\n389       const pre = new Float64Array(n * n), pim = new Float64Array(n * n);\n390       let ps = 0;\n391       for (let i = 0; i < n * n; i++) { pre[i] = pr[i] * pr[i] + pi[i] * pi[i]; ps += pre[i]; }\n392       if (ps === 0) { pre[0] = 1; ps = 1; }\n393       for (let i = 0; i < n * n; i++) pre[i] /= ps;\n394       P.fft2(pre, pim, n);\n395       let src;\n396       if (type === 'ABF') src = maps.phase;\n397       else {\n398         // collection angles scale as 1/L: a longer true camera length than nominal means smaller angles\n399         const f = clamp((S.detIn / S.profile.camLCal / S.alpha - 1) / 2, 0, 1);\n400         let mh = 0, ml = 0;\n401         for (let i = 0; i < n * n; i++) { if (maps.zHi[i] > mh) mh = maps.zHi[i]; if (maps.zLo[i] > ml) ml = maps.zLo[i]; }\n402         src = new Float32Array(n * n);\n403         for (let i = 0; i < n * n; i++) src[i] = (1 - f) * (maps.zLo[i] / (ml || 1)) + f * (maps.zHi[i] / (mh || 1));\n404       }\n405       const sr = Float64Array.from(src), si = new Float64Array(n * n);\n406       P.fft2(sr, si, n);\n407       for (let i = 0; i < n * n; i++) {\n408         const a1 = sr[i], b1 = si[i], a2 = pre[i], b2 = pim[i];\n409         sr[i] = a1 * a2 - b1 * b2; si[i] = a1 * b2 + b1 * a2;\n410       }\n411       P.fft2(sr, si, n, true);\n412       img = new Float32Array(n * n);\n413       let mx = 0;\n414       for (let i = 0; i < n * n; i++) if (sr[i] > mx) mx = sr[i];\n415       for (let i = 0; i < n * n; i++) img[i] = type === 'ABF' ? 1 - 0.55 * (sr[i] / (mx || 1)) : Math.max(0, sr[i]);\n416     }\n417     // finite effective source size (~0.7 Å FWHM) blurs every real STEM image a little\n418     blur(img, n, S.profile.sourceSize / 2.355 / dx);\n419     this.liquidSTEM(img, n, dx);\n420     this.scanDrift(img, n, dx);\n421     this.scanDistort(img, n);\n422     this.stemImg = { img: cropArr(img, n, c), c, dx, type };\n423     this.gasContrast(this.stemImg.img);\n424     this._stemPass = this.frameNoise;\n425     this.main = { arr: this.stemImg.img, w: c, h: c };\n426   }\n427 \n428   computeDiff() {\n429     const S = this.S, n = 512, dx = 0.25, spec = this.spec, lam = this.lam;"
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_0137ueco7ACQnyob5WA8a1gm",
+      "request": {
+        "file": "js/sim.js",
+        "start": 236,
+        "count": 40,
+        "why": "TEM envelope use of focal spread for convention",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "236       this.mapCache.set(key, m);\n237       if (this.mapCache.size > 8) this.mapCache.delete(this.mapCache.keys().next().value);\n238     }\n239     return m;\n240   }\n241 \n242   // ------------------------------------------------------------ coherent imaging core\n243   // Objective-lens transfer function applied to the exit wave: returns the complex image wave.\n244   // `df` (Å) overrides the current defocus (focal series); `exit` reuses a precomputed exit wave.\n245   lensWave(maps, { apK = Infinity, apCenter = [0, 0], envelopes = true, df: dfA, exit, zpp = false } = {}) {\n246     const n = maps.n, dx = maps.dx, lam = this.lam, df = dfA ?? this.dfA(), Cs = this.CsA(), ab = this.abA();\n247     const ex = exit ?? P.transmission(maps.phase, this.S.kV);\n248     const re = Float64Array.from(ex.re), im = Float64Array.from(ex.im);\n249     P.fft2(re, im, n);\n250     const D = this.focalSpread(), ac = this.convTEM();\n251     for (let y = 0; y < n; y++) {\n252       const ky = P.freq(y, n, dx);\n253       for (let x = 0; x < n; x++) {\n254         const kx = P.freq(x, n, dx), i = y * n + x;\n255         const k2 = kx * kx + ky * ky;\n256         const ax = kx - apCenter[0], ay = ky - apCenter[1];\n257         if (ax * ax + ay * ay > apK * apK) { re[i] = 0; im[i] = 0; continue; }\n258         let H = 1;\n259         if (envelopes) {\n260           const k = Math.sqrt(k2);\n261           const Et = Math.exp(-0.5 * Math.PI * Math.PI * lam * lam * D * D * k2 * k2);\n262           const g = df * lam * k + Cs * lam * lam * lam * k * k2;\n263           const Es = Math.exp(-Math.pow((Math.PI * ac) / lam, 2) * g * g);\n264           H = Et * Es;\n265         }\n266         let c = P.chiFull(kx, ky, lam, df, Cs, ab);\n267         // Zernike plate: the unscattered beam (through the hole) is retarded by π/2 relative to the scattered\n268         // waves, which turns the phase shift into negative (dark-protein) contrast at focus: transfer −cos χ\n269         if (zpp) c += (Math.PI / 2) * clamp((ZPP_CUTON - Math.sqrt(k2)) / (0.4 * ZPP_CUTON) + 0.5, 0, 1);\n270         const cc = Math.cos(c), ss = Math.sin(c);\n271         const a = re[i], b = im[i];\n272         re[i] = H * (a * cc + b * ss);\n273         im[i] = H * (b * cc - a * ss);\n274       }\n275     }"
+      }
+    },
+    {
+      "round": 4,
+      "tool_id": "toolu_01U6pPq1BzHZKSMKsRtzfgtc",
+      "request": {
+        "query": "chiFull",
+        "why": "Find all probe/aberration-phase builders (Ronchigram, 4D-STEM, multislice) and the defocus sign convention",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/calibrate.js:109     for (let i = 0; i < n; i++) { const m = -Math.cos(2 * P.chiFull(kx[i], ky[i], lam, df, CsA, a)); s += Dn[i] * m; m2 += m * m; sm += m; }",
+          "js/calibrate.js:180     const m = -Math.cos(2 * P.chiFull(kx[i], ky[i], lam, best.df, CsA, a));",
+          "js/calibrate.js:194     model[i] = r < rmin ? 0 : -Math.cos(2 * P.chiFull((x - c) * dk, (y - c) * dk, lam, best.df, CsA, a));",
+          "js/holography.js:54       const c = P.chiFull(kx, ky, lam, df, Cs, ab);",
+          "js/holography.js:138           const cc = P.chiFull(fx / L, fy / L, lam, df, Cs, ab), cs = Math.cos(cc), sn = Math.sin(cc);",
+          "js/physics.js:83 export function chiFull(kx, ky, lam, C1, C3, ab) {",
+          "js/scenarios.js:68         err = Math.max(err, Math.abs(P.chiFull(kx, ky, lam, df, Cs, ab) - P.chiFull(kx, ky, lam, dfT, Cs, null)));",
+          "js/sim.js:266         let c = P.chiFull(kx, ky, lam, df, Cs, ab);",
+          "js/sim.js:335         const c = P.chiFull(kx, ky, lam, df, Cs, ab);",
+          "js/sim.js:384           const ch = P.chiFull(kx, ky, lam, df, Cs, ab);",
+          "js/sim.js:658         const c = P.chiFull(kx, ky, lam, df, Cs, ab);",
+          "js/techniques.js:62         const c = P.chiFull(kx, ky, lam, df, Cs, ab);"
+        ]
+      }
+    },
+    {
+      "round": 4,
+      "tool_id": "toolu_01EQpXp5JgTkk7qhRxX8Em8d",
+      "request": {
+        "query": "computeProbe",
+        "why": "Find callers of computeProbe",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/sim.js:326   computeProbe() {",
+          "js/sim.js:1231     if (this.stale.probe) this.computeProbe();",
+          "js/sim.js:1739     if (this.stale.probe && needsProbe(m)) { this.computeProbe(); this.stale.probe = 0; }"
+        ]
+      }
+    },
+    {
+      "round": 4,
+      "tool_id": "toolu_01P6N5iqMzUqMT7UK756G3mM",
+      "request": {
+        "query": "alpha()",
+        "why": "Confirm units of alpha() and its definition",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/abtem.js:45   if (probe) optics.semiangle_mrad = sim.alpha() * 1000;",
+          "js/scene3d.js:645       const aS = clamp((sim.alpha() * 1000) / 22, 0.3, 1.6);",
+          "js/sim.js:178   alpha() {",
+          "js/sim.js:327     const n = 128, dx = 0.1, lam = this.lam, a = this.alpha(), kAp = a / lam;",
+          "js/sim.js:368     const S = this.S, n = 256, c = 224, dx = this.fovA() / c, lam = this.lam, a = this.alpha();",
+          "js/techniques.js:244       const W = 256, a0 = sim.alpha(), span = a0 * 1.3, out = new Float32Array(W * W);",
+          "js/techniques.js:250     const L = this.lists(), lac = S.cbedKind === 'lacbed', a = sim.alpha();",
+          "js/techniques.js:342     const sim = this.sim, lam = sim.lam, a = sim.alpha(), R = rotated[gi];"
+        ]
+      }
+    },
+    {
+      "round": 5,
+      "tool_id": "toolu_01LtxnyfmbU3D2DRwWXX9X2k",
+      "request": {
+        "file": "js/physics.js",
+        "start": 70,
+        "count": 30,
+        "why": "chiFull convention",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "70 \n71 // ---------------------------------------------------------------- FFT\n72 // one implementation, shared with the compute kernels (main thread, worker and Node)\n73 import { fft2 } from './kernels.js';\n74 export { fft2 };\n75 export const freq = (i, n, dx) => (i < n / 2 ? i : i - n) / (n * dx);\n76 \n77 // Aberration phase χ(k): defocus (negative = underfocus) and spherical aberration.\n78 export const chi = (k2, lam, df, Cs) => Math.PI * lam * df * k2 + 0.5 * Math.PI * Cs * lam * lam * lam * k2 * k2;\n79 \n80 // Full axial aberration function (Krivanek/Haider notation) in Å, angles in degrees:\n81 // χ(θ,φ) = 2π/λ [ ½θ²(C1 + A1 cos2(φ−φ11)) + ⅓θ³(A2 cos3(φ−φ22) + 3B2 cos(φ−φ21)) + ¼θ⁴(C3 + A3 cos4(φ−φ33)) ]\n82 const DEG = Math.PI / 180;\n83 export function chiFull(kx, ky, lam, C1, C3, ab) {\n84   const t2 = lam * lam * (kx * kx + ky * ky);\n85   if (!ab) return (2 * Math.PI / lam) * (0.5 * t2 * C1 + 0.25 * t2 * t2 * C3);\n86   const th = Math.sqrt(t2), ph = Math.atan2(ky, kx);\n87   const v = 0.5 * t2 * (C1 + ab.A1 * Math.cos(2 * (ph - ab.A1a * DEG)))\n88     + (th * t2 / 3) * (ab.A2 * Math.cos(3 * (ph - ab.A2a * DEG)) + 3 * ab.B2 * Math.cos(ph - ab.B2a * DEG))\n89     + 0.25 * t2 * t2 * (C3 + ab.A3 * Math.cos(4 * (ph - ab.A3a * DEG)));\n90   return (2 * Math.PI / lam) * v;\n91 }\n92 // Same, taking the scattering angle directly (θ in rad, φ in rad).\n93 export function chiAngle(th, ph, lam, C1, C3, ab) {\n94   const t2 = th * th;\n95   const v = 0.5 * t2 * (C1 + ab.A1 * Math.cos(2 * (ph - ab.A1a * DEG)))\n96     + (th * t2 / 3) * (ab.A2 * Math.cos(3 * (ph - ab.A2a * DEG)) + 3 * ab.B2 * Math.cos(ph - ab.B2a * DEG))\n97     + 0.25 * t2 * t2 * (C3 + ab.A3 * Math.cos(4 * (ph - ab.A3a * DEG)));\n98   return (2 * Math.PI / lam) * v;\n99 }"
+      }
+    },
+    {
+      "round": 5,
+      "tool_id": "toolu_01L8DXDxe8FoqpMzWg7q9i6n",
+      "request": {
+        "query": "stale.probe",
+        "why": "Check invalidation of the probe cache when profile (dE, Cc) changes",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/ops.js:86   sim.stale.probe = 1;",
+          "js/sim.js:1231     if (this.stale.probe) this.computeProbe();",
+          "js/sim.js:1739     if (this.stale.probe && needsProbe(m)) { this.computeProbe(); this.stale.probe = 0; }"
+        ]
+      }
+    },
+    {
+      "round": 5,
+      "tool_id": "toolu_01XstkeNYVyF4Mfhk5rLMsLD",
+      "request": {
+        "query": "probe:",
+        "why": "Find stale dependency table for probe",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/gpu.js:51 @group(0) @binding(1) var<storage, read> probe: array<vec2f>;",
+          "js/lorentz.js:247     // the probe: diffraction-limited spot of the Lorentz-mode aperture (FWHM ≈ 0.51 λ/α)",
+          "js/main.js:115   checkResources({ probe: true }); // the panel looks for compute connectors on this computer only when opened",
+          "js/main.js:147 erySelector('#statRecheck')?.addEventListener('click', () => { renderStatus(true); checkResources({ probe: true }); });",
+          "js/ops.js:68     S.corrector = S.profile.corrector; S.dfFam = { tem: -4, probe: 0 }; S.df = S.dfFam[fam(S.mode)];",
+          "js/ops.js:107   // the EELS probe: a spectrum-image pixel [i, j], or null for the whole field",
+          "js/registry.js:27 WBP / SIRT', group: '3D & Cryo Reconstruction', family: 'probe', caps: ['image', 'tilt-series'], ownProbe: true },",
+          "js/registry.js:31 nduction maps', group: 'Optics & Fields', family: 'probe', key: '=', caps: ['scan', 'magnetic'], ownProbe: true },",
+          "js/scripting.js:50   eels_current_pA: 'probe current', eels_exposure_s: 'exposure per readout', eels_probe: '[i, j] spectrum-image pixel (0–127), or None for the whole field',",
+          "js/sim.js:127     this.stale = { tem: 1, stem: 1, diff: 1, fd: 1, vimg: 1, si: 1, eels: 1, probe: 1 };",
+          "js/specimage.js:6 //   EDS  is linear in the atoms under the probe: each element contributes its X-ray lines (yield × detector",
+          "js/specview.js:98   // overlays in the beam's frame: { mode, family ('tem'|'probe'), fov_A, scan_A, probe: [x, y] Å, slices, tiltX, tiltY, zone, label }",
+          "js/state.js:11   kV: 200, dose: 400, df: 0, dfFam: { tem: -4, probe: 0 }, corrector: true, csUnc: 1.2, csCor: 5,"
+        ]
+      }
+    },
+    {
+      "round": 5,
+      "tool_id": "toolu_01BcRbRAvjQtsvgXo92LnFyW",
+      "request": {
+        "file": "js/sim.js",
+        "start": 172,
+        "count": 14,
+        "why": "alpha() definition/units",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "172     const H = HOLDERS[this.S.holder] ?? HOLDERS.room, t = (this.clock || 0) - (this.kickT || 0);\n173     return H.base + (this.kick || 0) * Math.exp(-t / H.tau) + (this.rampDrift || 0); // + thermal drift while a temperature ramp runs (insitu.js)\n174   }\n175   // a disturbance adds to whatever drift is left; a new holder (replace) starts settling from scratch\n176   kickDrift(v, replace = false) { this.kick = (replace ? 0 : this.driftSpeed() - (HOLDERS[this.S.holder]?.base ?? 0)) + v; this.kickT = this.clock || 0; }\n177   driftDir() { return [Math.cos(0.6), Math.sin(0.6)]; }\n178   alpha() {\n179     const S = this.S;\n180     return ({ '4d': S.alpha4d, ronch: S.ronchAp, cbed: S.cbedKind === 'lacbed' ? S.alphaLA : S.alphaCB }[S.mode] ?? S.alpha) * 1e-3;\n181   }\n182   // residual axial aberrations from the corrector, in Å (A1, B2, A2 in nm; A3 in µm)\n183   abA() {\n184     const a = this.S.ab, m = this.S.mis;\n185     if (!m) return { A1: a.A1 * 10, A1a: a.A1a, B2: a.B2 * 10, B2a: a.B2a, A2: a.A2 * 10, A2a: a.A2a, A3: a.A3 * 1e4, A3a: a.A3a };"
+      }
+    },
+    {
+      "round": 6,
+      "tool_id": "toolu_01HFkcSRU3KoCbDsDxAUAUm3",
+      "request": {
+        "file": "js/ops.js",
+        "start": 60,
+        "count": 32,
+        "why": "Check when probe cache is invalidated (profile changes must invalidate the probe)",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "60     Object.assign(S, { holder: 'ln2', tempSet: 90, kV: 300, dose: 30, thick: 30, corrector: false, csUnc: S.profile.CsUnc, objAp: 'none', camL: 2000 });\n61     S.dfFam.tem = -1500; S.dfFam.probe = +(P.probeDefocus(S.profile.CsUnc * 1e7, P.wavelength(300)) / 10).toFixed(1);\n62     S.alpha = Math.min(S.alpha, 10);\n63     S.df = S.dfFam[fam(S.mode)];\n64     sim.newGrid(); // fresh vitreous ice; a freshly inserted cryo holder drifts at first\n65     if (P.SPECIMENS[v].particle) { S.thick = 40; S.spaSample = P.SPECIMENS[v].particle; } // one particle in thin ice; single-particle analysis follows it\n66   } else if (S.dose < 20) S.dose = 400;\n67   if (!P.SPECIMENS[v]?.bio && P.SPECIMENS[prevSpec]?.bio) {\n68     S.corrector = S.profile.corrector; S.dfFam = { tem: -4, probe: 0 }; S.df = S.dfFam[fam(S.mode)];\n69     if (S.corrector) S.alpha = 22;\n70   }\n71   if (prevSpec === 'hesi' && v !== 'hesi') { const [lo, hi] = dfLimits(S); S.df = clamp(S.df, lo, hi); S.dfFam[fam(S.mode)] = S.df; }\n72   sim.freshArea();\n73   resetVdet(S, sim);\n74   sim.invalidate('spec');\n75 }\n76 \n77 export function modeState(S, sim, m) {\n78   if (m === S.mode) return false;\n79   S.mode = m;\n80   S.df = S.dfFam[fam(m)];\n81   const L = tiltLimit(S);\n82   if (Math.abs(S.tiltX) > L || Math.abs(S.tiltY) > L) { S.tiltX = clamp(S.tiltX, -L, L); S.tiltY = clamp(S.tiltY, -L, L); sim.invalidate('tilt'); }\n83   S.fdSel = -1;\n84   if (m === 'eds' || m === 'eels' || m === 'ilh') { if (sim.single) sim.startSingle(false); }\n85   sim.invalidate('mode');\n86   sim.stale.probe = 1;\n87   if (sim.single) sim.startSingle(true);\n88   return true;\n89 }\n90 \n91 // Lorentz settings (lorentz.js): numeric ranges [min, max, decimals] and the allowed values of the choices"
+      }
+    },
+    {
+      "round": 6,
+      "tool_id": "toolu_016TWoUYn4gszZVgW64Nt9S2",
+      "request": {
+        "file": "js/sim.js",
+        "start": 1722,
+        "count": 30,
+        "why": "See update loop and how stale flags drive recompute",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "1722       M.meta.push({ frame: M.k, t: +(M.k * p.dt).toFixed(6), T_K: this.temp(), ...env, drift_A: [this.driftPos[0] - M.drift0[0], this.driftPos[1] - M.drift0[1]], drift_speed_A_s: this.driftSpeed(),\n1723         ...(this.biasSt?.op ? { V_specimen: this.biasSt.op.Vspec, I_A: this.biasSt.op.I } : {}),\n1724         obs: OBS.read(S.expObs?.length ? S.expObs : OBS.suggested(S), this, S) }); // the design's observables (observables.js)\n1725     }\n1726     M.k++;\n1727     if (M.k >= p.frames) this.stopMovie();\n1728   }\n1729 \n1730   update(dt, live = false) {\n1731     if (syncCalibration(this.S)) this.invalidate('env'); // the kinetics follow the session's calibration profile\n1732     const rec = this.movie?.rec && !this.S.paused;\n1733     if (rec) dt = this.movieBefore() / (this.S.speed || 1);\n1734     this.sputter(dt);\n1735     this.radiolysis(dt, live);\n1736     this.thermalStep(dt);\n1737     this.zlpStep(dt);\n1738     const S = this.S, m = S.mode;\n1739     if (this.stale.probe && needsProbe(m)) { this.computeProbe(); this.stale.probe = 0; }\n1740     if (m === 'tem' && this.stale.tem) { this.computeTEM(); this.stale.tem = 0; this.version++; }\n1741     if (m === 'stem' && this.stale.stem) {\n1742       const soft = this._soft; // beam damage: keep scanning, like a live instrument\n1743       const pass = this._stemPass;\n1744       this.computeSTEM(); this.stale.stem = 0;\n1745       if (soft) this._stemPass = pass; else this.raster = 0;\n1746       this.version++;\n1747     }\n1748     this._soft = false;\n1749     if (m === 'diff') {\n1750       if (this.stale.diff) { this.computeDiff(); this.stale.diff = 0; this.version++; }\n1751       else if (this.diffDisp && this._camL !== `${this.camLTrue()}|${this.lam}|${S.profile.ellip}|${S.profile.ellipAng}`) { this.resampleDiff(); this.version++; }"
+      }
+    },
+    {
+      "round": 6,
+      "tool_id": "toolu_01DJADtr6XQNJ9PonFm7zd3j",
+      "request": {
+        "file": "js/sim.js",
+        "start": 640,
+        "count": 40,
+        "why": "Other probe-forming path (Ronchigram / 4D-STEM) near line 658",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "640     const K = 3, thickA = this.spec.fixedT ?? S.thick * 10, dz = thickA / K;\n641     const slices = [];\n642     if (this.spec.filmOnly) {\n643       const top = this.maps({ n: gridN, dx, part: 'cryst' }), bot = this.maps({ n: gridN, dx, part: 'amorph' });\n644       for (let k = 0; k < K; k++) slices.push(P.transmission((k < K / 2 ? top : bot).phase, S.kV, 2 / K));\n645     } else {\n646       const all = this.maps({ n: gridN, dx }), t = P.transmission(all.phase, S.kV, 1 / K);\n647       for (let k = 0; k < K; k++) slices.push(t);\n648     }\n649     const { re, im } = slices[0];\n650     const prop = this.fresnel(n4, dx, lam, dz);\n651     const kAp = (S.alpha4d * 1e-3) / lam, df = this.dfA(), Cs = this.CsA(), ab = this.abA();\n652     const pr = new Float64Array(n4 * n4), pi = new Float64Array(n4 * n4);\n653     for (let y = 0; y < n4; y++)\n654       for (let x = 0; x < n4; x++) {\n655         const kx = P.freq(x, n4, dx), ky = P.freq(y, n4, dx), k2 = kx * kx + ky * ky;\n656         const A = clamp((kAp - Math.sqrt(k2)) * n4 * dx + 0.5, 0, 1);\n657         if (!A) continue;\n658         const c = P.chiFull(kx, ky, lam, df, Cs, ab);\n659         pr[y * n4 + x] = A * Math.cos(-c); pi[y * n4 + x] = A * Math.sin(-c);\n660       }\n661     P.fft2(pr, pi, n4, true);\n662     const sr = new Float64Array(n4 * n4), si = new Float64Array(n4 * n4);\n663     let ps = 0;\n664     for (let y = 0; y < n4; y++)\n665       for (let x = 0; x < n4; x++) {\n666         const i = y * n4 + x, j = ((y + n4 / 2) % n4) * n4 + ((x + n4 / 2) % n4);\n667         sr[j] = pr[i]; si[j] = pi[i]; ps += pr[i] * pr[i] + pi[i] * pi[i];\n668       }\n669     const nrm = 1 / Math.sqrt(ps || 1);\n670     for (let i = 0; i < n4 * n4; i++) { sr[i] *= nrm; si[i] *= nrm; }\n671     this.fd = {\n672       N, n4, dx, scan, step, gridN, re, im, pr: sr, pi: si, lam, K, dz, slices, prop,\n673       data: new Float32Array(N * N * n4 * n4), done: 0, dk: 1 / (n4 * dx),\n674       mradPx: (lam * 1000) / (n4 * dx),\n675       wr: new Float64Array(n4 * n4), wi: new Float64Array(n4 * n4),\n676       vimg: new Float32Array(N * N), comX: new Float32Array(N * N), comY: new Float32Array(N * N), vDone: 0,\n677     };\n678     this.fd.geom = { N, n4, gridN, dx, step, scan, K, dz };\n679     // the scan runs on the compute backend (compute.js): inline, or in a worker in the exhibit"
+      }
+    },
+    {
+      "round": 7,
+      "tool_id": "toolu_01FuQMgeMf7SymBGUHTtGf9x",
+      "request": {
+        "query": "invalidate(what",
+        "why": "Find invalidate definition to verify the probe gets recomputed on profile change",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": []
+      }
+    },
+    {
+      "round": 7,
+      "tool_id": "toolu_01WrUAGFUShorQPVWaxtSSTk",
+      "request": {
+        "query": "invalidate(",
+        "why": "Find invalidate definition and profile-change invalidation",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/main.js:207 calSel').addEventListener('change', (e) => { S.calib = e.target.value; ICAL.syncCalibration(S); sim.invalidate('env'); refreshControls(); });",
+          "js/main.js:211 a temview-calibration profile'); S.calibProfile = o; S.calib = 'user'; ICAL.syncCalibration(S); sim.invalidate('env'); el.dataset.sig = ''; refreshControls(); voice.flash(`<b>Calibration loaded</b><p>${escH(o.name)}: ${Object.keys(o.params).length} parameters.</p>`, 4000); }",
+          "js/main.js:229         S.calibProfile = profile; S.calib = 'user'; ICAL.syncCalibration(S); sim.invalidate('env');",
+          "js/main.js:466 : () => S.clarity === 'real', toggle: () => { S.clarity = S.clarity === 'edu' ? 'real' : 'edu'; sim.invalidate('clarity'); refreshControls(); explainChange('clarity'); } },",
+          "js/main.js:902         if (c.ab) { S.ab[c.slider] = +v; sim.invalidate('ab'); refreshControls(); explainChange('ab'); return; }",
+          "js/main.js:906           sim.invalidate('ab'); refreshControls(); explainChange('ab'); return;",
+          "js/main.js:1100   sim.invalidate('stage');",
+          "js/main.js:1155   if (id === 'zone') { S.tiltX = 0; S.tiltY = 0; sim.invalidate('tilt'); refreshControls(); explainChange('tilt'); }",
+          "js/main.js:1159   if (id === 'refocus') { sim.invalidate('series'); explainChange('series'); }",
+          "js/main.js:1160   if (id === 'newGrid') { sim.newGrid(); sim.invalidate('spec'); refreshControls(); explainChange('newGrid'); }",
+          "js/main.js:1181     sim.invalidate('magnet'); explainChange('lorReset');",
+          "js/main.js:1192   if (id === 'eelsWhole') { S.eelsPx = null; sim.invalidate('eelsPx'); return; }",
+          "js/main.js:1200     if (id === 'libChip') { S.cx = S.cy = ((n - 1) / 2) * ML.LIB.pitch_um * 1e4; sim.invalidate('stage'); set('fov', fovMax(S), 'fov'); refreshControls(); explainChange('stage'); }",
+          "js/main.js:1202   if (id === 'fresh') { S.cx += 6 * (Math.random() - 0.5); sim.freshArea(); sim.invalidate('stage'); explainChange('fresh'); }",
+          "js/main.js:1210     sim.invalidate('ab'); refreshControls(); explainChange('scramble');",
+          "js/main.js:1265       sim.invalidate('ab'); refreshControls();",
+          "js/main.js:1347   setRaw: (k, v, inv) => { S[k] = v; if (k === 'df') S.dfFam[fam(S.mode)] = v; sim.invalidate(inv); },",
+          "js/main.js:1348   moveStage: (dx, dy) => { S.cx += dx; S.cy += dy; sim.invalidate('stage'); },",
+          "js/main.js:1356     else if (k === 'clarity') { S.clarity = S.clarity === 'edu' ? 'real' : 'edu'; sim.invalidate('clarity'); refreshControls(); explainChange('clarity'); }",
+          "js/main.js:1396       else if (op.k === 'clarity' && ['edu', 'real'].includes(op.v)) { S.clarity = op.v; sim.invalidate('clarity'); refreshControls(); explainChange('clarity'); }",
+          "js/main.js:1426       sim.invalidate('ab'); refreshControls(); explainChange('ab');",
+          "js/main.js:1493   invalidateAll: () => { sim.invalidate('all'); refreshControls(); renderInfo(); },"
+        ]
+      }
+    },
+    {
+      "round": 8,
+      "tool_id": "toolu_01SBmnxdcopUbAKnFcfWBXYJ",
+      "request": {
+        "query": "  invalidate(",
+        "why": "Locate the method definition in sim.js",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/main.js:207 calSel').addEventListener('change', (e) => { S.calib = e.target.value; ICAL.syncCalibration(S); sim.invalidate('env'); refreshControls(); });",
+          "js/main.js:211 a temview-calibration profile'); S.calibProfile = o; S.calib = 'user'; ICAL.syncCalibration(S); sim.invalidate('env'); el.dataset.sig = ''; refreshControls(); voice.flash(`<b>Calibration loaded</b><p>${escH(o.name)}: ${Object.keys(o.params).length} parameters.</p>`, 4000); }",
+          "js/main.js:229         S.calibProfile = profile; S.calib = 'user'; ICAL.syncCalibration(S); sim.invalidate('env');",
+          "js/main.js:466 : () => S.clarity === 'real', toggle: () => { S.clarity = S.clarity === 'edu' ? 'real' : 'edu'; sim.invalidate('clarity'); refreshControls(); explainChange('clarity'); } },",
+          "js/main.js:902         if (c.ab) { S.ab[c.slider] = +v; sim.invalidate('ab'); refreshControls(); explainChange('ab'); return; }",
+          "js/main.js:906           sim.invalidate('ab'); refreshControls(); explainChange('ab'); return;",
+          "js/main.js:1100   sim.invalidate('stage');",
+          "js/main.js:1155   if (id === 'zone') { S.tiltX = 0; S.tiltY = 0; sim.invalidate('tilt'); refreshControls(); explainChange('tilt'); }",
+          "js/main.js:1159   if (id === 'refocus') { sim.invalidate('series'); explainChange('series'); }",
+          "js/main.js:1160   if (id === 'newGrid') { sim.newGrid(); sim.invalidate('spec'); refreshControls(); explainChange('newGrid'); }",
+          "js/main.js:1181     sim.invalidate('magnet'); explainChange('lorReset');",
+          "js/main.js:1192   if (id === 'eelsWhole') { S.eelsPx = null; sim.invalidate('eelsPx'); return; }",
+          "js/main.js:1200     if (id === 'libChip') { S.cx = S.cy = ((n - 1) / 2) * ML.LIB.pitch_um * 1e4; sim.invalidate('stage'); set('fov', fovMax(S), 'fov'); refreshControls(); explainChange('stage'); }",
+          "js/main.js:1202   if (id === 'fresh') { S.cx += 6 * (Math.random() - 0.5); sim.freshArea(); sim.invalidate('stage'); explainChange('fresh'); }",
+          "js/main.js:1210     sim.invalidate('ab'); refreshControls(); explainChange('scramble');",
+          "js/main.js:1265       sim.invalidate('ab'); refreshControls();",
+          "js/main.js:1347   setRaw: (k, v, inv) => { S[k] = v; if (k === 'df') S.dfFam[fam(S.mode)] = v; sim.invalidate(inv); },",
+          "js/main.js:1348   moveStage: (dx, dy) => { S.cx += dx; S.cy += dy; sim.invalidate('stage'); },",
+          "js/main.js:1356     else if (k === 'clarity') { S.clarity = S.clarity === 'edu' ? 'real' : 'edu'; sim.invalidate('clarity'); refreshControls(); explainChange('clarity'); }",
+          "js/main.js:1396       else if (op.k === 'clarity' && ['edu', 'real'].includes(op.v)) { S.clarity = op.v; sim.invalidate('clarity'); refreshControls(); explainChange('clarity'); }",
+          "js/main.js:1426       sim.invalidate('ab'); refreshControls(); explainChange('ab');",
+          "js/main.js:1493   invalidateAll: () => { sim.invalidate('all'); refreshControls(); renderInfo(); },"
+        ]
+      }
+    },
+    {
+      "round": 8,
+      "tool_id": "toolu_01DrtBibHWH3Zf7d6LTjZrz6",
+      "request": {
+        "query": "needsProbe",
+        "why": "See which modes use the probe panel",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/registry.js:49 export const needsProbe = (id) => family(id) === 'probe' && !BY_ID[id]?.ownProbe;",
+          "js/sim.js:2 import { needsProbe } from './registry.js';",
+          "js/sim.js:1739     if (this.stale.probe && needsProbe(m)) { this.computeProbe(); this.stale.probe = 0; }"
+        ]
+      }
+    },
+    {
+      "round": 8,
+      "tool_id": "toolu_01WehxPUNdWmFZud5r1CYkei",
+      "request": {
+        "query": "probe.I",
+        "why": "See how the probe array is exported/displayed (normalisation by max)",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/export.js:21     if (sim.probe) { arrays.probe = A(sim.probe.I, [sim.probe.n, sim.probe.n], 'intensity'); cal.probe_pixel_A = sim.probe.dx; }"
+        ]
+      }
+    },
+    {
+      "round": 9,
+      "tool_id": "toolu_01UJmBhLkJXsB26FsYvhya9G",
+      "request": {
+        "query": "probe = 1",
+        "why": "Find where the probe cache is invalidated inside sim.js",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/ops.js:86   sim.stale.probe = 1;"
+        ]
+      }
+    },
+    {
+      "round": 9,
+      "tool_id": "toolu_01Xfy9bnrcX4SzVYUg5vgSkz",
+      "request": {
+        "query": "stale.stem = 1",
+        "why": "Find invalidate body",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": []
+      }
+    },
+    {
+      "round": 9,
+      "tool_id": "toolu_01ELmXq1M95vQz1T3cRLkzvs",
+      "request": {
+        "query": "this.stale",
+        "why": "Find invalidate body",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/holography.js:73   constructor(sim) { this.sim = sim; this.stale = true; this.disp = null; }",
+          "js/holography.js:76     this.stale = false;",
+          "js/holography.js:164   constructor(sim) { this.sim = sim; this.stale = true; this.st = null; }",
+          "js/holography.js:167     this.stale = false;",
+          "js/lorentz.js:159   constructor(sim) { this.sim = sim; this.stale = true; this.disp = null; }",
+          "js/lorentz.js:265     this.stale = false;",
+          "js/sim.js:127     this.stale = { tem: 1, stem: 1, diff: 1, fd: 1, vimg: 1, si: 1, eels: 1, probe: 1 };",
+          "js/sim.js:206     for (const k of map[key] ?? all) this.stale[k] = 1;",
+          "js/sim.js:698     this.stale.vimg = 1;",
+          "js/sim.js:710 d) { for (const t of [this.fdTask, this.ptyTask, this.msTask]) t?.cancel(); this.compute = backend; this.stale.fd = 1; this.pty = this.mpty = null; }",
+          "js/sim.js:1058     if (Math.abs(G.xi - xi0) > 0.01) this.stale.si = 1, this.stale.eels = 1;",
+          "js/sim.js:1085       this.oah.stale = true; this.lor.stale = true; this.stale.tem = 1;",
+          "js/sim.js:1231     if (this.stale.probe) this.computeProbe();",
+          "js/sim.js:1253     this.stale.eels = 1;",
+          "js/sim.js:1344   addInelasticComponents(list = []) { this.inelastic = list; this.stale.eels = 1; }",
+          "js/sim.js:1434     if (this.S.mode === 'eels' && (!this.eels || this.stale.eels)) { this.buildEELS(); this.stale.eels = 0; }",
+          "js/sim.js:1600     if (spec.beamSensitive) { spec.dmg = 0; spec.damageVer++; this.invalidate('damage'); this.stale.fd = 1; this.stale.si = 1; }",
+          "js/sim.js:1713     if (M.keep) { for (const k of ['tem', 'stem', 'diff']) this.stale[k] = 1; this.oah.stale = true; this.lor.stale = true; }",
+          "js/sim.js:1739     if (this.stale.probe && needsProbe(m)) { this.computeProbe(); this.stale.probe = 0; }",
+          "js/sim.js:1740     if (m === 'tem' && this.stale.tem) { this.computeTEM(); this.stale.tem = 0; this.version++; }",
+          "js/sim.js:1741     if (m === 'stem' && this.stale.stem) {",
+          "js/sim.js:1744       this.computeSTEM(); this.stale.stem = 0;"
+        ]
+      }
+    },
+    {
+      "round": 10,
+      "tool_id": "toolu_01B2Ynuo2teih3njUhuHTD4F",
+      "request": {
+        "file": "js/sim.js",
+        "start": 188,
+        "count": 24,
+        "why": "invalidate map: confirm whether profile changes invalidate the probe",
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "188     const [A1, A1a] = add(a.A1, a.A1a, 2, m.A1, 10), [B2, B2a] = add(a.B2, a.B2a, 1, m.B2, 10), [A2, A2a] = add(a.A2, a.A2a, 3, m.A2, 10), [A3, A3a] = add(a.A3, a.A3a, 4, m.A3, 1e4);\n189     return { A1, A1a, B2, B2a, A2, A2a, A3, A3a };\n190   }\n191 \n192   invalidate(key) {\n193     const all = ['tem', 'stem', 'diff', 'fd', 'vimg', 'si', 'eels', 'probe'];\n194     const map = {\n195       objAp: ['tem'], alpha: ['stem', 'fd', 'vimg', 'si', 'eels', 'probe'], det: ['stem'],\n196       sa: ['diff'], camL: ['diff'], beamStop: [], camera: [], vdet: ['vimg'], eelsWin: ['eels'], eelsRange: ['eels'], eelsDisp: ['eels'], eelsOffset: ['eels'], eelsExp: ['eels'], eelsExpLow: ['eels'], eelsCurrent: ['eels'], dualEels: ['eels'], bgsub: ['eels'],\n197       edMethod: [], edStart: [], edEnd: [], edSpeed: [], edFps: [], edStep: [], edExp: [], edDoseRate: [], edAxis: [], edMerge: [], edSlice: [], edLayer: [],\n198       pedOn: ['diff', 'fd', 'vimg'], pedPhi: ['diff', 'fd', 'vimg'], pedSteps: ['diff', 'fd', 'vimg'], pedDescan: ['diff', 'fd', 'vimg'],\n199       eelsSource: ['eels'], eelsBeta: ['eels'], eelsDet: ['eels'], eelsPx: ['eels'], eelsYScale: [], eelsFit: [], eelsPre: [], eelsDeconv: [], eelsLine: [],\n200       dose: ['si'], edsSel: [], mode: [], siN: [], siDwell: [], siCurrent: [], siView: [], siPx: [],\n201       // progressive beam damage: refresh images and patterns in place, but don't restart 4D scans or spectrum accumulation\n202       damage: ['tem', 'stem', 'diff', 'probe'],\n203       drift: ['tem', 'stem'],\n204       // temperature: the projected specimen changes (vibrations, expansion), so everything is recomputed\n205     };\n206     for (const k of map[key] ?? all) this.stale[k] = 1;\n207     if (key === 'spec') this.siAcq = null; // a recorded spectrum image belongs to the specimen it was taken on\n208     const view = ['siN', 'siDwell', 'siCurrent', 'siView', 'siPx', 'mode', 'edsSel', 'camera', 'beamStop', 'vdet', 'bgsub', 'eelsWin', 'eelsRange', 'eelsDisp', 'eelsOffset', 'eelsExp', 'eelsExpLow', 'eelsCurrent', 'dualEels', 'eelsSource', 'eelsBeta', 'eelsDet', 'eelsPx', 'eelsYScale', 'eelsFit', 'eelsPre', 'eelsDeconv', 'eelsLine', 'holoView', 'ilhView'];\n209     if (!view.includes(key)) { this.ronch.stale = true; this.cbed.stale = true; this.oah.stale = true; }\n210     // a focal series takes a while to record, so only restart it when the physics changes\n211     if (!view.includes(key) && !['damage', 'drift', 'speed', 'biprism', 'sbR', 'numCorr'].includes(key)) this.ilh.stale = true;"
+      }
+    },
+    {
+      "round": 11,
+      "tool_id": "toolu_0173eiRNa2i8jAJvkCegqXiM",
+      "request": {
+        "edits": [
+          {
+            "file": "js/sim.js",
+            "old": "  computeProbe() {\n    const n = 128, dx = 0.1, lam = this.lam, a = this.alpha(), kAp = a / lam;\n    const df = this.dfA(), Cs = this.CsA(), ab = this.abA();\n    const re = new Float64Array(n * n), im = new Float64Array(n * n);\n    for (let y = 0; y < n; y++)\n      for (let x = 0; x < n; x++) {\n        const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n        const A = clamp((kAp - Math.sqrt(k2)) / 0.03 + 0.5, 0, 1);\n        if (!A) continue;\n        const c = P.chiFull(kx, ky, lam, df, Cs, ab);\n        re[y * n + x] = A * Math.cos(-c);\n        im[y * n + x] = A * Math.sin(-c);\n      }\n    P.fft2(re, im, n, true);\n    const I = new Float32Array(n * n);",
+            "new": "  // Chromatic focal spread of the probe: electrons of different energy focus at different heights, so the probe is the\n  // incoherent average of coherent probes over a Gaussian defocus distribution of rms focalSpread() (the same quantity\n  // that drives the TEM temporal envelope). Returns [defocus offset (A), weight] pairs, weights summing to 1.\n  // The step resolves the Gaussian (<= 1 sigma) and the fastest defocus phase across the aperture, pi*alpha^2*d/lam\n  // (<= half a depth of focus lam/alpha^2), so the sum reproduces the envelope exp(-0.5(pi*lam*D)^2 (|q+k|^2-|q|^2)^2).\n  chromaticDefoci(a) {\n    const D = this.focalSpread(), lam = this.lam;\n    if (!(D > 1e-3)) return [[0, 1]];\n    let h = Math.min(D, (0.5 * lam) / Math.max(a * a, 1e-12));\n    let m = Math.ceil((3.5 * D) / h);\n    if (m > 160) { m = 160; h = (3.5 * D) / m; }\n    const out = [];\n    let s = 0;\n    for (let j = -m; j <= m; j++) { const d = j * h, w = Math.exp(-0.5 * (d / D) * (d / D)); out.push([d, w]); s += w; }\n    for (const o of out) o[1] /= s;\n    return out;\n  }\n\n  // Probe intensity on an n x n grid (origin at pixel 0, unnormalised), averaged over the chromatic defocus distribution.\n  // `edge` is the soft aperture edge width (1/A).\n  probeIntensity(n, dx, a, edge) {\n    const lam = this.lam, kAp = a / lam, df = this.dfA(), Cs = this.CsA(), ab = this.abA();\n    const idx = [], amp = [], c0 = [], c1 = [];\n    for (let y = 0; y < n; y++)\n      for (let x = 0; x < n; x++) {\n        const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n        const A = clamp((kAp - Math.sqrt(k2)) / edge + 0.5, 0, 1);\n        if (!A) continue;\n        idx.push(y * n + x); amp.push(A);\n        c0.push(P.chiFull(kx, ky, lam, df, Cs, ab)); c1.push(Math.PI * lam * k2); // d(chi)/d(defocus)\n      }\n    const re = new Float64Array(n * n), im = new Float64Array(n * n), I = new Float64Array(n * n);\n    for (const [d, w] of this.chromaticDefoci(a)) {\n      re.fill(0); im.fill(0);\n      for (let j = 0; j < idx.length; j++) {\n        const c = c0[j] + d * c1[j];\n        re[idx[j]] = amp[j] * Math.cos(-c);\n        im[idx[j]] = amp[j] * Math.sin(-c);\n      }\n      P.fft2(re, im, n, true);\n      for (let i = 0; i < n * n; i++) I[i] += w * (re[i] * re[i] + im[i] * im[i]);\n    }\n    return I;\n  }\n\n  computeProbe() {\n    const n = 128, dx = 0.1;\n    const J = this.probeIntensity(n, dx, this.alpha(), 0.03);\n    const I = new Float32Array(n * n);"
+          },
+          {
+            "file": "js/sim.js",
+            "old": "        I[j] = re[i] * re[i] + im[i] * im[i];\n        if (I[j] > mx) mx = I[j];",
+            "new": "        I[j] = J[i];\n        if (I[j] > mx) mx = I[j];"
+          },
+          {
+            "file": "js/sim.js",
+            "old": "      const kAp = a / lam, df = this.dfA(), Cs = this.CsA(), ab = this.abA();\n      const pr = new Float64Array(n * n), pi = new Float64Array(n * n);\n      for (let y = 0; y < n; y++)\n        for (let x = 0; x < n; x++) {\n          const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n          const A = clamp((kAp - Math.sqrt(k2)) * n * dx + 0.5, 0, 1);\n          if (!A) continue;\n          const ch = P.chiFull(kx, ky, lam, df, Cs, ab);\n          pr[y * n + x] = A * Math.cos(-ch);\n          pi[y * n + x] = A * Math.sin(-ch);\n        }\n      P.fft2(pr, pi, n, true);\n      const pre = new Float64Array(n * n), pim = new Float64Array(n * n);\n      let ps = 0;\n      for (let i = 0; i < n * n; i++) { pre[i] = pr[i] * pr[i] + pi[i] * pi[i]; ps += pre[i]; }\n      if (ps === 0) { pre[0] = 1; ps = 1; }\n      for (let i = 0; i < n * n; i++) pre[i] /= ps;\n      P.fft2(pre, pim, n);",
+            "new": "      // The probe includes the chromatic defocus average (probeIntensity); its transfer function is kept between\n      // frames that do not change the optics (damage, drift), since a large focal spread needs many defocus samples.\n      const key = [n, dx, lam, a, this.dfA(), this.CsA(), JSON.stringify(this.abA()), this.focalSpread()].join('|');\n      if (this._stemOTF?.key !== key) {\n        const pI = this.probeIntensity(n, dx, a, 1 / (n * dx)), pQ = new Float64Array(n * n);\n        let ps = 0;\n        for (let i = 0; i < n * n; i++) ps += pI[i];\n        if (ps === 0) { pI[0] = 1; ps = 1; }\n        for (let i = 0; i < n * n; i++) pI[i] /= ps;\n        P.fft2(pI, pQ, n);\n        this._stemOTF = { key, pre: pI, pim: pQ };\n      }\n      const { pre, pim } = this._stemOTF;"
+          }
+        ],
+        "root_cause": "js/sim.js computeSTEM (lines 376-394) and computeProbe (lines 326-347) build the STEM probe as a single coherent wave at one defocus, |FT{A(k)·exp(-iχ(k))}|². The profile's focal spread (focalSpread() = Cc·sqrt((σE/E)²+(σV/V)²+(2σI/I)²), used for the TEM temporal envelope at sim.js:250-261 and reported as optics.focal_spread_A) is never read on the probe path, so Cc and dE have no effect on the STEM transfer or the exported probe array.",
+        "why": "Make the probe an incoherent average of coherent probes over a Gaussian defocus distribution with rms focalSpread(), which is the physical definition of chromatic blur and is equivalent to the envelope exp(-½(πλΔ)²(|q+k|²-|q|²)²) on the STEM OTF. Sampling is adaptive (step ≤ 1σ and ≤ half a depth of focus λ/α², range ±3.5σ) so it stays accurate for both tiny and very large focal spreads; one shared helper feeds both the STEM image (HAADF/ADF/ABF convolution path) and the displayed/exported probe and its FWHM. With negligible focal spread the result reduces to the previous single-defocus probe. The STEM OTF is cached on its optical parameters so live rescans (damage/drift) do not repeat the defocus sum.",
+        "action": "apply_fix"
+      },
+      "result": {
+        "metric": 0.0014111913521612715,
+        "within_tolerance": true,
+        "independent": {
+          "after": "PASS",
+          "checks": {
+            "witness": {
+              "metric": 0.005600955733376215,
+              "passed": true
+            },
+            "control": {
+              "metric": 0.0004594407841050918,
+              "passed": true
+            }
+          }
+        },
+        "controls": {
+          "b0daa69e": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "4d863e45": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "640f304d": {
+            "passed": 9,
+            "indices": [
+              3,
+              4,
+              5,
+              9,
+              10,
+              11,
+              15,
+              16,
+              17
+            ]
+          },
+          "7be8b253": {
+            "passed": 9,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "86dc2a69": {
+            "passed": 8,
+            "indices": [
+              0,
+              1,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "00b9e378": {
+            "passed": 4,
+            "indices": [
+              8,
+              9,
+              10,
+              11
+            ]
+          },
+          "2f1ff8f1": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "a7dd62b7": {
+            "passed": 22,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              21,
+              22
+            ]
+          },
+          "e44e630d": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "3c1ad1b1": {
+            "passed": 7,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          }
+        },
+        "passed": true,
+        "diff": "--- a/js/sim.js\n+++ b/js/sim.js\n@@ -323,26 +323,60 @@\n   }\n \n   // Probe at fine sampling (for display and size readouts)\n-  computeProbe() {\n-    const n = 128, dx = 0.1, lam = this.lam, a = this.alpha(), kAp = a / lam;\n-    const df = this.dfA(), Cs = this.CsA(), ab = this.abA();\n-    const re = new Float64Array(n * n), im = new Float64Array(n * n);\n+  // Chromatic focal spread of the probe: electrons of different energy focus at different heights, so the probe is the\n+  // incoherent average of coherent probes over a Gaussian defocus distribution of rms focalSpread() (the same quantity\n+  // that drives the TEM temporal envelope). Returns [defocus offset (A), weight] pairs, weights summing to 1.\n+  // The step resolves the Gaussian (<= 1 sigma) and the fastest defocus phase across the aperture, pi*alpha^2*d/lam\n+  // (<= half a depth of focus lam/alpha^2), so the sum reproduces the envelope exp(-0.5(pi*lam*D)^2 (|q+k|^2-|q|^2)^2).\n+  chromaticDefoci(a) {\n+    const D = this.focalSpread(), lam = this.lam;\n+    if (!(D > 1e-3)) return [[0, 1]];\n+    let h = Math.min(D, (0.5 * lam) / Math.max(a * a, 1e-12));\n+    let m = Math.ceil((3.5 * D) / h);\n+    if (m > 160) { m = 160; h = (3.5 * D) / m; }\n+    const out = [];\n+    let s = 0;\n+    for (let j = -m; j <= m; j++) { const d = j * h, w = Math.exp(-0.5 * (d / D) * (d / D)); out.push([d, w]); s += w; }\n+    for (const o of out) o[1] /= s;\n+    return out;\n+  }\n+\n+  // Probe intensity on an n x n grid (origin at pixel 0, unnormalised), averaged over the chromatic defocus distribution.\n+  // `edge` is the soft aperture edge width (1/A).\n+  probeIntensity(n, dx, a, edge) {\n+    const lam = this.lam, kAp = a / lam, df = this.dfA(), Cs = this.CsA(), ab = this.abA();\n+    const idx = [], amp = [], c0 = [], c1 = [];\n     for (let y = 0; y < n; y++)\n       for (let x = 0; x < n; x++) {\n         const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n-        const A = clamp((kAp - Math.sqrt(k2)) / 0.03 + 0.5, 0, 1);\n+        const A = clamp((kAp - Math.sqrt(k2)) / edge + 0.5, 0, 1);\n         if (!A) continue;\n-        const c = P.chiFull(kx, ky, lam, df, Cs, ab);\n-        re[y * n + x] = A * Math.cos(-c);\n-        im[y * n + x] = A * Math.sin(-c);\n-      }\n-    P.fft2(re, im, n, true);\n+        idx.push(y * n + x); amp.push(A);\n+        c0.push(P.chiFull(kx, ky, lam, df, Cs, ab)); c1.push(Math.PI * lam * k2); // d(chi)/d(defocus)\n+      }\n+    const re = new Float64Array(n * n), im = new Float64Array(n * n), I = new Float64Array(n * n);\n+    for (const [d, w] of this.chromaticDefoci(a)) {\n+      re.fill(0); im.fill(0);\n+      for (let j = 0; j < idx.length; j++) {\n+        const c = c0[j] + d * c1[j];\n+        re[idx[j]] = amp[j] * Math.cos(-c);\n+        im[idx[j]] = amp[j] * Math.sin(-c);\n+      }\n+      P.fft2(re, im, n, true);\n+      for (let i = 0; i < n * n; i++) I[i] += w * (re[i] * re[i] + im[i] * im[i]);\n+    }\n+    return I;\n+  }\n+\n+  computeProbe() {\n+    const n = 128, dx = 0.1;\n+    const J = this.probeIntensity(n, dx, this.alpha(), 0.03);\n     const I = new Float32Array(n * n);\n     let mx = 0;\n     for (let y = 0; y < n; y++)\n       for (let x = 0; x < n; x++) {\n         const i = y * n + x, j = ((y + n / 2) % n) * n + ((x + n / 2) % n);\n-        I[j] = re[i] * re[i] + im[i] * im[i];\n+        I[j] = J[i];\n         if (I[j] > mx) mx = I[j];\n       }\n     // FWHM from the peak outward (average of four directions)\n@@ -374,24 +408,19 @@\n       img = this.lensImage(maps, { apK: a / lam });\n     } else {\n       // Probe intensity on this grid, then convolve with the scattering-power map.\n-      const kAp = a / lam, df = this.dfA(), Cs = this.CsA(), ab = this.abA();\n-      const pr = new Float64Array(n * n), pi = new Float64Array(n * n);\n-      for (let y = 0; y < n; y++)\n-        for (let x = 0; x < n; x++) {\n-          const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n-          const A = clamp((kAp - Math.sqrt(k2)) * n * dx + 0.5, 0, 1);\n-          if (!A) continue;\n-          const ch = P.chiFull(kx, ky, lam, df, Cs, ab);\n-          pr[y * n + x] = A * Math.cos(-ch);\n-          pi[y * n + x] = A * Math.sin(-ch);\n-        }\n-      P.fft2(pr, pi, n, true);\n-      const pre = new Float64Array(n * n), pim = new Float64Array(n * n);\n-      let ps = 0;\n-      for (let i = 0; i < n * n; i++) { pre[i] = pr[i] * pr[i] + pi[i] * pi[i]; ps += pre[i]; }\n-      if (ps === 0) { pre[0] = 1; ps = 1; }\n-      for (let i = 0; i < n * n; i++) pre[i] /= ps;\n-      P.fft2(pre, pim, n);\n+      // The probe includes the chromatic defocus average (probeIntensity); its transfer function is kept between\n+      // frames that do not change the optics (damage, drift), since a large focal spread needs many defocus samples.\n+      const key = [n, dx, lam, a, this.dfA(), this.CsA(), JSON.stringify(this.abA()), this.focalSpread()].join('|');\n+      if (this._stemOTF?.key !== key) {\n+        const pI = this.probeIntensity(n, dx, a, 1 / (n * dx)), pQ = new Float64Array(n * n);\n+        let ps = 0;\n+        for (let i = 0; i < n * n; i++) ps += pI[i];\n+        if (ps === 0) { pI[0] = 1; ps = 1; }\n+        for (let i = 0; i < n * n; i++) pI[i] /= ps;\n+        P.fft2(pI, pQ, n);\n+        this._stemOTF = { key, pre: pI, pim: pQ };\n+      }\n+      const { pre, pim } = this._stemOTF;\n       let src;\n       if (type === 'ABF') src = maps.phase;\n       else {\n"
+      }
+    }
+  ],
+  "attempts": 1,
+  "lock": "9ad9d7ad9ccb774d88c4c0c30a94d47c703727d2766b0d0237e71bf084c684b5",
+  "finished": true,
+  "sha256": "943fa7a0d7a78fa59a8ba00d2ac944d9b514c81ab0248c2589f95b1a7a4b61f7"
+}

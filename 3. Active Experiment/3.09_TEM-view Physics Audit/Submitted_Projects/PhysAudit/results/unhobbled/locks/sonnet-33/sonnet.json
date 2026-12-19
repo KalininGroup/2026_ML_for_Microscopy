@@ -1,0 +1,1251 @@
+{
+  "schema": "unhobbled-repair-v3",
+  "key": "sonnet-33",
+  "model": "claude-sonnet-5-5",
+  "instructions": "You are a scientific software engineer fixing a verified physics or calibration bug in the\nopen-source TEM-view electron microscope simulator (JavaScript, under `js/`).\n\nAn independent black-box audit and peer review have confirmed the discrepancy described in the user message.\nWorkflow:\n1. Use `search_simulator_code` and `read_simulator_file` to find the relevant calculation or export in `js/`.\n2. Diagnose the root cause (citing file and line numbers).\n3. Submit a minimal, general, physically justified edit via `apply_fix`. Each call tests your edit on a\n   clean copy of TEM-view against the finding's reproduction, the independent witness and null control,\n   and the simulator regression suite.\n4. You have up to 16 rounds and 3 patch attempts. Batch independent searches/reads when convenient.\n5. Stop after a passing patch, OR call `finish` if reading the code shows the optical behavior is\n   intentional and only documentation/metadata (or no code edit) is appropriate.",
+  "initial": "{\"bug_title\":\"Low-order Bragg spot intensities INCREASE with specimen temperature (Debye–Waller sign/normalisation error) in diff mode\",\"expected_vs_observed\":\"Au [001], diff mode, realistic=False, thickness 0.5/1/2/5 nm, CL 1000: integrated 200 spot (r<9 px) at 900 K vs 10 K gives ratio 1.196 (ln=+0.179), independent of thickness (so not dynamical). 220: ratio 1.045. Si [001]: 220 rises 13% from 15 K to 604 K while 440 falls 19% and 400 flat. Expected from I ∝ exp(-2B(T)s²): every allowed Bragg reflection weakens with T (Au 200: ln ratio ≈ -0.18, 220 ≈ -0.36). Magnitude of observed 200 change ≈ 2ΔB s² with the opposite sign; 220 change is not consistent either, suggesting a T-dependent renormalisation (total pattern sum and direct beam are constant in T) mixed with DW damping. Unresolved confound: spot sums also vary with sub-pixel spot position / camera length (varying CL 1000→1080 mm changes the 200 sum by +21% ≈ L²), so absolute intensity calibration is also questionable.\",\"impact\":\"A student heating a crystal would see low-order spots brighten instead of fade; temperature-based DW refinement/B-factor measurement would give wrong sign. Suggested fix: apply exp(-B(T)s²) to scattering amplitudes with the lost intensity going into TDS background, no global renormalisation of Bragg spots.\",\"measured_before_metric\":0.3586313415094061,\"reproduction_script\":\"\\nyy,xx=np.mgrid[0:256,0:256]\\na0=4.078\\ndef I200(T,h,th=2.0):\\n    tem.set(mode=\\\"diff\\\",realistic=False,specimen=\\\"au\\\",thickness_nm=th,zone_axis=[0,0,1],holder=h,temperature_K=T,camera_length_mm=1000)\\n    a=tem.acquire();p=np.array(a.arrays['pattern'],float);kp=a.meta['calibration']['k_per_px_invA']\\n    cx=127.5+2/(kp*a0)\\n    return p[np.hypot(xx-cx,yy-127.5)<9].sum()\\nr=np.log(I200(900,'heat')/I200(10,'lhe'))\\nprint(r)\\nmetric=r+0.18\\n\",\"reproduction_stdout\":\"0.17863134150940613\\n\",\"tolerance\":0.1}",
+  "tools": [
+    {
+      "name": "search_simulator_code",
+      "description": "Case-insensitive literal search across JavaScript files under js/.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "read_simulator_file",
+      "description": "Read lines from a JavaScript file under js/ (1-based start line, up to 55 lines).",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "start": {
+            "type": "integer"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "start",
+          "count",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "apply_fix",
+      "description": "Apply 1-12 exact text replacements to js/ files and run the physical validation and regression suite.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "edits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "old": {
+                  "type": "string"
+                },
+                "new": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "old",
+                "new"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "root_cause": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "edits",
+          "root_cause",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "finish",
+      "description": "Conclude if no code change is warranted or after summarizing the outcome.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "summary",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": {
+    "max_tokens": 16384,
+    "output_config": {
+      "effort": "high"
+    },
+    "thinking": {
+      "type": "adaptive"
+    }
+  },
+  "rounds": 16,
+  "remaining": "2 patch attempts left.",
+  "receipts": [
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5egqisHYiLX3RhV8McV",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 967,
+        "cache_read_input_tokens": 1149,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 967,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 156,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 4101,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_0197bYHSSjiuLc57ucpthbGG",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "debye",
+            "why": "find DW implementation"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01Lct8aoPahqAcqJyWLy4vch",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "temperature_K",
+            "why": "find temperature usage"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "afe3179063b7c3cf1165755c82bad665e142f53d5e7e67cc77da339d49bcaf54"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5egy7rhxnTjdLUoZpQB",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1644,
+        "cache_read_input_tokens": 2116,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1644,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 191,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 6236,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_016BMyTAxKi7kozGa5LPRYss",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "techniques.js",
+            "start": 195,
+            "count": 55
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01EvPD5RPCwLQbfxjYXkNwgM",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "physics.js",
+            "start": 1270,
+            "count": 40
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "f2ded598add5e05e3f974b0af20a4ec67cc144d5770c804c3eccf78445f8c2f0"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5eh7VtWuVLHEjURyZjs",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 287,
+        "cache_read_input_tokens": 3760,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 287,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 195,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 3048,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01QGhY2N5VoSdjMtGbFYh4va",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/techniques.js",
+            "start": 195,
+            "count": 55
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01BA4LcWJhJcnAe2tfByFDMX",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/physics.js",
+            "start": 1270,
+            "count": 40
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "80da054eb70d9f100c535e2813afb9d653de63f69c9df6c720fb028799d8aa6f"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5ehG8oSPNpKVj115JSk",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 3800,
+        "cache_read_input_tokens": 4047,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 3800,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 145,
+        "output_tokens_details": {
+          "thinking_tokens": 61
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 11359,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01A7YC8JpgppLDt9ibj6XV3C",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "u2r",
+            "why": "find thermal use in diffraction"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "72a4d26077b2e50ed04b99b614e1ae0d09284e4616ddad575dd65696026d2dc9"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5ehQkU6FxBKBotjcigx",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1569,
+        "cache_read_input_tokens": 7847,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1569,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 99,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 5702,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01Kqc4Pn5VLAkwFU6PAC3Tyq",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 1605,
+            "count": 55
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "42198a4439f36a58d65069b1d9986b759af419c3f41a4ad54d0bd650b07319b8"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5ehXF9B86bu3tqsTzkz",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1577,
+        "cache_read_input_tokens": 9416,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1577,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 189,
+        "output_tokens_details": {
+          "thinking_tokens": 30
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 6779,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01QsR4qg3hTaR1ruY2zdpKYG",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "diffPattern",
+            "why": "find diff mode"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01LDqSfC5R1gEDfPasdhfAUK",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "k_per_px_invA",
+            "why": "find diff"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "85c0d450ae04a55bd05abb500ad488e38b6addf1c930fe5be06af78e28a25019"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5ehmEGgpaP9DbuBwAbB",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 433,
+        "cache_read_input_tokens": 10993,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 433,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 81,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 2996,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01VtRxfis2iJ2Rfft6HErinF",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "diffDisp =",
+            "why": "find diff compute"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "c269102ecb870a6ddc50c24e68b2fb8e8cf6d6857ad41babdd3610970d684748"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5ehsckLu5rVSiVtuqVG",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 126,
+        "cache_read_input_tokens": 11426,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 126,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 98,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 2442,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01391oWTRrxQHHgHj8NJ8bWF",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 540,
+            "count": 92
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "afa3c875885de4e24df22836eb35900071c1138ddc83e6aacdcfd11bda03d2fc"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5ehzPngKdaSXCetCAUb",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 2143,
+        "cache_read_input_tokens": 11552,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2143,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 174,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 8257,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01HcRtHoonSdWX2tqD1ccixT",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 606,
+            "count": 30
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_014Zp7yx7UNuuyds8K7KdY9j",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "precessDiff(",
+            "why": "find caller"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "a50cfa748139055d661ae1633e57ab0fc5a079bdab2d7128101848fcea7ff3c3"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5ei8Wh36C9p47zHsZsZ",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1311,
+        "cache_read_input_tokens": 13695,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1311,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 98,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 5631,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01FpYR82N87W9gDA2vZLMZWd",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 375,
+            "count": 75
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "0b2914b1473cfeaf6417d4693ec0c03758fd2e3cc5418baeec2ea88426de7994"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5eiEcYoGoTqyNf2fWyo",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1579,
+        "cache_read_input_tokens": 15006,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1579,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 98,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 6433,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01F3ZTfvaDLQzKUfsRH4zUz3",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/sim.js",
+            "start": 428,
+            "count": 48
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "cd397e8f17cb742434e25e4aa971773ad5677bba81af4f0e06c8f9db5cc533f3"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5eiMv63DfU9Tw7ejqTW",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1411,
+        "cache_read_input_tokens": 16585,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1411,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 468,
+        "output_tokens_details": {
+          "thinking_tokens": 386
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 9870,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01ByQudE4rBZ9f2vcJYkaqUb",
+          "name": "search_simulator_code",
+          "input": {
+            "query": "splat(",
+            "why": "see calls and s2 values"
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "f28a1af1c9d97d38091d07ffc976c190dd74b4aec477baab279ab61fe2aef8a4"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5eijJi63ZQQL66hoWh1",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1438,
+        "cache_read_input_tokens": 17996,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1438,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 960,
+        "output_tokens_details": {
+          "thinking_tokens": 860
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 14999,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01Y46NbgpPXbfoBmcYo3Ek6E",
+          "name": "read_simulator_file",
+          "input": {
+            "file": "js/physics.js",
+            "start": 1322,
+            "count": 14
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "3cd5dc52c1e36df65d244e4180cb655334f32ef04e577f488aed67def1488585"
+    },
+    {
+      "model": "claude-sonnet-5-5",
+      "message_id": "msg_011Ci5ejQAZFUPuGcnN6FnM2",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1600,
+        "cache_read_input_tokens": 19434,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1600,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 902,
+        "output_tokens_details": {
+          "thinking_tokens": 41
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 14968,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01Havcx2ULUwg18ymnUmfXxV",
+          "name": "apply_fix",
+          "input": {
+            "edits": [
+              {
+                "file": "js/physics.js",
+                "old": "const sA = Math.max(Math.sqrt(0.09 + 0.0064 * (u2r - 1)) / dx, 0.6), sA2 = sA * sA;",
+                "new": "const sA = Math.max(Math.sqrt(0.09 + 0.0064 * (u2r - 1)) / dx, 0.6), sA2 = sA * sA;\n  // thermal smearing redistributes an atom's projected potential without changing its integral (the Gaussian is\n  // splatted with unit peak, so its area grows as sA2): renormalise the phase to the room-temperature area so that\n  // low-order Bragg amplitudes fall (not rise) as exp(-B s^2) with temperature\n  const sA0 = Math.max(0.3 / dx, 0.6), aN = (sA0 * sA0) / sA2;"
+              },
+              {
+                "file": "js/physics.js",
+                "old": "splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN,",
+                "new": "splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN * aN,"
+              },
+              {
+                "file": "js/physics.js",
+                "old": "splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN,",
+                "new": "splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN * aN,"
+              },
+              {
+                "file": "js/physics.js",
+                "old": "splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N,",
+                "new": "splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N * aN,"
+              },
+              {
+                "file": "js/physics.js",
+                "old": "else splat(px, py, sA2, l2, e, VP[e] * N,",
+                "new": "else splat(px, py, sA2, l2, e, VP[e] * N * aN,"
+              }
+            ],
+            "root_cause": "projectMaps splats thermally broadened atoms as unit-peak Gaussians, so the integrated projected potential (and low-order Bragg amplitude) grows ∝ sA² with temperature instead of being conserved; this overwhelmed the Debye-Waller damping.",
+            "why": "Normalise phase area so only the DW exp(-B s²) factor changes with T."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "035158583a53b6cb661730b9ede79264242f9324d40da32fdf0e9558012d4d46"
+    }
+  ],
+  "turns": [
+    {
+      "round": 1,
+      "tool_id": "toolu_0197bYHSSjiuLc57ucpthbGG",
+      "request": {
+        "query": "debye",
+        "why": "find DW implementation",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/components.js:139  holder. Atoms vibrate more (u_rms ∝ √T when hot), which weakens high-order diffraction through the Debye–Waller factor, adds thermal-diffuse scattering, and blurs atomic columns slightly. Lattices expand (or, for graphene and some frameworks, contract). Diffusion speeds up: radi",
+          "js/ed3d.js:43     // kinematical strength |F|² (the scattering factors carry the fall-off with g and the Debye–Waller damping);",
+          "js/ed3d.js:188     out[y * W + xx] = (re[j] * re[j] + im[j] * im[j]) * Math.exp(-0.3 * k2) / sym.length; // a mild Debye–Waller damping",
+          "js/explain.js:206 ? ', almost only zero-point motion' : ''}: this broadens each atom, weakens high-order diffraction (Debye–Waller factor) and ${th.u2r > 1 ? 'strengthens' : 'weakens'} thermal-diffuse scattering into the HAADF detector.${strain}${dmg}${heal}${ice}${decomp} Drift: ${sim.driftSpeed(",
+          "js/holder.js:30 // expansion coefficient falls away (Debye-like), so cooling to 4 K contracts by only ~200·α.",
+          "js/narration.js:81 on. As the temperature rises, the mean-square atomic displacement grows in proportion to it, so the Debye–Waller factor weakens high-order reflections and thermal diffuse scattering into a high-angle detector grows. Lattices expand by about a percent at a thousand kelvin for gold",
+          "js/physics.js:125 // damped by a Debye–Waller factor (B ≈ 0.4 Å²). Adequate for trends, extinction distances and HOLZ visibility.",
+          "js/physics.js:1280   // zero-point ~0.05 Å near 0 K, ~0.15 Å at 1000 K); in diffraction this is the Debye–Waller factor",
+          "js/techniques.js:217     // strain = the set strain plus thermal expansion; Debye–Waller: F·exp(−ΔB·s²), B = 8π²⟨u²⟩ relative to 293 K"
+        ]
+      }
+    },
+    {
+      "round": 1,
+      "tool_id": "toolu_01Lct8aoPahqAcqJyWLy4vch",
+      "request": {
+        "query": "temperature_K",
+        "why": "find temperature usage",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/abtem.js:83       temperature_K: +sim.temp().toFixed(1), u2_ratio: sim.thermal().u2r,",
+          "js/connect.js:22     holder_temperature_K: S.tempSet, detector_inner_mrad: S.detIn, detector_outer_mrad: S.detOut,",
+          "js/export.js:135     specimen_temperature_K: sim.temp(), holder: S.holder,",
+          "js/ide.js:203 ings)</code></td><td>mode, specimen, kV, defocus_nm, fov_nm, dose, thickness_nm, corrector, holder, temperature_K, realistic, detector, convergence_mrad, camera_length_mm, tilt_x_deg, tilt_y_deg, eels_range, beam</td></tr>",
+          "js/main.js:1446 tor: S.corrector, Cs_um: +(sim.CsA() / 1e4).toFixed(2), aberrations: { ...S.ab }, holder: S.holder, temperature_K: +sim.temp().toFixed(1),",
+          "js/scripting.js:32   corrector: 'True or False', holder: 'room, ln2, lhe, heat', temperature_K: 'specimen temperature', realistic: 'shot noise and real detectors',",
+          "js/scripting.js:62   if (a.temperature_K !== undefined) ops.push({ op: 'temp', v: +a.temperature_K });",
+          "js/scripting.js:123 tor: S.corrector, Cs_um: +(sim.CsA() / 1e4).toFixed(2), aberrations: { ...S.ab }, holder: S.holder, temperature_K: +sim.temp().toFixed(1),"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_016BMyTAxKi7kozGa5LPRYss",
+      "request": {
+        "file": "techniques.js",
+        "start": 195,
+        "count": 55,
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "error": "Use a JS file within js/"
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "toolu_01EvPD5RPCwLQbfxjYXkNwgM",
+      "request": {
+        "file": "physics.js",
+        "start": 1270,
+        "count": 40,
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "error": "Use a JS file within js/"
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_01QGhY2N5VoSdjMtGbFYh4va",
+      "request": {
+        "file": "js/techniques.js",
+        "start": 195,
+        "count": 55,
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "195       const g = P.zoneG(cr, h, k, l), g2 = Math.hypot(g[0], g[1]);\n196       if (Math.abs(g[2]) < 1e-6) {\n197         if (g2 === 0 || g2 > 2.2) continue;\n198         const F = P.structF(cr, h, k, l);\n199         if (F > 0.05) zolz.push({ h, k, l, gx: g[0], gy: g[1], g: g2, F });\n200       } else if (Math.abs(g[2] - H) < 1e-6 && g2 > Math.min(gMin, 2) && g2 < gMax) {\n201         const F = P.structF(cr, h, k, l);\n202         if (F > 0.02) folz.push({ h, k, l, gx: g[0], gy: g[1], g: g2, F });\n203       }\n204     }\n205     // a doubled cell (SrTiO₃ below 105 K) adds a half-order Laue zone: superlattice reflections ½(odd odd odd)\n206     const half = [];\n207     if (spec.phase && 'sl' in spec.phase) {\n208       const H2 = H / 2, g0 = Math.sqrt((2 * H2) / P.wavelength(60)) - 1.2, g1 = Math.sqrt((2 * H2) / P.wavelength(300)) + 1.2, m = Math.ceil(g1 * cr.a) + 1;\n209       for (let h = -m - 0.5; h <= m; h++) for (let k = -m - 0.5; k <= m; k++) {\n210         const g = P.zoneG(cr, h, k, 0.5), g2 = Math.hypot(g[0], g[1]);\n211         if (Math.abs(g[2] - H2) < 1e-6 && g2 > g0 && g2 < g1) half.push({ h, k, l: 0.5, gx: g[0], gy: g[1], g: g2, F: P.fElec(8, g2 / 2) });\n212       }\n213     }\n214     return (this._base = { id: bid, cr, zolz, folz, H, half });\n215   }\n216   lists() {\n217     // strain = the set strain plus thermal expansion; Debye–Waller: F·exp(−ΔB·s²), B = 8π²⟨u²⟩ relative to 293 K\n218     const sim = this.sim, S = sim.S, spec = sim.spec, th = sim.thermal(), sc = 1 + sim.strainPct() / 100, lam = sim.lam;\n219     const sl = spec.phase?.sl ?? 0, key = [spec.zoneKey ?? spec.id, sc, S.kV, th.u2r, sl].join('|');\n220     if (this._key === key) return this._lists;\n221     const dw = (g) => Math.exp(-0.4 * (th.u2r - 1) * (g / 2) ** 2);\n222     const B = this.base(spec), H = B.H / sc, GH = Math.sqrt((2 * H) / lam);\n223     const zolz = B.zolz.map((z) => { const F = z.F * dw(z.g); return { ...z, F, gx: z.gx / sc, gy: z.gy / sc, g: z.g / sc, xi: P.extinction(B.cr, F, S.kV) }; });\n224     const layers = [];\n225     for (const o of B.folz) {\n226       const g = o.g / sc;\n227       if (Math.abs(g - GH) > 1.1) continue;\n228       layers.push({ ...o, F: o.F * dw(o.g), gx: o.gx / sc, gy: o.gy / sc, g, d: (H - (lam * (g * g + H * H)) / 2) / g });\n229     }\n230     const Fm = Math.max(1e-6, ...layers.map((x) => x.F));\n231     for (const x of layers) x.w = x.F / Fm;\n232     if (sl && B.half?.length) { // weak superlattice lines, growing with the octahedral rotation\n233       const H2 = H / 2, G2 = Math.sqrt((2 * H2) / lam), sup = B.half.map((o) => ({ ...o, g: o.g / sc })).filter((o) => Math.abs(o.g - G2) < 1.1);\n234       const Fh = Math.max(1e-6, ...sup.map((o) => o.F));\n235       for (const o of sup) layers.push({ ...o, gx: o.gx / sc, gy: o.gy / sc, d: (H2 - (lam * (o.g * o.g + H2 * H2)) / 2) / o.g, w: 0.55 * sl * (o.F / Fh) });\n236     }\n237     this._key = key;\n238     this._lists = { zolz, holz: layers.filter((x) => x.w > 0.08), H, GH };\n239     return this._lists;\n240   }\n241   compute() {\n242     const sim = this.sim, S = sim.S, spec = sim.spec, lam = sim.lam, t = spec.fixedT ?? S.thick * 10;\n243     if (spec.noCBED) { // a MOF is amorphized long before a focused-probe pattern can be recorded\n244       const W = 256, a0 = sim.alpha(), span = a0 * 1.3, out = new Float32Array(W * W);\n245       for (let j = 0; j < W; j++) for (let i = 0; i < W; i++) { const tx = ((i + 0.5) / W * 2 - 1) * span, ty = ((j + 0.5) / W * 2 - 1) * span; if (Math.hypot(tx, ty) <= a0) out[j * W + i] = 0.9; }\n246       this.disp = { arr: out, W, span, a: a0, lac: S.cbedKind === 'lacbed', grainC: -1, noCBED: true };\n247       this.fit = null; this.rot = []; this.stale = false;\n248       return;\n249     }"
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "toolu_01BA4LcWJhJcnAe2tfByFDMX",
+      "request": {
+        "file": "js/physics.js",
+        "start": 1270,
+        "count": 40,
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "1270 // part: 'cryst' or 'amorph' projects only that component (used to stack slices in depth)\n1271 export function projectMaps(spec, { cx, cy, n, dx, thick, tiltX = 0, tiltY = 0, elements = false, noTilt = false, part = null, T = 293, u2r = 1, eps = 0, iceT = thick, iceCryst = false, extra = [] }) {\n1272   const N2 = n * n;\n1273   const phase = new Float32Array(N2), zHi = new Float32Array(N2), zLo = new Float32Array(N2);\n1274   const elem = elements ? EL.map(() => new Float32Array(N2)) : null;\n1275   const x0 = cx - (n / 2) * dx, y0 = cy - (n / 2) * dx;\n1276   const tilt = noTilt ? 0 : Math.hypot(tiltX, tiltY);\n1277   const ux = tilt ? tiltX / tilt : 1, uy = tilt ? tiltY / tilt : 0;\n1278   const tanT = Math.tan(tilt);\n1279   // atom width: the projected potential (~0.29 Å) blurred by thermal vibration (u_rms ≈ 0.08 Å at 293 K,\n1280   // zero-point ~0.05 Å near 0 K, ~0.15 Å at 1000 K); in diffraction this is the Debye–Waller factor\n1281   const sA = Math.max(Math.sqrt(0.09 + 0.0064 * (u2r - 1)) / dx, 0.6), sA2 = sA * sA;\n1282   const tds = 0.7 + 0.3 * u2r; // thermal-diffuse share of high-angle scattering grows with ⟨u²⟩\n1283   const sc = 1 + eps; // thermal expansion about the specimen origin\n1284   const sB = Math.max(0.5 / dx, 0.7), sB2 = sB * sB;\n1285 \n1286   function splat(px, py, s2, l2, e, wP, wH, wL, wE) {\n1287     const tot = s2 + l2, k = l2 / tot, norm = Math.sqrt(s2 / tot);\n1288     const R = Math.ceil(3 * Math.sqrt(tot));\n1289     const xa = Math.max(0, Math.floor(px - R)), xb = Math.min(n - 1, Math.ceil(px + R));\n1290     const ya = Math.max(0, Math.floor(py - R)), yb = Math.min(n - 1, Math.ceil(py + R));\n1291     const E = elem ? elem[e] : null;\n1292     for (let y = ya; y <= yb; y++) {\n1293       const dy = y - py;\n1294       for (let x = xa; x <= xb; x++) {\n1295         const ddx = x - px, du = ddx * ux + dy * uy;\n1296         const q = (ddx * ddx + dy * dy - k * du * du) / s2;\n1297         if (q > 16) continue;\n1298         const gv = norm * Math.exp(-0.5 * q), i = y * n + x;\n1299         phase[i] += gv * wP; zHi[i] += gv * wH; zLo[i] += gv * wL;\n1300         if (E) E[i] += gv * wE;\n1301       }\n1302     }\n1303   }\n1304 \n1305   // expansion is about the atom list's origin; a specimen that rotates its own atoms with the tilt (ownTilt)\n1306   // needs no smearing, and zExp is how high-angle scattering grows with the atoms in a column\n1307   if (spec.overview && n * dx > spec.overviewA) return spec.overview({ cx, cy, n, dx, thick, elements, part, tds });\n1308   const A = spec.atoms, pad = 4, ox = A.ox, oy = A.oy, tanA = spec.ownTilt ? 0 : tanT, zExp = spec.zExp ?? 0.85;\n1309   // optional specimen hooks: voidAt(x, y) is the chord (Å) through empty cavities along the beam; shift(i, out)"
+      }
+    },
+    {
+      "round": 4,
+      "tool_id": "toolu_01A7YC8JpgppLDt9ibj6XV3C",
+      "request": {
+        "query": "u2r",
+        "why": "find thermal use in diffraction",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/abtem.js:83       temperature_K: +sim.temp().toFixed(1), u2_ratio: sim.thermal().u2r,",
+          "js/components.js:143 K (${Math.round(sim.temp() - 273.15)} °C)`], ['Vibration u_rms', `${(0.08 * Math.sqrt(sim.thermal().u2r)).toFixed(3)} Å`], ['Thermal strain', `${(sim.thermal().eps * 100).toFixed(3)} %`]],",
+          "js/explain.js:197   const u = (0.08 * Math.sqrt(th.u2r)).toFixed(3), strain = spec.alpha ? ` Thermal expansion strains the lattice by <b>${(th.eps * 100).toFixed(3)} %</b> relative to room temperature${spec.alpha < 0 ? ' (this mate",
+          "js/explain.js:206 tion' : ''}: this broadens each atom, weakens high-order diffraction (Debye–Waller factor) and ${th.u2r > 1 ? 'strengthens' : 'weakens'} thermal-diffuse scattering into the HAADF detector.${strain}${dmg}${heal}${ice}${decomp} Drift: ${sim.driftSpeed().toFixed(2)} Å/s.`];",
+          "js/explain.js:445   rows.push(['Atomic vibration u_rms', `${(0.08 * Math.sqrt(th.u2r)).toFixed(3)} Å${spec.alpha ? `, thermal strain ${(th.eps * 100).toFixed(3)} %` : ''}`]);",
+          "js/holder.js:27 export const u2Ratio = (T) => u2(T) / U_RT2; // relative to room temperature",
+          "js/physics.js:1271 cx, cy, n, dx, thick, tiltX = 0, tiltY = 0, elements = false, noTilt = false, part = null, T = 293, u2r = 1, eps = 0, iceT = thick, iceCryst = false, extra = [] }) {",
+          "js/physics.js:1281   const sA = Math.max(Math.sqrt(0.09 + 0.0064 * (u2r - 1)) / dx, 0.6), sA2 = sA * sA;",
+          "js/physics.js:1282   const tds = 0.7 + 0.3 * u2r; // thermal-diffuse share of high-angle scattering grows with ⟨u²⟩",
+          "js/sim.js:25 import { HOLDERS, specimenT, u2Ratio, thermalStrain, radiolysisFactor, iceSublimation, DEVITRIFY_K } from './holder.js';",
+          "js/sim.js:165     return { T, u2r: Math.round(u2Ratio(T) * 20) / 20, eps: Math.round(thermalStrain(T, this.spec.alpha ?? 0) * 1e4) / 1e4 };",
+          "js/sim.js:226     const key = [S.spec, this.spec.zoneKey ?? '', this.spec.ver ?? 0, JSON.stringify(extra), th.u2r, th.eps, Math.round(ice.t), ice.cryst ? 1 : 0, this.spec.damageVer ?? 0, (S.cx + bx).toFixed(2), (S.cy + by).toFixed(2), S.thick, S.tiltX, S.tiltY, opts.n, opts.dx.toFixed(4), ",
+          "js/sim.js:233         T: th.T, u2r: th.u2r, eps: th.eps, iceT: ice.t, iceCryst: ice.cryst, extra,",
+          "js/sim.js:1618     const th = this.thermal(), tk = `${th.u2r}|${th.eps}`;",
+          "js/techniques.js:219     const sl = spec.phase?.sl ?? 0, key = [spec.zoneKey ?? spec.id, sc, S.kV, th.u2r, sl].join('|');",
+          "js/techniques.js:221     const dw = (g) => Math.exp(-0.4 * (th.u2r - 1) * (g / 2) ** 2);"
+        ]
+      }
+    },
+    {
+      "round": 5,
+      "tool_id": "toolu_01Kqc4Pn5VLAkwFU6PAC3Tyq",
+      "request": {
+        "file": "js/sim.js",
+        "start": 1605,
+        "count": 55,
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "1605     if (!spec.atoms.dead) return;\n1606     spec.atoms.dead.fill(0); spec.sputtered = 0; spec.damageVer++;\n1607     this.invalidate('damage');\n1608   }\n1609 \n1610   // holder: advance the clock, refresh as the drift settles, follow the temperature, and let ice crystallize\n1611   // or sublime when the grid is too warm\n1612   thermalStep(dt) {\n1613     if (this.S.paused) return;\n1614     const t = dt * this.S.speed;\n1615     this.clock = (this.clock || 0) + t;\n1616     const q = Math.round(this.driftSpeed() * 10) / 10;\n1617     if (q !== this._driftQ) { this._driftQ = q; this.invalidate('drift'); this._soft = true; this.oah.stale = true; }\n1618     const th = this.thermal(), tk = `${th.u2r}|${th.eps}`;\n1619     if (tk !== this._thermQ) { const first = this._thermQ === undefined; this._thermQ = tk; if (!first) { this.invalidate('temp'); this._soft = true; } }\n1620     // specimens that change with temperature (bubbles coarsening, phase transitions): the specimen keeps its own\n1621     // state and says when it looks different; refresh at most ~3× a second, as for beam damage\n1622     const spec = this.spec;\n1623     if (spec.evolve?.(th.T, t)) this._evolved = true;\n1624     if (this._evolved) {\n1625       const now = typeof performance !== 'undefined' ? performance.now() : Date.now();\n1626       if (now - (this._evT || 0) > Math.max(330, 3 * (this._mapsMs || 0))) {\n1627         this._evT = now; this._evolved = false;\n1628         spec.damageVer = (spec.damageVer ?? 0) + 1; this.invalidate('damage'); this._soft = true;\n1629         if (this.cbed) this.cbed.stale = true;\n1630       }\n1631     }\n1632     if (this.spec.bio) {\n1633       const T = th.T;\n1634       if (T > DEVITRIFY_K && !this.devitrified) { this.devitrified = true; this.invalidate('damage'); this._soft = true; }\n1635       const loss = iceSublimation(T) * t;\n1636       if (loss > 0) {\n1637         const before = Math.round(this.ice().t / 10);\n1638         this.iceLoss = Math.min(this.S.thick, (this.iceLoss || 0) + loss);\n1639         if (Math.round(this.ice().t / 10) !== before) { this.invalidate('damage'); this._soft = true; }\n1640       }\n1641     }\n1642   }\n1643   // a new grid: fresh vitreous ice, nothing sublimed, and the holder drifts again after insertion\n1644   newGrid() {\n1645     this.iceLoss = 0; this.devitrified = false; this.freshArea();\n1646     this.kickDrift(HOLDERS[this.S.holder]?.kick ?? 0, true);\n1647   }\n1648   // blur along the drift direction during one exposure (TEM 1 s; a direct detector's motion-corrected movie\n1649   // leaves ~10 % of it)\n1650   motionBlur(I, n, dx, frac = 1, tExp = 1) {\n1651     const L = (this.driftSpeed() * tExp * frac) / dx;\n1652     if (L < 0.3) return;\n1653     const [ux, uy] = this.driftDir(), K = Math.min(24, Math.ceil(L * 2) + 1), src = Float32Array.from(I);\n1654     for (let y = 0; y < n; y++)\n1655       for (let x = 0; x < n; x++) {\n1656         let v = 0;\n1657         for (let k = 0; k < K; k++) {\n1658           const t = (k / (K - 1) - 0.5) * L, xs = clamp(Math.round(x + ux * t), 0, n - 1), ys = clamp(Math.round(y + uy * t), 0, n - 1);\n1659           v += src[ys * n + xs];"
+      }
+    },
+    {
+      "round": 6,
+      "tool_id": "toolu_01QsR4qg3hTaR1ruY2zdpKYG",
+      "request": {
+        "query": "diffPattern",
+        "why": "find diff mode",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": []
+      }
+    },
+    {
+      "round": 6,
+      "tool_id": "toolu_01LDqSfC5R1gEDfPasdhfAUK",
+      "request": {
+        "query": "k_per_px_invA",
+        "why": "find diff",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/analyze.js:63       const p = data.arrays.pattern, kPerPx = data.meta.calibration.k_per_px_invA;",
+          "js/export.js:63     Object.assign(cal, { k_per_px_invA: sim.diffDisp.kPerPx, camera_length_mm_nominal: S.camL, camera_length_mm_true: sim.camLTrue(), ellipticity: S.profile.ellip, ellipticity_axis_deg: S.profile.ellipAng "
+        ]
+      }
+    },
+    {
+      "round": 7,
+      "tool_id": "toolu_01VtRxfis2iJ2Rfft6HErinF",
+      "request": {
+        "query": "diffDisp =",
+        "why": "find diff compute",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/sim.js:629     this.diffDisp = { arr: out, W, kPerPx };"
+        ]
+      }
+    },
+    {
+      "round": 8,
+      "tool_id": "toolu_01391oWTRrxQHHgHj8NJ8bWF",
+      "request": {
+        "file": "js/sim.js",
+        "start": 540,
+        "count": 92,
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "540     const S = this.S;\n541     if (!S.pedOn || !['diff', 'cbed', '4d'].includes(S.mode)) return null;\n542     return { phi: S.pedPhi, steps: Math.max(4, S.pedSteps | 0), descan: S.pedDescan };\n543   }\n544   // Precession electron diffraction (Vincent & Midgley 1994): the beam is tilted by φ and rotated on a hollow\n545   // cone, and descanned below the specimen, so each pattern is an average over N azimuths θ of the excitation\n546   // error s(θ) = ½λk² + k·(tilt + φ(cos θ, sin θ)). Each crystal reflection gets its two-beam intensity,\n547   //   I_g = sin²(πt·s_eff) / (ξ_g² s_eff²),   s_eff² = s² + ξ_g⁻²,\n548   // with ξ_g from the structure factors (CBED.lists); the FFT supplies the spot shapes and anything that is not a\n549   // crystal reflection (amorphous rings, defects), weighted kinematically. Averaging over the cone integrates\n550   // through each reflection's rocking curve, which damps the thickness (Pendellösung) oscillation and excites\n551   // reflections far from the Ewald sphere. A descan error leaves each azimuth's pattern shifted by δφ/λ, so\n552   // spots smear into small rings.\n553   precessDiff(re, im, I, n, dk, tEff, tx, ty, ped) {\n554     const S = this.S, spec = this.spec, lam = this.lam, t = spec.fixedT ?? S.thick * 10;\n555     const phi = ped.phi * 1e-3, N = ped.steps, del = ped.descan / 100;\n556     const A = new Float32Array(n * n);\n557     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const i = y * n + x; A[((y + n / 2) % n) * n + ((x + n / 2) % n)] = re[i] * re[i] + im[i] * im[i]; }\n558     const c0 = (n / 2) * n + n / 2, W2 = A[c0] || 1;\n559     // crystal reflections: their extinction distance and FFT peak over each spot's footprint\n560     let xiMap = null, pkMap = null;\n561     const crystal = !spec.poly && !spec.twoD && !!(spec.cryst ?? P.CRYST[spec.id]);\n562     if (crystal) {\n563       const L = this.cbed.lists(), rp = Math.max(2, Math.ceil(2 / (S.sa * 10 * dk)));\n564       xiMap = new Float32Array(n * n); pkMap = new Float32Array(n * n);\n565       for (const r of spec.grainRot) {\n566         const cr = Math.cos(r), sr = Math.sin(r);\n567         for (const z of L.zolz) {\n568           const gx = z.gx * cr - z.gy * sr, gy = z.gx * sr + z.gy * cr, px = Math.round(gx / dk + n / 2), py = Math.round(gy / dk + n / 2);\n569           if (px < rp || py < rp || px >= n - rp || py >= n - rp) continue;\n570           let pk = 0;\n571           for (let v = -rp; v <= rp; v++) for (let u = -rp; u <= rp; u++) if (u * u + v * v <= rp * rp) pk = Math.max(pk, A[(py + v) * n + px + u]);\n572           if (!(pk > 0)) continue;\n573           for (let v = -rp; v <= rp; v++) for (let u = -rp; u <= rp; u++) {\n574             if (u * u + v * v > rp * rp) continue;\n575             const j = (py + v) * n + px + u;\n576             if (!xiMap[j] || z.xi < xiMap[j]) { xiMap[j] = z.xi; pkMap[j] = pk; }\n577           }\n578         }\n579       }\n580     }\n581     const shift = (del * phi) / lam / dk, thr = 1e-12 * W2;\n582     for (let q = 0; q < N; q++) {\n583       const th = (2 * Math.PI * (q + 0.5)) / N, ct = Math.cos(th), st = Math.sin(th), ex = tx + phi * ct, ey = ty + phi * st, sx = shift * ct, sy = shift * st;\n584       for (let y = 0; y < n; y++) {\n585         const ky = (y - n / 2) * dk;\n586         for (let x = 0; x < n; x++) {\n587           const j = y * n + x, a = A[j];\n588           if (a < thr) continue;\n589           const kx = (x - n / 2) * dk, s = 0.5 * lam * (kx * kx + ky * ky) + kx * ex + ky * ey;\n590           let v;\n591           if (xiMap && xiMap[j]) { const xi = xiMap[j], se2 = s * s + 1 / (xi * xi), sn = Math.sin(Math.PI * t * Math.sqrt(se2)); v = ((a / pkMap[j]) * W2 * sn * sn) / (xi * xi * se2); }\n592           else v = j === c0 || !crystal ? a : a * Math.exp(-Math.pow(1.6 * tEff * s, 2));\n593           if (!sx && !sy) { I[j] += v; continue; }\n594           const fx = x + sx, fy = y + sy, x0 = Math.floor(fx), y0 = Math.floor(fy);"
+      }
+    },
+    {
+      "round": 9,
+      "tool_id": "toolu_01HcRtHoonSdWX2tqD1ccixT",
+      "request": {
+        "file": "js/sim.js",
+        "start": 606,
+        "count": 30,
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "606   }\n607 \n608   // Map k-space onto the camera: radius on the detector = λ·L·k.\n609   resampleDiff() {\n610     const d = this.diff, S = this.S;\n611     if (!d) return;\n612     const W = 256, halfMM = 22; // detector half-width, mm\n613     const kPerPx = (2 * halfMM) / (this.camLTrue() * this.lam) / W;\n614     // a biased chip deflects the beam by β: the whole pattern moves by β/λ (bias.js)\n615     const [bx, by] = this.biasBeta().map((b) => b / this.lam);\n616     // projector distortion: the pattern is stretched by (1 + e/2) along ellipAng and squeezed across it\n617     const e = S.profile.ellip, ca = Math.cos((S.profile.ellipAng * Math.PI) / 180), sa = Math.sin((S.profile.ellipAng * Math.PI) / 180);\n618     const out = new Float32Array(W * W);\n619     for (let y = 0; y < W; y++)\n620       for (let x = 0; x < W; x++) {\n621         let kx = (x - W / 2 + 0.5) * kPerPx, ky = (y - W / 2 + 0.5) * kPerPx;\n622         if (e) { const u = (kx * ca + ky * sa) / (1 + e / 2), v = (-kx * sa + ky * ca) / (1 - e / 2); kx = u * ca - v * sa; ky = u * sa + v * ca; }\n623         const fx = (kx - bx) / d.dk + d.n / 2, fy = (ky - by) / d.dk + d.n / 2;\n624         const x0 = Math.floor(fx), y0 = Math.floor(fy);\n625         if (x0 < 0 || y0 < 0 || x0 >= d.n - 1 || y0 >= d.n - 1) continue;\n626         const ax = fx - x0, ay = fy - y0, n = d.n;\n627         out[y * W + x] = (d.I[y0 * n + x0] * (1 - ax) + d.I[y0 * n + x0 + 1] * ax) * (1 - ay) + (d.I[(y0 + 1) * n + x0] * (1 - ax) + d.I[(y0 + 1) * n + x0 + 1] * ax) * ay;\n628       }\n629     this.diffDisp = { arr: out, W, kPerPx };\n630     this.main = { arr: out, w: W, h: W };\n631   }\n632 \n633   // ------------------------------------------------------------ 4D-STEM\n634   start4D() {\n635     const S = this.S, n4 = 64, dx = 0.18, N = 40, lam = this.lam;"
+      }
+    },
+    {
+      "round": 9,
+      "tool_id": "toolu_014Zp7yx7UNuuyds8K7KdY9j",
+      "request": {
+        "query": "precessDiff(",
+        "why": "find caller",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/sim.js:447     if (ped) this.precessDiff(re, im, I, n, dk, tEff, tx, ty, ped);",
+          "js/sim.js:553   precessDiff(re, im, I, n, dk, tEff, tx, ty, ped) {"
+        ]
+      }
+    },
+    {
+      "round": 10,
+      "tool_id": "toolu_01FpYR82N87W9gDA2vZLMZWd",
+      "request": {
+        "file": "js/sim.js",
+        "start": 375,
+        "count": 75,
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "375     } else {\n376       // Probe intensity on this grid, then convolve with the scattering-power map.\n377       const kAp = a / lam, df = this.dfA(), Cs = this.CsA(), ab = this.abA();\n378       const pr = new Float64Array(n * n), pi = new Float64Array(n * n);\n379       for (let y = 0; y < n; y++)\n380         for (let x = 0; x < n; x++) {\n381           const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx), k2 = kx * kx + ky * ky;\n382           const A = clamp((kAp - Math.sqrt(k2)) * n * dx + 0.5, 0, 1);\n383           if (!A) continue;\n384           const ch = P.chiFull(kx, ky, lam, df, Cs, ab);\n385           pr[y * n + x] = A * Math.cos(-ch);\n386           pi[y * n + x] = A * Math.sin(-ch);\n387         }\n388       P.fft2(pr, pi, n, true);\n389       const pre = new Float64Array(n * n), pim = new Float64Array(n * n);\n390       let ps = 0;\n391       for (let i = 0; i < n * n; i++) { pre[i] = pr[i] * pr[i] + pi[i] * pi[i]; ps += pre[i]; }\n392       if (ps === 0) { pre[0] = 1; ps = 1; }\n393       for (let i = 0; i < n * n; i++) pre[i] /= ps;\n394       P.fft2(pre, pim, n);\n395       let src;\n396       if (type === 'ABF') src = maps.phase;\n397       else {\n398         // collection angles scale as 1/L: a longer true camera length than nominal means smaller angles\n399         const f = clamp((S.detIn / S.profile.camLCal / S.alpha - 1) / 2, 0, 1);\n400         let mh = 0, ml = 0;\n401         for (let i = 0; i < n * n; i++) { if (maps.zHi[i] > mh) mh = maps.zHi[i]; if (maps.zLo[i] > ml) ml = maps.zLo[i]; }\n402         src = new Float32Array(n * n);\n403         for (let i = 0; i < n * n; i++) src[i] = (1 - f) * (maps.zLo[i] / (ml || 1)) + f * (maps.zHi[i] / (mh || 1));\n404       }\n405       const sr = Float64Array.from(src), si = new Float64Array(n * n);\n406       P.fft2(sr, si, n);\n407       for (let i = 0; i < n * n; i++) {\n408         const a1 = sr[i], b1 = si[i], a2 = pre[i], b2 = pim[i];\n409         sr[i] = a1 * a2 - b1 * b2; si[i] = a1 * b2 + b1 * a2;\n410       }\n411       P.fft2(sr, si, n, true);\n412       img = new Float32Array(n * n);\n413       let mx = 0;\n414       for (let i = 0; i < n * n; i++) if (sr[i] > mx) mx = sr[i];\n415       for (let i = 0; i < n * n; i++) img[i] = type === 'ABF' ? 1 - 0.55 * (sr[i] / (mx || 1)) : Math.max(0, sr[i]);\n416     }\n417     // finite effective source size (~0.7 Å FWHM) blurs every real STEM image a little\n418     blur(img, n, S.profile.sourceSize / 2.355 / dx);\n419     this.liquidSTEM(img, n, dx);\n420     this.scanDrift(img, n, dx);\n421     this.scanDistort(img, n);\n422     this.stemImg = { img: cropArr(img, n, c), c, dx, type };\n423     this.gasContrast(this.stemImg.img);\n424     this._stemPass = this.frameNoise;\n425     this.main = { arr: this.stemImg.img, w: c, h: c };\n426   }\n427 \n428   computeDiff() {\n429     const S = this.S, n = 512, dx = 0.25, spec = this.spec, lam = this.lam;"
+      }
+    },
+    {
+      "round": 11,
+      "tool_id": "toolu_01F3ZTfvaDLQzKUfsRH4zUz3",
+      "request": {
+        "file": "js/sim.js",
+        "start": 428,
+        "count": 48,
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "428   computeDiff() {\n429     const S = this.S, n = 512, dx = 0.25, spec = this.spec, lam = this.lam;\n430     const maps = this.maps({ n, dx, noTilt: true });\n431     const { re, im } = P.transmission(maps.phase, S.kV, 1.0);\n432     const R = (S.sa * 10) / 2, edge = 6;\n433     for (let y = 0; y < n; y++)\n434       for (let x = 0; x < n; x++) {\n435         const r = Math.hypot(x - n / 2 + 0.5, y - n / 2 + 0.5) * dx;\n436         const f = 0.5 + 0.5 * Math.cos(Math.PI * clamp((r - R + edge) / edge, 0, 1));\n437         re[y * n + x] *= f; im[y * n + x] *= f;\n438       }\n439     P.fft2(re, im, n);\n440     const I = new Float32Array(n * n);\n441     // a specimen that rotates its own atoms with the stage (zone-axis crystals) is already projected along the\n442     // tilted beam: its FFT is the tilted reciprocal plane, so only the Ewald curvature remains in s\n443     const tx = spec.ownTilt ? 0 : (S.tiltX * Math.PI) / 180, ty = spec.ownTilt ? 0 : (S.tiltY * Math.PI) / 180;\n444     const tEff = 30 + 0.25 * S.thick * 10;\n445     const dk = 1 / (n * dx);\n446     const ped = this.pedParams();\n447     if (ped) this.precessDiff(re, im, I, n, dk, tEff, tx, ty, ped);\n448     else for (let y = 0; y < n; y++)\n449       for (let x = 0; x < n; x++) {\n450         const i = y * n + x, j = ((y + n / 2) % n) * n + ((x + n / 2) % n);\n451         const kx = P.freq(x, n, dx), ky = P.freq(y, n, dx);\n452         let v = re[i] * re[i] + im[i] * im[i];\n453         if (!spec.poly && !spec.twoD) {\n454           // Excitation error: distance of the reflection from the Ewald sphere.\n455           const s = 0.5 * lam * (kx * kx + ky * ky) + kx * tx + ky * ty;\n456           v *= Math.exp(-Math.pow(1.6 * tEff * s, 2));\n457         }\n458         I[j] = v;\n459       }\n460     this.gasDiffuse(I, n, dk);\n461     // azimuthal average (skip the direct beam)\n462     const nb = 220, prof = new Float32Array(nb), cnt = new Float32Array(nb), kStep = 1.9 / nb;\n463     for (let y = 0; y < n; y++)\n464       for (let x = 0; x < n; x++) {\n465         const k = Math.hypot(x - n / 2, y - n / 2) * dk;\n466         const b = Math.floor(k / kStep);\n467         if (b < nb && k > 0.12) { prof[b] += I[y * n + x]; cnt[b]++; }\n468       }\n469     for (let b = 0; b < nb; b++) prof[b] = cnt[b] ? prof[b] / cnt[b] : 0;\n470     this.diff = { I, n, dk, prof, kStep, lam };\n471     this.resampleDiff();\n472   }\n473 \n474   // ------------------------------------------------------------ 3D ED / MicroED (ed3d.js)\n475   // The detector: 56 mm across (512 × 512 binned pixels of 0.11 mm) at the camera length; its edge sets the resolution."
+      }
+    },
+    {
+      "round": 12,
+      "tool_id": "toolu_01ByQudE4rBZ9f2vcJYkaqUb",
+      "request": {
+        "query": "splat(",
+        "why": "see calls and s2 values",
+        "action": "search_simulator_code"
+      },
+      "result": {
+        "source": [
+          "js/physics.js:1286   function splat(px, py, s2, l2, e, wP, wH, wL, wE) {",
+          "js/physics.js:1330       splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);",
+          "js/physics.js:1331       splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);",
+          "js/physics.js:1332     } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);",
+          "js/physics.js:1333     else splat(px, py, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);",
+          "js/physics.js:1339     splat((b.x - x0) / dx - 0.5, (b.y - y0) / dx - 0.5, s2, 0, b.e, VP[b.e] * b.n, ZH[b.e] * Math.pow(b.n, zExp) * tds, ZL[b.e] * b.n, b.n);",
+          "js/physics.js:1372             splat((x - x0) / dx - 0.5, (y - y0) / dx - 0.5, sB2, 0, e, VP[e] * N, ZH[e] * N, ZL[e] * N, N);",
+          "js/physics.js:1385             for (const [e, fr] of M.mix) splat((xc - x0) / dx - 0.5, (yc - y0) / dx - 0.5, sC2, 0, e, VP[e] * W * fr, ZH[e] * W * fr, ZL[e] * W * fr, W * fr);",
+          "js/physics.js:1408           splat((x - x0) / dx - 0.5, (y - y0) / dx - 0.5, sB2, 0, e, VP[e] * N, ZH[e] * N, ZL[e] * N, N);",
+          "js/physics.js:1411         for (const [e, fr] of M.mix) splat((xc - x0) / dx - 0.5, (yc - y0) / dx - 0.5, sC2, 0, e, VP[e] * W * fr, ZH[e] * W * fr, ZL[e] * W * fr, W * fr);",
+          "js/tomo.js:80   for (let i = 0; i < st.count; i++) { const w = zw[st.el[i]]; splat(crys, st.pos[3 * i], st.pos[3 * i + 1], st.pos[3 * i + 2], w); }"
+        ]
+      }
+    },
+    {
+      "round": 13,
+      "tool_id": "toolu_01Y46NbgpPXbfoBmcYo3Ek6E",
+      "request": {
+        "file": "js/physics.js",
+        "start": 1322,
+        "count": 14,
+        "action": "read_simulator_file"
+      },
+      "result": {
+        "source": "1322       const sd = (spec.dmgJitter ?? 7) * spec.dmg;\n1323       ax += sd * A.jitter[2 * i]; ay += sd * A.jitter[2 * i + 1];\n1324       N *= 1 - (spec.dmgLoss ? spec.dmgLoss(e) : e !== EI.Zr ? 0.35 : 0) * spec.dmg;\n1325     }\n1326     const k = spec.shift ? spec.shift(i, sh) : 0;\n1327     const px = (ax - x0) / dx - 0.5, py = (ay - y0) / dx - 0.5;\n1328     if (k === 2) {\n1329       const hN = N / 2, ux = sh.dx / dx, uy = sh.dy / dx;\n1330       splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n1331       splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n1332     } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n1333     else splat(px, py, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n1334   });\n1335   // extra compact objects, such as metal nanoparticles a beam-damaged crystal decomposes into: {x, y, r, e, n}"
+      }
+    },
+    {
+      "round": 14,
+      "tool_id": "toolu_01Havcx2ULUwg18ymnUmfXxV",
+      "request": {
+        "edits": [
+          {
+            "file": "js/physics.js",
+            "old": "const sA = Math.max(Math.sqrt(0.09 + 0.0064 * (u2r - 1)) / dx, 0.6), sA2 = sA * sA;",
+            "new": "const sA = Math.max(Math.sqrt(0.09 + 0.0064 * (u2r - 1)) / dx, 0.6), sA2 = sA * sA;\n  // thermal smearing redistributes an atom's projected potential without changing its integral (the Gaussian is\n  // splatted with unit peak, so its area grows as sA2): renormalise the phase to the room-temperature area so that\n  // low-order Bragg amplitudes fall (not rise) as exp(-B s^2) with temperature\n  const sA0 = Math.max(0.3 / dx, 0.6), aN = (sA0 * sA0) / sA2;"
+          },
+          {
+            "file": "js/physics.js",
+            "old": "splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN,",
+            "new": "splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN * aN,"
+          },
+          {
+            "file": "js/physics.js",
+            "old": "splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN,",
+            "new": "splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN * aN,"
+          },
+          {
+            "file": "js/physics.js",
+            "old": "splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N,",
+            "new": "splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N * aN,"
+          },
+          {
+            "file": "js/physics.js",
+            "old": "else splat(px, py, sA2, l2, e, VP[e] * N,",
+            "new": "else splat(px, py, sA2, l2, e, VP[e] * N * aN,"
+          }
+        ],
+        "root_cause": "projectMaps splats thermally broadened atoms as unit-peak Gaussians, so the integrated projected potential (and low-order Bragg amplitude) grows ∝ sA² with temperature instead of being conserved; this overwhelmed the Debye-Waller damping.",
+        "why": "Normalise phase area so only the DW exp(-B s²) factor changes with T.",
+        "action": "apply_fix"
+      },
+      "result": {
+        "metric": 0.008463279287145992,
+        "within_tolerance": true,
+        "independent": {
+          "after": "PASS",
+          "checks": {
+            "witness": {
+              "metric": -0.032660622067541195,
+              "passed": true
+            },
+            "control": {
+              "metric": 0.0002559633763021818,
+              "passed": true
+            }
+          }
+        },
+        "controls": {
+          "b0daa69e": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "4d863e45": {
+            "passed": 6,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              7,
+              8
+            ]
+          },
+          "640f304d": {
+            "passed": 9,
+            "indices": [
+              3,
+              4,
+              5,
+              9,
+              10,
+              11,
+              15,
+              16,
+              17
+            ]
+          },
+          "7be8b253": {
+            "passed": 9,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "86dc2a69": {
+            "passed": 8,
+            "indices": [
+              0,
+              1,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          },
+          "00b9e378": {
+            "passed": 4,
+            "indices": [
+              8,
+              9,
+              10,
+              11
+            ]
+          },
+          "2f1ff8f1": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "a7dd62b7": {
+            "passed": 22,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17,
+              18,
+              19,
+              21,
+              22
+            ]
+          },
+          "e44e630d": {
+            "passed": 18,
+            "indices": [
+              0,
+              1,
+              2,
+              3,
+              4,
+              5,
+              6,
+              7,
+              8,
+              9,
+              10,
+              11,
+              12,
+              13,
+              14,
+              15,
+              16,
+              17
+            ]
+          },
+          "3c1ad1b1": {
+            "passed": 7,
+            "indices": [
+              1,
+              2,
+              4,
+              5,
+              6,
+              7,
+              8
+            ]
+          }
+        },
+        "passed": true,
+        "diff": "--- a/js/physics.js\n+++ b/js/physics.js\n@@ -1279,6 +1279,10 @@\n   // atom width: the projected potential (~0.29 Å) blurred by thermal vibration (u_rms ≈ 0.08 Å at 293 K,\n   // zero-point ~0.05 Å near 0 K, ~0.15 Å at 1000 K); in diffraction this is the Debye–Waller factor\n   const sA = Math.max(Math.sqrt(0.09 + 0.0064 * (u2r - 1)) / dx, 0.6), sA2 = sA * sA;\n+  // thermal smearing redistributes an atom's projected potential without changing its integral (the Gaussian is\n+  // splatted with unit peak, so its area grows as sA2): renormalise the phase to the room-temperature area so that\n+  // low-order Bragg amplitudes fall (not rise) as exp(-B s^2) with temperature\n+  const sA0 = Math.max(0.3 / dx, 0.6), aN = (sA0 * sA0) / sA2;\n   const tds = 0.7 + 0.3 * u2r; // thermal-diffuse share of high-angle scattering grows with ⟨u²⟩\n   const sc = 1 + eps; // thermal expansion about the specimen origin\n   const sB = Math.max(0.5 / dx, 0.7), sB2 = sB * sB;\n@@ -1327,10 +1331,10 @@\n     const px = (ax - x0) / dx - 0.5, py = (ay - y0) / dx - 0.5;\n     if (k === 2) {\n       const hN = N / 2, ux = sh.dx / dx, uy = sh.dy / dx;\n-      splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n-      splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n-    } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n-    else splat(px, py, sA2, l2, e, VP[e] * N, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n+      splat(px + ux, py + uy, sA2, l2, e, VP[e] * hN * aN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n+      splat(px - ux, py - uy, sA2, l2, e, VP[e] * hN * aN, ZH[e] * Math.pow(N, zExp) * tds / 2, ZL[e] * hN, hN);\n+    } else if (k === 1) splat(px + sh.dx / dx, py + sh.dy / dx, sA2, l2, e, VP[e] * N * aN, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n+    else splat(px, py, sA2, l2, e, VP[e] * N * aN, ZH[e] * Math.pow(N, zExp) * tds, ZL[e] * N, N);\n   });\n   // extra compact objects, such as metal nanoparticles a beam-damaged crystal decomposes into: {x, y, r, e, n}\n   // with n atoms in the column through the centre\n"
+      }
+    }
+  ],
+  "attempts": 1,
+  "lock": "28d21a4034246a5600ae3fdf477232855ad0194db4ddb9e603e8a85ebd353b4b",
+  "finished": true,
+  "sha256": "59b9a2b43dbdc0fbafb3bd4b7a32a9f4e0e0d2cb4a4d107fcec36dfc3072854a"
+}

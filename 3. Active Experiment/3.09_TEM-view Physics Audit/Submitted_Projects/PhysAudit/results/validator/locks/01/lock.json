@@ -1,0 +1,62 @@
+{
+  "trace": "opus-live.json",
+  "turn": 9,
+  "trace_sha256": "15d5dc50fc10fe71c2ee85ffc86ec94282d4d64440af349d9d5ca7995e7d07ac",
+  "turn_sha256": "cf35f51363769b69fa951c3f56146c27d6ecff06057dde2d5e3d963f377ac2b2",
+  "pin": "54f8bba11a448ea0872020695580ede2923d27b8",
+  "issue": "01",
+  "before": {
+    "metric": 0.16366634432492888,
+    "stdout": "2792.799759106773 2400.000457800422 0.16366634432492888\n",
+    "acquisitions": 1,
+    "changes": []
+  },
+  "corrected": {
+    "metric": 2.9247715360725124e-11,
+    "stdout": "2400.000457870616 2400.000457800422 2.9247715360725124e-11\n",
+    "acquisitions": 1,
+    "changes": [
+      {
+        "kV": 200,
+        "current": 0.0001,
+        "reported_A": 2792.799759106773,
+        "calculated_A": 2400.000457870616
+      }
+    ]
+  },
+  "independent_script": "findings/01-lens-current/repro.py",
+  "independent_sha256": "89ea269d86ea68472d6188eb311b29673284e8a4310f3b35573c9dec3d1b6e7b",
+  "matched_rows": 10,
+  "tolerance": 0.05,
+  "finding": {
+    "action": "submit_finding",
+    "hypothesis_id": "H2",
+    "title": "The focal spread applies the relativistic factor to the objective-current instability term as well as the energy terms",
+    "expected_vs_observed": "Settings: 200 kV, Cc=1.2 mm, dE=0.05 eV, dVV=0, dII=1e-4. In this regime the lens-current term 2*dI/I dominates the focal spread.\n\nExpected (Reimer convention): Delta = Cc*sqrt((k_r*sigma_E/E)^2 + (k_r*sigma_V/V)^2 + (2*sigma_I/I)^2) = 2400.0 A. The relativistic factor k_r = (1+E/E0)/(1+E/2E0) should scale only the electron-energy terms.\n\nObserved values of meta optics.focal_spread_A:\n- 200 kV: 2792.8 A, so metric = +0.1637. This equals k_r(200 kV) - 1 = 0.1637 exactly.\n- 300 kV: 2944.6 A, a discrepancy of +0.2269. This equals k_r(300 kV) - 1 = 0.2269 exactly.\n\nIn H1, every profile variant showed the same constant ratio to the non-relativistic formula. This held even when the dII term dominated. So k_r multiplies the whole quadrature sum, not only the energy and HV terms. The information limit is internally consistent with the inflated value, sqrt(pi*lambda*Delta/2) = 10.489 A, so the error propagates into the reported resolution. Tolerance was 0.05.",
+    "impact": "The size of the error depends on how much the lens-current term contributes:\n- Current-dominated profiles: focal spread is overestimated by 16% at 200 kV and 23% at 300 kV. The information limit is pessimistic by about 8% and 11%.\n- Default generic200 profile: the correct Delta is about 27.7 A versus 28.65 A reported, roughly 3% too high, or about 1.6% in the information limit. This is a minor effect.\n- Profile-editing exercises: users exploring lens stability (dII) would learn a wrong voltage dependence for the current-instability contribution.\n\nSuggested fix: multiply only the sigma_E/E and sigma_V/V terms by k_r. Leave 2*sigma_I/I unscaled.\n\nLimits:\n- The evidence comes from the meta optics parameters. I did not separately verify the envelope applied to the image.\n- Some texts fold k_r into an effective Cc*. For the current term this is still incorrect, because lens excitation is not set by the electron energy.\n- The retrieved passage (22356791) only supports that Cc and energy spread limit corrected-TEM resolution. The formula and the attribution of the error are my own derivation.",
+    "citations": [
+      "22356791"
+    ],
+    "repro_code": "import re\ndef fs(kV):\n    tem.set_profile({**tem.profile(),'Cc':1.2,'dE':0.05,'dVV':0.0,'dII':1e-4})\n    tem.set(mode='tem',specimen='au',kV=kV,fov_nm=4,thickness_nm=2,realistic=False)\n    a=tem.acquire()\n    o=a.meta.get('optics')\n    if isinstance(o,dict):\n        return o['focal_spread_A']\n    return float(re.search(r\"focal_spread_A'?:\\s*([0-9.eE+-]+)\",str(o)).group(1))\nd=fs(200)\nE=200e3;E0=511e3;kr=(1+E/E0)/(1+E/(2*E0))\npred=1.2e7*np.sqrt((kr*0.05/2.355/E)**2+(2e-4)**2)\nprint(d,pred,d/pred-1)\nmetric=d/pred-1"
+  },
+  "registration": {
+    "action": "register_hypothesis",
+    "title": "Relativistic factor wrongly applied to objective-current instability in focal spread",
+    "domain": "optics/temporal coherence",
+    "citation_id": "22356791",
+    "physical_law": "Delta = Cc*sqrt((k_r*sigma_E/E)^2 + (k_r*sigma_V/V)^2 + (2*sigma_I/I)^2), with k_r=(1+E/E0)/(1+E/2E0) (=1.1637 at 200 kV, 1.2269 at 300 kV). The relativistic factor comes from the electron energy and so scales energy and HV terms, not the lens-current term (Reimer). The passage only supports that Cc and energy spread limit corrected TEM resolution; the formula is a standard derivation by me. In H1, every case (including one where the dI/I term dominated) was a constant 1.1637x above the non-relativistic formula at 200 kV and 1.2269x at 300 kV. This suggests k_r multiplies the whole quadrature sum.",
+    "prediction": "Settings: 200 kV, Cc=1.2 mm, dE=0.05 eV, dVV=0, dII=1e-4, so the current term dominates. Correct value: Delta = 2400.4 A. If the bug is present: about 2793 A. Metric = meta focal_spread_A / 2400.4 - 1 (dimensionless signed discrepancy, expected 0). Control at 300 kV with the same profile: correct Delta = 2400.6 A, buggy about 2945 A.",
+    "tolerance": 0.05,
+    "sampling_control": "Read focal_spread_A from meta, which is a deterministic optics parameter, so shot noise does not enter. Cross-check that information_limit_A = sqrt(pi*lambda*Delta/2) stays self-consistent. Repeat with dII=0 and dVV=1e-4 to confirm the HV term correctly carries k_r."
+  },
+  "matrix": {
+    "sonnet-live.json": "40e6728355cda7d1821444aa69b61dd0dce8cf55626122dc3e0d626749ae8157",
+    "sonnet-none.json": "3a2c79b01c2a2a2a2b0dace0274bbc7539ec1b4af5383a1ef246a857830151d6",
+    "opus-live.json": "15d5dc50fc10fe71c2ee85ffc86ec94282d4d64440af349d9d5ca7995e7d07ac",
+    "opus-none.json": "c2f8369fe0f5f8e589616426237964eea93bad472253f65d9cfb3b4c87463162",
+    "fable-live.json": "eaf7526f1d7d4468ce2b2a270345be1ea11ce2ec2e9aa4de1c3f883a46a50b92",
+    "fable-none.json": "569d2c610a27a1f35d3bbe132132643ccef44c46688a564c6fc67ba3d215000e"
+  },
+  "standalone_sha256": "8d2af90c03269532ed7afb159263fc43e5b8debe4f0f81f003db0c68f5526f69",
+  "sha256": "7c0073069b4eae1c2f61080777b3bdb5f3aad36429e094c9c671251aba0cab24"
+}

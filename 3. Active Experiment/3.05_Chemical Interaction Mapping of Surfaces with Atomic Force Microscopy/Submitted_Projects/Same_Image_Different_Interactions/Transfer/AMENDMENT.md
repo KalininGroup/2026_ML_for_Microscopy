@@ -1,0 +1,9 @@
+# Opening failure and metadata-only continuation
+
+The first locked procedure is a failure under its no-retry rule. Its ten table openings stopped before any reset. The stock loader requires the word "clean" in data_description. The original tables were constructed clean and continuous but lacked this required metadata. All ten raw lists are empty. No terminal, forecast or charged simulator tick occurred. Total elapsed host time for that attempt was 26.170329763 s. Its code automatically produced an analytic truth file after sealing those empty forecasts. The truth file and input values were not examined to choose this correction or change any case.
+
+Retain the original lock, original builder and every failed receipt in opening/. The archived procedure is reconstructed by replacing tables.py and LOCK.json with the opening/ versions and taking opening/records as the result. No other original file differs.
+
+For the continuation, change exactly one attribute literal in the HDF5 writer from "Synthetic conservative patterned surface" to "Clean continuous synthetic conservative patterned surface". Use the original draw key, fields, complete schedules, simulator version, gates, R1 inverse and ground truth code as written. Before the first possible reset, compare the full regenerated input manifests including every array digest to the failed attempt. Stop on any difference. Execute at most one continuation. No measurement may be repeated. Report it separately from the failed initialization and account for both host costs. This continuation is a disclosed protocol amendment. No retrospective precommit credit is assigned to the amendment for the original draw.
+
+The original lock fixes the science before any data generation. The continuation lock fixes the one metadata edit and pins the failed record seal. Verify these claims with verify_opening.py. Numerical outcomes of the continuation first become available after its ordinary forecasts are sealed.

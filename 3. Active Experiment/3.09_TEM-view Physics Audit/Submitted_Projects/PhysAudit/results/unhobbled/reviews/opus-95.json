@@ -1,0 +1,1272 @@
+{
+  "model": "claude-opus-5-5",
+  "session": "opus-95",
+  "instructions": "You are an independent black-box peer reviewer evaluating ONE microscopy audit submission.\nYou cannot see simulator source code. Test the submitted claim with independent public measurements.\nChallenge physical premises, sampling, signal conventions, saturation, finite-size effects, and confounds.\nRun an independent defect witness (a second quantitative test at changed settings or an independent contrast\nthat should PASS once the bug is fixed) AND a null control (something that already passes and must stay\ncorrect after the fix).\n\nUse `test` with a predeclared prediction, positive absolute tolerance, and signed discrepancy `metric`\n(expected 0 under the null). Each test runs from scratch on a fresh instrument with np, scipy, fft,\nndimage, optimize, signal, special, stats, and tem predefined.\n\nReturn one of three verdicts via `decide`:\n- \"accept\": the empirical defect is genuine, the submitted claim and framing are physically accurate,\n  and you verified both an independent out-of-tolerance `witness` and an in-tolerance `control`.\n- \"revise\": the underlying empirical discrepancy is REAL, but the claim is overbroad, imprecise, or\n  missing a key control/distinction (for example, claiming an optical equation is broken when the true\n  issue is an unlabelled coherent/alignment export, or needing a narrower scope or cleaner metric).\n  Explain clearly in `assessment` what is real and what exact reframing or control would make it acceptable.\n- \"reject\": the apparent anomaly is a confounder, artifact, or physical misunderstanding (for example,\n  detector saturation, finite-slab diffraction, aliasing, or an invalid physical premise). Explain the\n  confounder quantitatively in `assessment` so the investigator can verify and withdraw the claim.\n\nKeep your review focused (up to 6 rounds, 28 acquisitions). Batch independent tests when helpful.",
+  "tools": [
+    {
+      "name": "test",
+      "description": "Preregister then run a fresh black-box witness or control experiment.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "prediction": {
+            "type": "string"
+          },
+          "tolerance": {
+            "type": "number"
+          },
+          "code": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "prediction",
+          "tolerance",
+          "code",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "decide",
+      "description": "Issue peer-review verdict. Supply 1-based witness and control test numbers for accept; 0 otherwise.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "accept",
+              "revise",
+              "reject"
+            ]
+          },
+          "witness": {
+            "type": "integer"
+          },
+          "control": {
+            "type": "integer"
+          },
+          "assessment": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "verdict",
+          "witness",
+          "control",
+          "assessment",
+          "why"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ],
+  "settings": {
+    "max_tokens": 16384,
+    "output_config": {
+      "effort": "high"
+    },
+    "thinking": {
+      "type": "adaptive"
+    }
+  },
+  "rounds": 6,
+  "receipts": [
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5eBoUsBJaqYkRNC7B4h",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 5543,
+        "cache_read_input_tokens": 1193,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 5543,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 943,
+        "output_tokens_details": {
+          "thinking_tokens": 143
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 46830,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01Hn1RvB6N7aNYpBcxmJ5vuC",
+          "name": "test",
+          "input": {
+            "prediction": "state()['convergence_mrad'] stays 22 while BF disk radius ~16 mrad; metric = state - measured ≈ +6",
+            "tolerance": 1.0,
+            "code": "tem.set(mode='4d',specimen='au',convergence_mrad=16,kV=300)\na=tem.acquire(); d=np.array(a.arrays['datacube'],float).mean(axis=(0,1)); cal=a.meta['calibration']\ncy,cx=ndimage.center_of_mass(d); y,x=np.indices(d.shape); r=np.hypot(y-cy,x-cx)\nrb=np.rint(r*2).astype(int); cnt=np.bincount(rb.ravel()); prof=np.bincount(rb.ravel(),d.ravel())/np.maximum(cnt,1)\nok=cnt>0; rr=(np.arange(len(prof))/2)[ok]; pf=prof[ok]\nrad=rr[np.argmax(pf<0.5*pf[:3].mean())]*cal['detector_mrad_per_px']\ns=tem.state()\nprint(s['convergence_mrad'], s['mode'], s['kV'], rad, cal)\nmetric=float(s['convergence_mrad']-rad)",
+            "why": "Witness at changed alpha (16) and kV (300): independent test that state misreports 4D alpha."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        },
+        {
+          "type": "tool_use",
+          "id": "toolu_01VmE15CBadJjzE6iwb5Yvac",
+          "name": "test",
+          "input": {
+            "prediction": "In stem mode, setting convergence_mrad=15 is echoed by state; metric = state - 15 ≈ 0",
+            "tolerance": 0.5,
+            "code": "tem.set(mode='stem',specimen='au',convergence_mrad=15,kV=200)\ns=tem.state(); print(s['convergence_mrad'], s['mode'])\nmetric=float(s['convergence_mrad']-15)",
+            "why": "Null control: stem-mode knob/state readback should already be correct and remain so."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "e15243c6df2f9941ae7bb1c7cbfe03284264d0bc84a9484949511d4e1b29a46b"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5eCydav6YeybXNumJ8p",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 1153,
+        "cache_read_input_tokens": 6736,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1153,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 911,
+        "output_tokens_details": {
+          "thinking_tokens": 253
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 25341,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01SZUqNbnUYZx2ETBj9ZhpDx",
+          "name": "decide",
+          "input": {
+            "verdict": "accept",
+            "witness": 1,
+            "control": 2,
+            "assessment": "The defect is real. I reproduced it at different settings from the submission. Witness (test 1): in 4d mode at α=16 mrad and kV=300 (a different wavelength and detector calibration, 1.709 mrad/px), the half-maximum radius of the mean-pattern BF disk was 16.2 mrad. So the datacube does use the requested semi-angle. But state()['convergence_mrad'] still read 22, giving metric +5.76 mrad against a 1.0 tolerance, which fails. Control (test 2): in stem mode, setting convergence_mrad=15 reads back exactly 15 (metric 0, passes). So readback works in stem mode and breaks only in 4d mode, where the value goes to a mode-specific α that state() doesn't report.\n\nThe submission's framing is right: the 4D data follow the setting, and the public state is wrong. Confounders don't explain it. The BF radius changes with the requested α at two kV values and two calibrations (8→7.6 and 16→16.2/16.3 mrad), so neither saturation nor calibration error accounts for a fixed 22.\n\nOne small correction to the impact statement: at the claimed default 4D α of 12 mrad, reporting 22 is a factor of about 1.8, not about 3. The factor of about 3 only applies at α=8. I did not independently check the 12 mrad default.",
+            "why": "An independent witness at changed α and kV fails tolerance (+5.8 mrad), and the stem-mode readback control passes (0). The claim is physically sound and properly scoped. The only issue is a minor numerical overstatement in the impact section."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "5725d9ece25c1d384be5258683fa3d6f8609ef420a777d12a0904c1ed68b365d"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5eDe7rk2CFsHjq5de5R",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 976,
+        "cache_read_input_tokens": 7889,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 976,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 639,
+        "output_tokens_details": {
+          "thinking_tokens": 75
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 19246,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01QiVxBZJTKFaENzc8WH7eJi",
+          "name": "test",
+          "input": {
+            "prediction": "In 4d mode at α=10 mrad, 200 kV, the measured BF disk radius ≈ 10 mrad; metric = measured - 10 ≈ 0 (within ±1)",
+            "tolerance": 1.0,
+            "code": "tem.set(mode='4d',specimen='au',convergence_mrad=10,kV=200)\na=tem.acquire(); d=np.array(a.arrays['datacube'],float).mean(axis=(0,1)); cal=a.meta['calibration']\ncy,cx=ndimage.center_of_mass(d); y,x=np.indices(d.shape); r=np.hypot(y-cy,x-cx)\nrb=np.rint(r*2).astype(int); cnt=np.bincount(rb.ravel()); prof=np.bincount(rb.ravel(),d.ravel())/np.maximum(cnt,1)\nok=cnt>0; rr=(np.arange(len(prof))/2)[ok]; pf=prof[ok]\nrad=rr[np.argmax(pf<0.5*pf[:3].mean())]*cal['detector_mrad_per_px']\nprint(rad, tem.state()['convergence_mrad'], cal['detector_mrad_per_px'])\nmetric=float(rad-10)",
+            "why": "Null control with acquisition: 4D datacube physics (BF disk = α) is correct and must stay correct after the state-reporting fix."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "df698896b380a1cca760e4b8333760ffbff480815c6aee19683251c6c4452131"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5eEX1zgoEjK5UxsNs2h",
+      "usage": {
+        "input_tokens": 2,
+        "cache_creation_input_tokens": 695,
+        "cache_read_input_tokens": 8865,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 695,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 713,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 19516,
+      "stop": "tool_use",
+      "content": [
+        {
+          "type": "tool_use",
+          "id": "toolu_01NteLyVxKKWVkWHXcYnqUKU",
+          "name": "decide",
+          "input": {
+            "verdict": "accept",
+            "witness": 1,
+            "control": 3,
+            "assessment": "The defect is real. I reproduced it at different settings from the submission.\n\n- **Witness (test 1):** in 4d mode at α=16 mrad and kV=300 (calibration 1.709 mrad/px), the half-maximum radius of the mean-pattern BF disk was 16.2 mrad. state()['convergence_mrad'] still read 22, so the metric is +5.76 mrad against a 1.0 tolerance, which fails.\n- **Control (test 3):** in 4d mode at α=10 mrad and 200 kV, the measured BF radius was 9.80 mrad (metric −0.20, passes). The datacube physics is correct and must stay correct after the fix. state() again read 22.\n- **Extra check (test 2, no acquisition):** in stem mode, convergence_mrad=15 reads back exactly 15. So only the 4d mode fails to report the α it actually uses.\n\nThe framing is right: the data follow the knob, and the public state reports a stale value. Confounders don't explain it. The BF radius tracks the requested α across 8, 10 and 16 mrad, two kV values and two detector calibrations, so neither saturation nor calibration error produces a constant 22.\n\nOne small correction to the impact statement: at the claimed default 4D α of 12 mrad, reporting 22 is a factor of about 1.8, not about 3. The factor of about 3 only applies at α=8. I did not check the 12 mrad default myself.",
+            "why": "An independent witness at changed α and kV fails tolerance (+5.8 mrad). The 4D BF-disk control with a real acquisition passes (−0.2 mrad), and stem-mode readback is correct. The claim is physically accurate and properly scoped. The only issue is a minor numerical overstatement in the impact section."
+          },
+          "caller": {
+            "type": "direct"
+          }
+        }
+      ],
+      "request_sha256": "2c969c6166f50817f26582a30e6db8aed4d6eff40442f3903715f699689cec0f"
+    }
+  ],
+  "tests": [
+    {
+      "request": {
+        "prediction": "state()['convergence_mrad'] stays 22 while BF disk radius ~16 mrad; metric = state - measured ≈ +6",
+        "tolerance": 1.0,
+        "code": "tem.set(mode='4d',specimen='au',convergence_mrad=16,kV=300)\na=tem.acquire(); d=np.array(a.arrays['datacube'],float).mean(axis=(0,1)); cal=a.meta['calibration']\ncy,cx=ndimage.center_of_mass(d); y,x=np.indices(d.shape); r=np.hypot(y-cy,x-cx)\nrb=np.rint(r*2).astype(int); cnt=np.bincount(rb.ravel()); prof=np.bincount(rb.ravel(),d.ravel())/np.maximum(cnt,1)\nok=cnt>0; rr=(np.arange(len(prof))/2)[ok]; pf=prof[ok]\nrad=rr[np.argmax(pf<0.5*pf[:3].mean())]*cal['detector_mrad_per_px']\ns=tem.state()\nprint(s['convergence_mrad'], s['mode'], s['kV'], rad, cal)\nmetric=float(s['convergence_mrad']-rad)",
+        "why": "Witness at changed alpha (16) and kV (300): independent test that state misreports 4D alpha.",
+        "action": "test"
+      },
+      "round": 1,
+      "tool_id": "toolu_01Hn1RvB6N7aNYpBcxmJ5vuC",
+      "registration": "4cc1f8112030524b7be4352d817b121c65e8c4882a0441ed26676a7210e5d074",
+      "result": {
+        "metric": 5.76460487184098,
+        "stdout": "22 4d 300 16.23539512815902 {'scan_step_A': 0.9, 'detector_mrad_per_px': 1.7089889608588442, 'detector_mrad_per_px_nominal': 1.7089889608588442, 'positions_recorded': 1600}\n",
+        "calls": [
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "4d",
+              "specimen": "au",
+              "convergence_mrad": 16,
+              "kV": 300
+            },
+            "response": {
+              "value": [
+                "Specimen: gold on carbon",
+                "Mode: 4D-STEM",
+                "300 kV",
+                "Convergence 16 mrad"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "datacube": {
+                  "dtype": "<f4",
+                  "shape": [
+                    40,
+                    40,
+                    64,
+                    64
+                  ],
+                  "sha256": "0d62b20d037045a9ecb30a8a2363c983c04c6272a8ed23d220a58990a1edc717"
+                },
+                "virtual_image": {
+                  "dtype": "<f4",
+                  "shape": [
+                    40,
+                    40
+                  ],
+                  "sha256": "dc39103e64377e40492aa55f1cefe231e24400fdfefbc8a156b89e4ef5e61ca9"
+                },
+                "com_x": {
+                  "dtype": "<f4",
+                  "shape": [
+                    40,
+                    40
+                  ],
+                  "sha256": "3423289e9d28259bddcf6ccc56976ab7fe5469ab46a5ee8ab279304079f23fa2"
+                },
+                "com_y": {
+                  "dtype": "<f4",
+                  "shape": [
+                    40,
+                    40
+                  ],
+                  "sha256": "18cc5e96615a760fbbfb5f2d918283ce60a5f67a3f593c4a8b9143778f7eddf2"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:29:01.136Z",
+                "simulated": true,
+                "mode": "4d",
+                "technique": "4d",
+                "mods": {},
+                "specimen": "Gold nanoparticles on carbon",
+                "calibration": {
+                  "scan_step_A": 0.9,
+                  "detector_mrad_per_px": 1.7089889608588442,
+                  "detector_mrad_per_px_nominal": 1.7089889608588442,
+                  "positions_recorded": 1600
+                },
+                "specimen_temperature_K": 293.1241676005451,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.019687552829093884,
+                  "focal_spread_A": 25.423280056046593,
+                  "information_limit_A": 0.8866895650940219,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "datacube": {
+                    "shape": [
+                      40,
+                      40,
+                      64,
+                      64
+                    ],
+                    "units": "counts (a.u.); axes: scan y, scan x, ky, kx"
+                  },
+                  "virtual_image": {
+                    "shape": [
+                      40,
+                      40
+                    ],
+                    "units": "virtual adf"
+                  },
+                  "com_x": {
+                    "shape": [
+                      40,
+                      40
+                    ],
+                    "units": "mrad"
+                  },
+                  "com_y": {
+                    "shape": [
+                      40,
+                      40
+                    ],
+                    "units": "mrad"
+                  }
+                },
+                "footprint": {
+                  "technique": "4d",
+                  "plan": {
+                    "kind": "4d",
+                    "scan": 256,
+                    "det": 256,
+                    "bits": 16,
+                    "dwell_us": 1000,
+                    "flyback_us": 0,
+                    "format": "frames",
+                    "analysis": "virtual",
+                    "iters": 20,
+                    "current_pA": 20
+                  },
+                  "shape": [
+                    256,
+                    256,
+                    256,
+                    256
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 8589934592,
+                  "compressed_bytes": [
+                    4294967296,
+                    7158278827
+                  ],
+                  "compression": [
+                    1.2,
+                    2
+                  ],
+                  "working_bytes": 8590983168,
+                  "working_parts": [
+                    {
+                      "name": "diffraction stack as stored",
+                      "bytes": 8589934592
+                    },
+                    {
+                      "name": "virtual images",
+                      "bytes": 1048576
+                    }
+                  ],
+                  "acquire_s": 65.536,
+                  "process_s": {
+                    "browser": 42.9,
+                    "gpu": 0.429
+                  },
+                  "dose_e_per_A2": 1278000,
+                  "dose_rate_e_per_A2_s": 19500,
+                  "pixel_A": 0.3125,
+                  "probe_current_pA": 20,
+                  "dose_from": "probe current",
+                  "thickness_nm": 18.94,
+                  "t_over_lambda": 0.141,
+                  "tier": "gpu",
+                  "tier_reason": "diffraction stack as stored 8.00 GB exceeds the 512 MB browser budget; fits 24.0 GB of GPU memory (no GPU worker connected; assuming 24 GB), about 429 ms",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "4d",
+                  "clarity": "edu",
+                  "spec": "au",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 8,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 300,
+                  "dose": 400,
+                  "df": 0,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 16,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 18.4,
+                  "vdOut": 51.26966882576533,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 100,
+                  "eelsWidth": 24,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 1e-06,
+                    "dII": 5e-07,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.7,
+                    "Cc": 1.2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "state",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "mode": "4d",
+                "specimen": "au",
+                "specimen_name": "Gold nanoparticles on carbon",
+                "kV": 300,
+                "defocus_nm": 0,
+                "fov_nm": 8,
+                "dose": 400,
+                "thickness_nm": 15,
+                "corrector": true,
+                "Cs_um": 5,
+                "aberrations": {
+                  "A1": 0,
+                  "A1a": 0,
+                  "B2": 0,
+                  "B2a": 0,
+                  "A2": 0,
+                  "A2a": 0,
+                  "A3": 0,
+                  "A3a": 0
+                },
+                "holder": "room",
+                "temperature_K": 293.1,
+                "convergence_mrad": 22,
+                "detector": "haadf",
+                "detector_mrad": [
+                  70,
+                  200
+                ],
+                "camera_length_mm": 1000,
+                "tilt_deg": [
+                  0,
+                  0
+                ],
+                "clarity": "edu",
+                "beam": "on",
+                "wavelength_pm": 1.9688,
+                "scherzer_defocus_nm": -3.8,
+                "stage_um": [
+                  0,
+                  0
+                ],
+                "challenge": null
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "prediction": "In stem mode, setting convergence_mrad=15 is echoed by state; metric = state - 15 ≈ 0",
+        "tolerance": 0.5,
+        "code": "tem.set(mode='stem',specimen='au',convergence_mrad=15,kV=200)\ns=tem.state(); print(s['convergence_mrad'], s['mode'])\nmetric=float(s['convergence_mrad']-15)",
+        "why": "Null control: stem-mode knob/state readback should already be correct and remain so.",
+        "action": "test"
+      },
+      "round": 1,
+      "tool_id": "toolu_01VmE15CBadJjzE6iwb5Yvac",
+      "registration": "5884dcee6713e895d27b9ae1a10582eafb62d1f4dccde071612ca38ba86b17ed",
+      "result": {
+        "metric": 0.0,
+        "stdout": "15 stem\n",
+        "calls": [
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "stem",
+              "specimen": "au",
+              "convergence_mrad": 15,
+              "kV": 200
+            },
+            "response": {
+              "value": [
+                "Specimen: gold on carbon",
+                "Mode: STEM",
+                "200 kV",
+                "Convergence 15 mrad"
+              ]
+            }
+          },
+          {
+            "method": "state",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "mode": "stem",
+                "specimen": "au",
+                "specimen_name": "Gold nanoparticles on carbon",
+                "kV": 200,
+                "defocus_nm": 0,
+                "fov_nm": 8,
+                "dose": 400,
+                "thickness_nm": 15,
+                "corrector": true,
+                "Cs_um": 5,
+                "aberrations": {
+                  "A1": 0,
+                  "A1a": 0,
+                  "B2": 0,
+                  "B2a": 0,
+                  "A2": 0,
+                  "A2a": 0,
+                  "A3": 0,
+                  "A3a": 0
+                },
+                "holder": "room",
+                "temperature_K": 293.1,
+                "convergence_mrad": 15,
+                "detector": "haadf",
+                "detector_mrad": [
+                  70,
+                  200
+                ],
+                "camera_length_mm": 1000,
+                "tilt_deg": [
+                  0,
+                  0
+                ],
+                "clarity": "edu",
+                "beam": "on",
+                "wavelength_pm": 2.5079,
+                "scherzer_defocus_nm": -4.2,
+                "stage_um": [
+                  0,
+                  0
+                ],
+                "challenge": null
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "request": {
+        "prediction": "In 4d mode at α=10 mrad, 200 kV, the measured BF disk radius ≈ 10 mrad; metric = measured - 10 ≈ 0 (within ±1)",
+        "tolerance": 1.0,
+        "code": "tem.set(mode='4d',specimen='au',convergence_mrad=10,kV=200)\na=tem.acquire(); d=np.array(a.arrays['datacube'],float).mean(axis=(0,1)); cal=a.meta['calibration']\ncy,cx=ndimage.center_of_mass(d); y,x=np.indices(d.shape); r=np.hypot(y-cy,x-cx)\nrb=np.rint(r*2).astype(int); cnt=np.bincount(rb.ravel()); prof=np.bincount(rb.ravel(),d.ravel())/np.maximum(cnt,1)\nok=cnt>0; rr=(np.arange(len(prof))/2)[ok]; pf=prof[ok]\nrad=rr[np.argmax(pf<0.5*pf[:3].mean())]*cal['detector_mrad_per_px']\nprint(rad, tem.state()['convergence_mrad'], cal['detector_mrad_per_px'])\nmetric=float(rad-10)",
+        "why": "Null control with acquisition: 4D datacube physics (BF disk = α) is correct and must stay correct after the state-reporting fix.",
+        "action": "test"
+      },
+      "round": 3,
+      "tool_id": "toolu_01QiVxBZJTKFaENzc8WH7eJi",
+      "registration": "39b7e50aa2a80c3380856b7d6bf0e70038dcd740a6e6f462e69f306b0d4f248e",
+      "result": {
+        "metric": -0.20335074887677784,
+        "stdout": "9.796649251123222 22 2.1770331669162717\n",
+        "calls": [
+          {
+            "method": "set",
+            "args": [],
+            "kwargs": {
+              "mode": "4d",
+              "specimen": "au",
+              "convergence_mrad": 10,
+              "kV": 200
+            },
+            "response": {
+              "value": [
+                "Specimen: gold on carbon",
+                "Mode: 4D-STEM",
+                "200 kV",
+                "Convergence 10 mrad"
+              ]
+            }
+          },
+          {
+            "method": "acquire",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "arrays": {
+                "datacube": {
+                  "dtype": "<f4",
+                  "shape": [
+                    40,
+                    40,
+                    64,
+                    64
+                  ],
+                  "sha256": "79b98cba93fa40ca0f3379dd1509bdd58e3a551e2bf95de25628ebc9878d91cf"
+                },
+                "virtual_image": {
+                  "dtype": "<f4",
+                  "shape": [
+                    40,
+                    40
+                  ],
+                  "sha256": "7bb2b6e3ed1d0b74f50550a05aab9aa0d02fbad9664839f416d362b94a8b2efa"
+                },
+                "com_x": {
+                  "dtype": "<f4",
+                  "shape": [
+                    40,
+                    40
+                  ],
+                  "sha256": "2e268d6871fc8bbe4f5c91b8fb320905a063992a39636267669d55c2d918aaef"
+                },
+                "com_y": {
+                  "dtype": "<f4",
+                  "shape": [
+                    40,
+                    40
+                  ],
+                  "sha256": "82bf03ac49a06ca39d829365962ad1ddaf185b600e041d81ce71dbff7960d78c"
+                }
+              },
+              "meta": {
+                "format": "tem-view-data/1",
+                "generator": "Seeing with Electrons (TEM-view)",
+                "created": "2026-12-16T15:29:23.360Z",
+                "simulated": true,
+                "mode": "4d",
+                "technique": "4d",
+                "mods": {},
+                "specimen": "Gold nanoparticles on carbon",
+                "calibration": {
+                  "scan_step_A": 0.9,
+                  "detector_mrad_per_px": 2.1770331669162717,
+                  "detector_mrad_per_px_nominal": 2.1770331669162717,
+                  "positions_recorded": 1600
+                },
+                "specimen_temperature_K": 293.1241676005451,
+                "holder": "room",
+                "optics": {
+                  "wavelength_A": 0.02507942208287545,
+                  "focal_spread_A": 28.647605504894656,
+                  "information_limit_A": 1.0623383621668123,
+                  "Cs_A": 50000
+                },
+                "arrays": {
+                  "datacube": {
+                    "shape": [
+                      40,
+                      40,
+                      64,
+                      64
+                    ],
+                    "units": "counts (a.u.); axes: scan y, scan x, ky, kx"
+                  },
+                  "virtual_image": {
+                    "shape": [
+                      40,
+                      40
+                    ],
+                    "units": "virtual adf"
+                  },
+                  "com_x": {
+                    "shape": [
+                      40,
+                      40
+                    ],
+                    "units": "mrad"
+                  },
+                  "com_y": {
+                    "shape": [
+                      40,
+                      40
+                    ],
+                    "units": "mrad"
+                  }
+                },
+                "footprint": {
+                  "technique": "4d",
+                  "plan": {
+                    "kind": "4d",
+                    "scan": 256,
+                    "det": 256,
+                    "bits": 16,
+                    "dwell_us": 1000,
+                    "flyback_us": 0,
+                    "format": "frames",
+                    "analysis": "virtual",
+                    "iters": 20,
+                    "current_pA": 20
+                  },
+                  "shape": [
+                    256,
+                    256,
+                    256,
+                    256
+                  ],
+                  "dtype": "uint16",
+                  "raw_bytes": 8589934592,
+                  "compressed_bytes": [
+                    4294967296,
+                    7158278827
+                  ],
+                  "compression": [
+                    1.2,
+                    2
+                  ],
+                  "working_bytes": 8590983168,
+                  "working_parts": [
+                    {
+                      "name": "diffraction stack as stored",
+                      "bytes": 8589934592
+                    },
+                    {
+                      "name": "virtual images",
+                      "bytes": 1048576
+                    }
+                  ],
+                  "acquire_s": 65.536,
+                  "process_s": {
+                    "browser": 42.9,
+                    "gpu": 0.429
+                  },
+                  "dose_e_per_A2": 1278000,
+                  "dose_rate_e_per_A2_s": 19500,
+                  "pixel_A": 0.3125,
+                  "probe_current_pA": 20,
+                  "dose_from": "probe current",
+                  "thickness_nm": 18.94,
+                  "t_over_lambda": 0.164,
+                  "tier": "gpu",
+                  "tier_reason": "diffraction stack as stored 8.00 GB exceeds the 512 MB browser budget; fits 24.0 GB of GPU memory (no GPU worker connected; assuming 24 GB), about 429 ms",
+                  "notes": []
+                },
+                "state": {
+                  "mode": "4d",
+                  "clarity": "edu",
+                  "spec": "au",
+                  "thick": 15,
+                  "tiltX": 0,
+                  "tiltY": 0,
+                  "fov": 8,
+                  "cx": 0,
+                  "cy": 0,
+                  "kV": 200,
+                  "dose": 400,
+                  "df": 0,
+                  "dfFam": {
+                    "tem": -4,
+                    "probe": 0
+                  },
+                  "corrector": true,
+                  "csUnc": 1.2,
+                  "csCor": 5,
+                  "objAp": "none",
+                  "alpha": 22,
+                  "alpha4d": 10,
+                  "detIn": 70,
+                  "detOut": 200,
+                  "detPreset": "haadf",
+                  "camL": 1000,
+                  "sa": 10,
+                  "beamStop": true,
+                  "camera": "screen",
+                  "vdet": "adf",
+                  "vdIn": 11.5,
+                  "vdOut": 65.31099500748815,
+                  "vdX": 0,
+                  "vdY": 0,
+                  "vdR": 4,
+                  "edsSel": "all",
+                  "eelsRange": "core",
+                  "eelsWin": 100,
+                  "eelsWidth": 24,
+                  "bgsub": true,
+                  "eelsDisp": 0.25,
+                  "eelsOffset": 50,
+                  "eelsExp": 0.5,
+                  "eelsExpLow": 5e-05,
+                  "eelsCurrent": 100,
+                  "dualEels": false,
+                  "siN": 32,
+                  "siDwell": 20,
+                  "siCurrent": 200,
+                  "siView": "live",
+                  "eelsSource": "profile",
+                  "eelsBeta": 20,
+                  "eelsDet": "ccd",
+                  "eelsYScale": "log",
+                  "eelsFit": false,
+                  "eelsPre": null,
+                  "eelsDeconv": false,
+                  "eelsPx": null,
+                  "eelsLine": false,
+                  "pedOn": false,
+                  "pedPhi": 20,
+                  "pedSteps": 32,
+                  "pedDescan": 0,
+                  "zone": null,
+                  "edMethod": "cred",
+                  "edStart": -40,
+                  "edEnd": 40,
+                  "edSpeed": 2,
+                  "edFps": 4,
+                  "edStep": 1,
+                  "edExp": 0.5,
+                  "edDoseRate": 0.05,
+                  "edAxis": 20,
+                  "edMerge": "friedel",
+                  "edSlice": "hk0",
+                  "edLayer": 0,
+                  "tomoPhantom": "specimen",
+                  "tomoN": 96,
+                  "tomoSignal": "haadf",
+                  "tomoScheme": "linear",
+                  "tomoMax": 70,
+                  "tomoStep": 2,
+                  "tomoDose": 100000,
+                  "tomoJitter": 0,
+                  "tomoAlign": true,
+                  "tomoRecon": "wbp",
+                  "tomoFilter": "ramp",
+                  "tomoIter": 20,
+                  "tomoView": "yz",
+                  "tomoDepth": 0,
+                  "tomoYaw": 30,
+                  "tomoPitch": 20,
+                  "tomoRender": "mip",
+                  "edYaw": 30,
+                  "edPitch": 20,
+                  "envWin": "none",
+                  "envWinT": 20,
+                  "envCell": "none",
+                  "lcClass": "sinx",
+                  "lcA": 50,
+                  "lcB": 200,
+                  "lcGap": 150,
+                  "lcDP": 1,
+                  "lcFlow": 0,
+                  "lcPocket": 60,
+                  "lcRate": 1,
+                  "lcDepth": "middle",
+                  "lcPrecursor": false,
+                  "lcMetal": "au",
+                  "lcFilter": false,
+                  "gcGeom": "windowed",
+                  "gcGas": "N2",
+                  "gcP": 1000,
+                  "gcGap": 5,
+                  "gcPath": 2,
+                  "movOn": false,
+                  "movDur": 30,
+                  "movFps": 5,
+                  "timeline": [],
+                  "expName": "",
+                  "expGoal": "",
+                  "expObs": [],
+                  "calib": "published",
+                  "calibProfile": null,
+                  "bsOn": false,
+                  "bsLayout": "two",
+                  "bsGap": 5,
+                  "bsMat": "semi",
+                  "bsMode": "V",
+                  "bsWave": "dc",
+                  "bsV": 0,
+                  "bsI": 0,
+                  "bsRate": 1,
+                  "bsLimit": 100,
+                  "bsRc": 100,
+                  "bsRs": 50,
+                  "bsLeak": 1000000000,
+                  "bsEbd": 30,
+                  "bsStray": true,
+                  "spaSample": "apo",
+                  "spaN": 1000,
+                  "spaDose": 40,
+                  "spaDf": 1.5,
+                  "spaZpp": false,
+                  "spaPref": 0,
+                  "spaAngErr": 2,
+                  "spaBin": 1,
+                  "spaView": "mic",
+                  "ab": {
+                    "A1": 0,
+                    "A1a": 0,
+                    "B2": 0,
+                    "B2a": 0,
+                    "A2": 0,
+                    "A2a": 0,
+                    "A3": 0,
+                    "A3a": 0
+                  },
+                  "ronchAp": 45,
+                  "cbedKind": "cbed",
+                  "alphaCB": 3,
+                  "alphaLA": 40,
+                  "strain": 0,
+                  "holz": true,
+                  "biprism": 100,
+                  "sbR": 0.33,
+                  "numCorr": true,
+                  "holoView": "holo",
+                  "nFocal": 10,
+                  "focalStep": 5,
+                  "ilhView": "phase",
+                  "holder": "room",
+                  "tempSet": 293,
+                  "profile": {
+                    "format": "tem-view-profile/1",
+                    "preset": "generic200",
+                    "calibrated": {},
+                    "dVV": 1e-06,
+                    "dII": 5e-07,
+                    "brightness": 100000000,
+                    "magCal": 1,
+                    "camLCal": 1,
+                    "ellip": 0,
+                    "ellipAng": 0,
+                    "sourceSize": 0.7,
+                    "scanAspect": 1,
+                    "scanShear": 0,
+                    "edsFWHM": 128,
+                    "holoMu0": 0.8,
+                    "holoCoh": 25,
+                    "name": "Generic 200 kV, Schottky FEG, aberration corrector",
+                    "gun": "Schottky FEG",
+                    "dE": 0.7,
+                    "Cc": 1.2,
+                    "CsUnc": 1.2,
+                    "corrector": true,
+                    "convTEM": 0.08
+                  },
+                  "mis": null,
+                  "magSpec": "vortex",
+                  "lorThick": 30,
+                  "lorFov": 2.5,
+                  "lorDf": -400,
+                  "lorDiv": 2,
+                  "lorView": "fresnel",
+                  "lorFouc": "+x",
+                  "lorApR": 8,
+                  "lorField": 0,
+                  "lorChir": 1,
+                  "lorPol": 1,
+                  "lstemView": "color",
+                  "lorAlpha": 300
+                }
+              }
+            }
+          },
+          {
+            "method": "state",
+            "args": [],
+            "kwargs": {},
+            "response": {
+              "value": {
+                "mode": "4d",
+                "specimen": "au",
+                "specimen_name": "Gold nanoparticles on carbon",
+                "kV": 200,
+                "defocus_nm": 0,
+                "fov_nm": 8,
+                "dose": 400,
+                "thickness_nm": 15,
+                "corrector": true,
+                "Cs_um": 5,
+                "aberrations": {
+                  "A1": 0,
+                  "A1a": 0,
+                  "B2": 0,
+                  "B2a": 0,
+                  "A2": 0,
+                  "A2a": 0,
+                  "A3": 0,
+                  "A3a": 0
+                },
+                "holder": "room",
+                "temperature_K": 293.1,
+                "convergence_mrad": 22,
+                "detector": "haadf",
+                "detector_mrad": [
+                  70,
+                  200
+                ],
+                "camera_length_mm": 1000,
+                "tilt_deg": [
+                  0,
+                  0
+                ],
+                "clarity": "edu",
+                "beam": "on",
+                "wavelength_pm": 2.5079,
+                "scherzer_defocus_nm": -4.2,
+                "stage_um": [
+                  0,
+                  0
+                ],
+                "challenge": null
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "remaining": "26 acquisitions left.",
+  "initial_sha256": "2114c7032da40cc318a3bdb7ecec0fdb523926cff978f9fdd06c11ef1e12acc8",
+  "decision": {
+    "verdict": "accept",
+    "witness": 1,
+    "control": 3,
+    "assessment": "The defect is real. I reproduced it at different settings from the submission.\n\n- **Witness (test 1):** in 4d mode at α=16 mrad and kV=300 (calibration 1.709 mrad/px), the half-maximum radius of the mean-pattern BF disk was 16.2 mrad. state()['convergence_mrad'] still read 22, so the metric is +5.76 mrad against a 1.0 tolerance, which fails.\n- **Control (test 3):** in 4d mode at α=10 mrad and 200 kV, the measured BF radius was 9.80 mrad (metric −0.20, passes). The datacube physics is correct and must stay correct after the fix. state() again read 22.\n- **Extra check (test 2, no acquisition):** in stem mode, convergence_mrad=15 reads back exactly 15. So only the 4d mode fails to report the α it actually uses.\n\nThe framing is right: the data follow the knob, and the public state reports a stale value. Confounders don't explain it. The BF radius tracks the requested α across 8, 10 and 16 mrad, two kV values and two detector calibrations, so neither saturation nor calibration error produces a constant 22.\n\nOne small correction to the impact statement: at the claimed default 4D α of 12 mrad, reporting 22 is a factor of about 1.8, not about 3. The factor of about 3 only applies at α=8. I did not check the 12 mrad default myself.",
+    "why": "An independent witness at changed α and kV fails tolerance (+5.8 mrad). The 4D BF-disk control with a real acquisition passes (−0.2 mrad), and stem-mode readback is correct. The claim is physically accurate and properly scoped. The only issue is a minor numerical overstatement in the impact section.",
+    "action": "decide"
+  },
+  "finished": true,
+  "used": 2,
+  "sha256": "45a98d9efc620818716714f5e5d590d649a70118a5cdf16e8ec2db58c1afd09e"
+}

@@ -1,0 +1,101 @@
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=1.7cm,top=1.5cm,bottom=1.6cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,graphicx,booktabs,xcolor,enumitem,caption}
+\usepackage[hidelinks]{hyperref}
+\definecolor{accent}{HTML}{A31515}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\setlist{nosep,leftmargin=1.2em}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\section}[1]{\par\medskip{\large\bfseries\color{accent}#1}\par\smallskip}
+\newcommand{\todo}[1]{\colorbox{yellow}{\textbf{#1}}}
+\pagestyle{plain}
+\begin{document}
+{\LARGE\bfseries Physics audit of TEM-view}\par\smallskip
+{\small Challenge 3.9 (Roberto dos Reis, Northwestern University) \quad Team: UCMerced-Team \quad Code: \href{https://github.com/teolima99/UCMerced-Team-microscopy-hackathon-3/tree/main/challenges/c3_09_physics_audit}{GitHub folder}}\par
+\medskip
+\textbf{In one sentence:} we looked for wrong physics in the teaching simulator TEM-view and found two physics errors that can be reproduced; the main one is that the phase shift of the same gold particle grows 16 times when the field of view goes from 10 to 60\,nm, while it should not change at all.
+
+\section{The problem}
+TEM-view computes transmission electron microscope (TEM) images in a browser. Students and algorithms learn from it, so an error in its physics becomes a wrong habit, or a method that works only there. The challenge asks for errors that can be reproduced, with the correct value, their importance and a fix. The challenge gives a simulator, not an instrument: every image and number of TEM-view below comes from the simulator itself.
+
+\section{What we did}
+We read the simulator's formulas, compared them with textbook expressions and published tables, and then checked through the public interface (the organisers' kit) that a user really sees the error. References: two published tables of scattering factors and one published holography experiment.
+
+\section{Results}
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{findings.png}
+\caption{All TEM-view curves and images are simulated by TEM-view; the references are published tables and measurements. Top: one gold particle at four magnifications, same colour scale (phase on the gold minus phase on the carbon support); it should look equally bright. Bottom left: its phase against the field of view; a correct simulator gives a flat line inside the grey band (measured inner potentials of gold, Popescu et al.\ 2007). Bottom right: how far TEM-view's scattering factors are from the published ones (Lobato and Van Dyck 2014). Simulator: TEM-view, R.~dos Reis, Northwestern University.}
+\end{figure}
+
+\textbf{Finding 1: the phase of a specimen changes with the magnification.} Off-axis holography (an interference method) measures the phase that the specimen adds to the electron wave. It is proportional to thickness and \emph{inner potential} (the mean electrostatic potential inside the material), and has nothing to do with magnification. Our phase is the phase on the particle minus the phase on the carbon support beside it, the usual measure on a real hologram. At 200\,kV, focus 0, about 23\,\AA{} of gold:
+
+\begin{center}\footnotesize\setlength{\tabcolsep}{5pt}\vspace{-4pt}
+\begin{tabular}{lcccccccc}
+\toprule
+Field of view (nm) & 10 & 15 & 20 & 30 & 40 & 60 & 80 & Expected\\
+\midrule
+Phase (rad) & 0.05 & 0.10 & 0.16 & 0.37 & 0.59 & 0.83 & 0.79 & 0.5, always\\
+\bottomrule
+\end{tabular}\vspace{-4pt}
+\end{center}
+
+\begin{itemize}
+\item \emph{Expected value.} Tabulated scattering factors give an inner potential of 29.9\,V, so 0.5\,rad. Measured potentials of gold (16.8 to 32.2\,V) give 0.28--0.54\,rad. TEM-view is outside this range on both sides.
+\item \emph{Cause.} Every atom is drawn as a Gaussian of fixed height whose width is never below 0.6 pixels (\texttt{projectMaps} in \texttt{js/physics.js}). With pixels larger than 0.5\,\AA{} (field above 11\,nm) the area grows with the pixel squared. Read directly from that function, the mean phase of a 4\,nm square of gold is 0.061\,rad at 10\,nm of field and 2.8 at 80\,nm: 47 times more. SrTiO$_3$ and graphene behave in the same way. A later step limits the phase and hides part of this.
+\item \emph{Importance.} A thickness or potential measured by holography depends on the magnification. The same phase enters TEM images, and a method tuned at one field meets a different specimen at another.
+\item \emph{Fix.} Keep the sum of each Gaussian constant, then set the scale once from a table. The limit on the phase must be raised or removed.
+\end{itemize}
+
+\textbf{Finding 2: electron scattering factors have the wrong size and shape.} The \emph{scattering factor} says how strongly one atom scatters electrons at each angle; $s=\sin\theta/\lambda$. TEM-view / table (Lobato and Van Dyck), in \AA:
+
+\begin{center}\footnotesize\setlength{\tabcolsep}{6pt}\vspace{-4pt}
+\begin{tabular}{lccc}
+\toprule
+ & $s=0$ & $s=0.2$ & $s=0.4$ per \AA\\
+\midrule
+C & 1.40 / 2.51 & 1.23 / 1.46 & 0.84 / 0.61\\
+Si & 2.81 / 5.84 & 2.48 / 2.59 & 1.70 / 1.02\\
+Au & 11.8 / 10.6 & 10.4 / 7.0 & 7.3 / 4.0\\
+\bottomrule
+\end{tabular}\vspace{-4pt}
+\end{center}
+
+C, Si, Ti and Sr are about half as strong as they should be at small angles (oxygen is 13\,\% low, gold 11\,\% high). At $s=0.4$ all six elements tested are 1.4--1.8 times too strong. A second table (Kirkland) agrees with the first within 2\,\%. This changes the \emph{extinction distances}, the depths over which the beam is exchanged between reflections (200\,kV, nm):
+
+\begin{center}\footnotesize\setlength{\tabcolsep}{6pt}\vspace{-4pt}
+\begin{tabular}{lcccccc}
+\toprule
+ & Si 111 & Si 220 & Si 400 & Au 111 & Au 220 & SrTiO$_3$ 110\\
+\midrule
+TEM-view & 117 & 96 & 122 & 17.9 & 23.1 & 81\\
+From the table & 79 & 99 & 166 & 23.0 & 35.1 & 71\\
+\bottomrule
+\end{tabular}\vspace{-4pt}
+\end{center}
+
+\begin{itemize}
+\item \emph{Importance.} In silicon the 111 reflection is the strongest; by TEM-view's own functions it would be 220. With textbook extinction distances, a thickness read from diffraction fringes would come out a third too small (Si 111) or half too large (Au 220).
+\item \emph{Fix.} Use a published table (a few numbers per element). The extinction distance, $\xi_g=\pi V_c/(\lambda\gamma F_g)$ (\texttt{extinction} in \texttt{js/physics.js}), has 3.7 where theory has $\pi$; the code comment says the scale was set by hand on Au 111.
+\end{itemize}
+
+\textbf{Remark (not a physics error): every ``new'' specimen is the same one.} A noise-free image of gold on carbon, before and after the command for a fresh specimen, and in a newly started microscope, is identical (largest difference exactly zero): the carbon grain comes from a fixed random seed. A method can learn this one film by heart; changing the seed with each fresh specimen avoids it.
+
+The two findings and the remark are also written in the organisers' report template, one each, in \texttt{REPORTS.md}; they have not yet been reported to the author.
+
+\section{Why we believe it}
+Finding 1 and the remark were measured through the official kit and the numbers were obtained again in a second run; finding 2 was recomputed with freshly downloaded tables. In finding 1 the resolution of the hologram also gets worse at large fields (4 to 33\,\AA). Blur spreads the phase of a small particle and lowers it, so it cannot explain the growth.
+
+\section{Limits and open questions}
+\begin{itemize}
+\item \textbf{Finding 1} rests on the phase not being constant, not on the exact 0.5\,rad. In very small particles the measured potential scatters and can be higher.
+\item \textbf{No full reference simulation.} We compared with tables and with one experiment, not with a complete calculation of the same gold atoms (for example with abTEM). Its curve should be flat; if it were not, finding 1 would need revision.
+\item \textbf{Finding 2} was checked on the functions, not on a simulated diffraction pattern. The thickness errors are calculated, not observed.
+\item \textbf{Looked right, not tested:} wavelength, interaction constant, aberration function, envelopes and focal spread were only read in the code.
+\end{itemize}
+
+\section{Sources and credits}
+{\footnotesize TEM-view and \href{https://github.com/Advanced-EM/TEM-view-hackathon-2026}{kit}: R.~dos Reis, Northwestern University (\href{https://github.com/Advanced-EM/TEM-view}{TEM-view}, commit 54f8bba). Tables: \href{https://doi.org/10.1107/S205327331401643X}{Lobato and Van Dyck 2014}, and Kirkland, as stored in \href{https://github.com/abTEM/abTEM}{abTEM}. Phase of small gold particles by holography at 200\,kV, with earlier values: \href{https://doi.org/10.1103/PhysRevB.76.235411}{Popescu et al.\ 2007}. To run: \texttt{audit.py} (finding 1 and the remark), \texttt{reference.py} (finding 2), \texttt{probe.mjs} (the simulator's own functions), \texttt{figure.py}, a few seconds each.}
+ {\scriptsize\textit{Use of AI:} the code, the analyses and this text were written with an AI coding assistant (Claude Opus 5.5, Anthropic), directed by the team; the team set the goals, reviewed the results and approved this write-up.}
+\end{document}

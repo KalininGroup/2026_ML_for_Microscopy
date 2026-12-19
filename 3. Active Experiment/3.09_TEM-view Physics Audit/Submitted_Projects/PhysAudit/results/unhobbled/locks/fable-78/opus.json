@@ -1,0 +1,211 @@
+{
+  "schema": "unhobbled-repair-v3",
+  "transport": "json",
+  "key": "fable-78",
+  "model": "claude-opus-5-5",
+  "instructions": "You are a scientific software engineer fixing a verified physics or calibration bug in the\nopen-source TEM-view electron microscope simulator (JavaScript, under `js/`).\n\nAn independent black-box audit and peer review have confirmed the discrepancy described in the user message.\nWorkflow:\n1. Use `search_simulator_code` and `read_simulator_file` to find the relevant calculation or export in `js/`.\n2. Diagnose the root cause (citing file and line numbers).\n3. Submit a minimal, general, physically justified edit via `apply_fix`. Each call tests your edit on a\n   clean copy of TEM-view against the finding's reproduction, the independent witness and null control,\n   and the simulator regression suite.\n4. You have up to 16 rounds and 3 patch attempts. Batch independent searches/reads when convenient.\n5. Stop after a passing patch, OR call `finish` if reading the code shows the optical behavior is\n   intentional and only documentation/metadata (or no code edit) is appropriate.",
+  "initial": "{\"bug_title\":\"magCal scales image features by 1/magCal (acts as a pixel-size factor), contradicting its 'Magnification calibration (true / nominal)' label and the camLCal convention\",\"expected_vs_observed\":\"Expected: the profile field is labelled 'Magnification calibration (true / nominal)'. A true magnification magCal× the nominal makes any lattice period span magCal× more detector pixels — the same sense in which camLCal ('Camera length calibration (true / nominal)') moves diffraction spots outward ×camLCal. Observed (mode='tem', graphene 2.13 Å lattice, fov 6 nm, noise-free, FFT-peak centroid): period = 7.977 px at magCal=1.0, 6.62 px at magCal=1.2 (ratio 0.830 = 1/1.2) and ≈9.97 px at magCal=0.8 (ratio ≈1.25 = 1/0.8). metric = period ratio(1.2) − 1.2 = −0.37 (tolerance 0.05). So magCal multiplies the pixel size (true/nominal), i.e. it is the inverse of what the label says. Control: camLCal has the labelled sense — Si 220 radius 75.27 px → 97.99 px at camLCal=1.3 (ratio 1.302) (reviewer also confirmed 0.797 at 0.8). The two calibration knobs therefore use opposite conventions. (Independent reviewer witness on Au[001]: ratio 1.249 at magCal=0.8.)\",\"impact\":\"A user who enters a measured magnification error using the labelled meaning, or who corrects distances by dividing by magCal as the label implies, obtains lattice spacings wrong by a factor magCal² (2.13 Å → 1.48 Å for magCal=1.2, 31 % too small); instrument profiles transferred from real microscopes (where 'true/nominal magnification' is the standard calibration factor) are applied backwards, and the image and diffraction calibrations of one profile are internally inconsistent in convention. Fix: either apply features ∝ magCal (pixel size = nominal/magCal) or relabel the field 'Pixel-size calibration (true / nominal)'; make it consistent with camLCal.\",\"measured_before_metric\":-0.36959464166435796,\"reproduction_script\":\"base=tem.profile()\\ndef lattice_px(magCal):\\n    tem.set_profile({**base,'magCal':magCal}); tem.set(mode='tem',specimen='gr',kV=200,fov_nm=6,defocus_nm=-4,thickness_nm=2)\\n    a=tem.acquire(); im=a.arrays['image'].astype(float); N=im.shape[0]; w=np.outer(np.hanning(N),np.hanning(N))\\n    F=np.abs(np.fft.fftshift(np.fft.fft2((im-im.mean())*w))); yy,xx=np.indices(F.shape); r=np.hypot(yy-N//2,xx-N//2)\\n    Fm=np.where((r>12)&(r<60),F,0); y,x=np.unravel_index(np.argmax(Fm),F.shape)\\n    sl=F[y-2:y+3,x-2:x+3]; Y,X=np.mgrid[-2:3,-2:3]; yc=y+(sl*Y).sum()/sl.sum(); xc=x+(sl*X).sum()/sl.sum()\\n    return N/np.hypot(yc-N//2,xc-N//2)\\np1=lattice_px(1.0); p2=lattice_px(1.2); p3=lattice_px(0.8)\\nprint('graphene 2.13 Å period: magCal 1.0 → %.3f px ; 1.2 → %.3f px (ratio %.3f, label implies 1.200) ; 0.8 → %.3f px (ratio %.3f, label implies 0.800)'%(p1,p2,p2/p1,p3,p3/p1))\\ndef spot_px(camLCal):\\n    tem.set_profile({**base,'camLCal':camLCal}); tem.set(mode='diff',specimen='si',kV=200,zone_axis=[0,0,1],thickness_nm=10,fov_nm=8,camera_length_mm=1000)\\n    a=tem.acquire(); P=a.arrays['pattern'].astype(float); yy,xx=np.indices(P.shape); r=np.hypot(yy-P.shape[0]//2,xx-P.shape[1]//2)\\n    y0,x0=np.unravel_index(np.argmax(P),P.shape); Q=np.where((r>40)&(r<120),P,0); y,x=np.unravel_index(np.argmax(Q),Q.shape); sl=P[y-3:y+4,x-3:x+4]; Y,X=np.mgrid[-3:4,-3:4]\\n    return np.hypot(y+(sl*Y).sum()/sl.sum()-y0,x+(sl*X).sum()/sl.sum()-x0)\\ns1=spot_px(1.0); s2=spot_px(1.3)\\nprint('control camLCal: Si 220 radius %.2f px → %.2f px at camLCal=1.3, ratio %.3f (label implies 1.300: correct sense)'%(s1,s2,s2/s1))\\nmetric=float(p2/p1-1.2); print('metric',metric)\",\"reproduction_stdout\":\"graphene 2.13 Å period: magCal 1.0 → 7.978 px ; 1.2 → 6.625 px (ratio 0.830, label implies 1.200) ; 0.8 → 9.909 px (ratio 1.242, label implies 0.800)\\ncontrol camLCal: Si 220 radius 75.27 px → 97.99 px at camLCal=1.3, ratio 1.302 (label implies 1.300: correct sense)\\nmetric -0.36959464166435796\\n\",\"tolerance\":0.05}",
+  "tools": [],
+  "settings": {
+    "max_tokens": 8192
+  },
+  "rounds": 24,
+  "remaining": "3 patch attempts left.",
+  "receipts": [
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5i9rW6MjrZucXWChFUe",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 2020,
+        "cache_read_input_tokens": 526,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2020,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 30,
+        "output_tokens_details": {
+          "thinking_tokens": 0
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 10822,
+      "stop": "end_turn",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"action\":\"search_simulator_code\",\"query\":\"magCal\",\"why\":\"find usage\"}"
+        }
+      ],
+      "request_sha256": "add6ee0bf9e2601308b36eb434cb742a40f4dd4b45258174b05c7369dadd2127"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5i9wkMkWc52yELjitif",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 1759,
+        "cache_read_input_tokens": 2546,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1759,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 282,
+        "output_tokens_details": {
+          "thinking_tokens": 215
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 14961,
+      "stop": "end_turn",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"action\":\"read_simulator_file\",\"file\":\"js/profile.js\",\"start\":1,\"count\":45,\"why\":\"Check the documented convention for magCal against its UI label, and see how camLCal is defined\"}"
+        }
+      ],
+      "request_sha256": "0eb81c4567f26c4c870d36a761d19a902ed74ca8a43be38cce24b0f22bf2e61c"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5iAEuEWdb6TEivDSe4U",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 1895,
+        "cache_read_input_tokens": 4305,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 1895,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 824,
+        "output_tokens_details": {
+          "thinking_tokens": 757
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 26832,
+      "stop": "end_turn",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"action\":\"read_simulator_file\",\"file\":\"js/calibrate.js\",\"start\":250,\"count\":80,\"why\":\"See how calibration derives magCal so a convention flip stays round-trip consistent\"}"
+        }
+      ],
+      "request_sha256": "b043cae043fa5a1831b62590a9b73c0283e8416f432b4e5b352b7e9656d0d5c3"
+    },
+    {
+      "model": "claude-opus-5-5",
+      "message_id": "msg_011Ci5iAtyD6gR4Hbo3QaQfq",
+      "usage": {
+        "input_tokens": 4,
+        "cache_creation_input_tokens": 2468,
+        "cache_read_input_tokens": 6200,
+        "cache_creation": {
+          "ephemeral_5m_input_tokens": 2468,
+          "ephemeral_1h_input_tokens": 0
+        },
+        "output_tokens": 1379,
+        "output_tokens_details": {
+          "thinking_tokens": 582
+        },
+        "service_tier": "standard",
+        "inference_geo": "global",
+        "speed": "standard"
+      },
+      "micro_usd": 41176,
+      "stop": "end_turn",
+      "content": [
+        {
+          "type": "text",
+          "text": "{\"action\":\"finish\",\"summary\":\"magCal's scaling is intentional and consistent everywhere in the code; only its UI label is wrong. No physics code change is warranted. The fix is to relabel the field.\\n\\nEvidence:\\n- js/profile.js:11 documents the parameter as 'magCal = true / nominal field of view'.\\n- js/sim.js:157 implements exactly that: fovA() = fov·10·magCal.\\n- js/lorentz.js:161 does the same: lorFov·1e4·magCal.\\n- So magCal multiplies the field of view and the pixel size, and lattice features shrink by 1/magCal. That is the observed ratio of 0.830 at 1.2.\\n- The lattice calibration is built on this convention. js/calibrate.js:315 sets magCal = |k_measured|·d, which equals true pixel size / nominal pixel size. js/calibrate.js:258 and 290–291 use the same pixel-scale convention for aspect and shear.\\n- js/calibui.js:178 displays 'true pixel = pixA·magCal'.\\n- js/main.js:1582 writes this pixel-scale value into the profile.\\n- The simulate→calibrate→apply loop therefore round-trips correctly. Reversing the image scaling in sim.js and lorentz.js alone would break that round trip. A full reversal would also need coordinated changes to calibrate.js (magCal = 1/(|k|·d)), calibui.js, explain.js and main.js, and existing saved profiles would invert.\\n\\nThe actual defect is the editor label at js/profile.js:39, 'Magnification calibration (true / nominal)'. Recommended metadata fix:\\n- Change it to 'Image scale calibration (true / nominal field of view, = pixel size)'.\\n- Likewise relabel the 'Magnification calibration' rows in main.js:1708 and calibui.js:178.\\n- Optionally add a note that true magnification = nominal / magCal, which is the inverse of the camLCal sense.\\n\\nThis makes the image and diffraction calibrations' conventions explicit without breaking the calibration round trip or stored profiles.\",\"why\":\"The code shows the behavior is intentional (a field-of-view/pixel-size factor) and internally consistent with the lattice calibration fit. The appropriate fix is documentation/label only, which the image-period metric cannot test.\"}"
+        }
+      ],
+      "request_sha256": "d053361ba134298241470cc1bc34adfb3c464427c5debf9f6dc08e35666d3337"
+    }
+  ],
+  "turns": [
+    {
+      "round": 1,
+      "tool_id": "json-1",
+      "request": {
+        "action": "search_simulator_code",
+        "query": "magCal",
+        "why": "find usage"
+      },
+      "result": {
+        "source": [
+          "js/calibrate.js:258 // measured Σ k·kᵀ = magCal²·Qᵀ·Σ g·gᵀ·Q reveals Q = [[1, tanγ], [0, aspect]].",
+          "js/calibrate.js:290   // 60° (hexagonal) apart. With G = (magCal²·QᵀQ)⁻¹ these read kᵢᵀ·G·kᵢ = 1/d² and kᵢᵀ·G·kⱼ = cos θᵢⱼ/d²,",
+          "js/calibrate.js:291   // linear in G's three entries; then N = G⁻¹ = magCal²·[[1, t], [t, t² + a²]].",
+          "js/calibrate.js:308   let magCal, sh = 0, aspect = 1;",
+          "js/calibrate.js:314     magCal = Math.sqrt(n11); sh = n12 / n11; aspect = Math.sqrt(Math.max(1e-6, n22 / n11 - sh * sh));",
+          "js/calibrate.js:315   } else magCal = (used.reduce((a, g) => a + Math.hypot(g.kx, g.ky), 0) / used.length) * d;",
+          "js/calibrate.js:319     B, m, dk, r0, dirs, magCal, aspect, shear: (Math.atan(sh) * 180) / Math.PI,",
+          "js/calibui.js:161     const kind = $('#cKind').value, mys = { magCal: +rnd(0.96, 1.04).toFixed(4), scanAspect: kind === 'stem' ? +rnd(0.97, 1.03).toFixed(4) : 1, scanShear: kind === 'stem' ? +rnd(-2.5, 2.5).toFixed(2) : 0 };",
+          "js/calibui.js:165 .toUpperCase()} image of SrTiO₃ [001], one grain`, source: 'simulated', truth: `magnification ${mys.magCal}${kind === 'stem' ? `, scan aspect ${mys.scanAspect}, shear ${mys.scanShear}°` : ''}` };",
+          "js/calibui.js:176 the STEM scan aspect and shear.' : 'Sets the magnification calibration.', () => ({ type: 'lattice', magCal: stem ? r.magCal : r.magIso, scanAspect: stem ? r.aspect : null, scanShear: stem ? r.shear : null, d: data.lattice.dSp, source: data.lattice.source }));",
+          "js/calibui.js:178     ['Magnification calibration', `<b>${(stem ? r.magCal : r.magIso).toFixed(4)}</b> (true pixel ${(data.lattice.pixA * (stem ? r.magCal : r.magIso)).toFixed(4)} Å)`],",
+          "js/explain.js:311       if (c.lattice) parts.push(`<b>Image scale</b>: magnification ×${pr.magCal.toFixed(4)}${c.lattice.scanAspect != null ? `, STEM scan aspect ${pr.scanAspect.toFixed(4)} and shear ${pr.scanShear.toFixed(2)}°` : ''} from a ${c.lattice.d} Å lattice`);",
+          "js/lorentz.js:161   fovA() { return this.S.lorFov * 1e4 * this.S.profile.magCal; }",
+          "js/main.js:1582     pr.magCal = +r.magCal.toFixed(5);",
+          "js/main.js:1584     pr.calibrated.lattice = { magCal: r.magCal, scanAspect: r.scanAspect, scanShear: r.scanShear, d: r.d, source: r.source, when };",
+          "js/main.js:1708 h', 'oah', 'stem', '4d', 'eds', 'eels'].includes(m)) rows.push(['Magnification calibration', `×${pr.magCal.toFixed(4)}${ok('lattice')}`]);",
+          "js/profile.js:11 //  imaging scale (TEM, STEM, maps): magCal = true / nominal field of view",
+          "js/profile.js:17   dVV: 1e-6, dII: 0.5e-6, brightness: 1e8, magCal: 1, camLCal: 1, ellip: 0, ellipAng: 0,",
+          "js/profile.js:39   ['magCal', 'Magnification calibration (true / nominal)', '×', 0.5, 2], ['sourceSize', 'STEM effective source size (FWHM)', 'Å', 0.05, 5],",
+          "js/sim.js:157   fovA() { return this.S.fov * 10 * this.S.profile.magCal; }"
+        ]
+      }
+    },
+    {
+      "round": 2,
+      "tool_id": "json-2",
+      "request": {
+        "action": "read_simulator_file",
+        "file": "js/profile.js",
+        "start": 1,
+        "count": 45,
+        "why": "Check the documented convention for magCal against its UI label, and see how camLCal is defined"
+      },
+      "result": {
+        "source": "1 // Instrument profile: the numbers that make the simulator a twin of one particular microscope.\n2 // Everything the optics need that is a property of the instrument (not of today's settings) lives here,\n3 // so it can be calibrated from data, saved with a session, and exchanged as JSON.\n4 import * as P from './physics.js';\n5 \n6 export const PROFILE_FORMAT = 'tem-view-profile/1';\n7 \n8 // Presets are generic instrument classes, not specific commercial models.\n9 // Parameters per modality (all used by the simulation):\n10 //  optics (TEM, holography, in-line): dE, Cc, CsUnc, corrector, dVV, dII, convTEM\n11 //  imaging scale (TEM, STEM, maps): magCal = true / nominal field of view\n12 //  STEM: sourceSize (effective source at the specimen, Å FWHM), scanAspect (y/x pixel size), scanShear (°)\n13 //  diffraction, STEM detectors, 4D-STEM, CBED, Ronchigram: camLCal = true / nominal camera length;\n14 //    ellip / ellipAng: elliptical distortion of the projector lenses (fractional, °)\n15 //  EDS: edsFWHM (eV at Mn Kα)        holography: holoMu0 (fringe contrast as the overlap → 0), holoCoh (nm)\n16 const COMMON = {\n17   dVV: 1e-6, dII: 0.5e-6, brightness: 1e8, magCal: 1, camLCal: 1, ellip: 0, ellipAng: 0,\n18   sourceSize: 0.7, scanAspect: 1, scanShear: 0, edsFWHM: 128, holoMu0: 0.8, holoCoh: 25,\n19 };\n20 export const PRESETS = {\n21   generic200: {\n22     ...COMMON, name: 'Generic 200 kV, Schottky FEG, aberration corrector',\n23     gun: 'Schottky FEG', dE: 0.7, Cc: 1.2, CsUnc: 1.2, corrector: true, convTEM: 0.08,\n24   },\n25   cryo300: {\n26     ...COMMON, name: '300 kV cryo-TEM, Schottky FEG, no corrector',\n27     gun: 'Schottky FEG', dE: 0.8, Cc: 2.7, CsUnc: 2.7, corrector: false, dVV: 0.5e-6, convTEM: 0.03, sourceSize: 1.2, edsFWHM: 136,\n28   },\n29   coldfeg300: {\n30     ...COMMON, name: '300 kV cold FEG, probe-corrected STEM',\n31     gun: 'Cold FEG', dE: 0.35, Cc: 1.5, CsUnc: 1.2, corrector: true, dVV: 0.5e-6, dII: 0.3e-6, convTEM: 0.05, brightness: 5e8, sourceSize: 0.5, edsFWHM: 125,\n32   },\n33 };\n34 \n35 // Editable fields, with units and sane ranges (used by the profile editor and to validate files)\n36 export const FIELDS = [\n37   ['dE', 'Energy spread (FWHM)', 'eV', 0.05, 3], ['Cc', 'Chromatic aberration Cc', 'mm', 0.1, 10], ['CsUnc', 'Spherical aberration Cs (uncorrected)', 'mm', 0.01, 10],\n38   ['convTEM', 'TEM illumination semi-angle', 'mrad', 0.005, 2], ['dVV', 'High-voltage instability (rms)', 'ΔV/V', 0, 1e-4], ['dII', 'Objective current instability (rms)', 'ΔI/I', 0, 1e-4],\n39   ['magCal', 'Magnification calibration (true / nominal)', '×', 0.5, 2], ['sourceSize', 'STEM effective source size (FWHM)', 'Å', 0.05, 5],\n40   ['scanAspect', 'STEM scan aspect (y / x pixel size)', '×', 0.7, 1.3], ['scanShear', 'STEM scan shear', '°', -10, 10],\n41   ['camLCal', 'Camera length calibration (true / nominal)', '×', 0.5, 2], ['ellip', 'Diffraction ellipticity', 'fraction', 0, 0.2], ['ellipAng', 'Ellipticity axis', '°', -180, 180],\n42   ['edsFWHM', 'EDS resolution at Mn Kα', 'eV', 110, 250], ['holoMu0', 'Holography fringe contrast (overlap → 0)', '', 0.05, 1], ['holoCoh', 'Holography coherence width', 'nm', 1, 500],\n43 ];\n44 \n45 export const newProfile = (key = 'generic200') => ({ format: PROFILE_FORMAT, preset: key, calibrated: {}, ...structuredClone(PRESETS[key]) });"
+      }
+    },
+    {
+      "round": 3,
+      "tool_id": "json-3",
+      "request": {
+        "action": "read_simulator_file",
+        "file": "js/calibrate.js",
+        "start": 250,
+        "count": 80,
+        "why": "See how calibration derives magCal so a convention flip stays round-trip consistent"
+      },
+      "result": {
+        "source": "250   const dy = (L(x, y + 1) - L(x, y - 1)) / (2 * (2 * L(x, y) - L(x, y + 1) - L(x, y - 1)) || 1);\n251   return [x + Math.max(-0.5, Math.min(0.5, dx)), y + Math.max(-0.5, Math.min(0.5, dy))];\n252 }\n253 \n254 // ---------------------------------------------------------------- lattice image → magnification and scan distortion\n255 // Bragg peaks in the image's power spectrum at a known spacing d give the true pixel size. With a square or\n256 // hexagonal lattice, comparing the peaks in different directions also gives the scan's aspect and shear\n257 // (STEM): for n peak directions spread evenly, Σ g·gᵀ = (n/2)/d² · I in the specimen frame, so the\n258 // measured Σ k·kᵀ = magCal²·Qᵀ·Σ g·gᵀ·Q reveals Q = [[1, tanγ], [0, aspect]].\n259 export function fitLattice(img, w, h, { pixA, d, lattice = 'square' }) {\n260   const { PS, B, m } = paddedPS(img, w, h), c = B / 2, dk = 1 / (B * pixA), r0 = 1 / d / dk;\n261   if (r0 < 6) throw new Error(`a ${d} Å spacing is only ${r0.toFixed(1)} pixels from the center of the spectrum: use a larger image or higher magnification`);\n262   if (r0 > 0.9 * c) throw new Error(`a ${d} Å spacing is beyond Nyquist at ${pixA} Å/pixel`);\n263   // background: rotational average, so peaks are judged against their own radius\n264   const prof = new Float64Array(c + 2), cnt = new Float64Array(c + 2);\n265   for (let y = 0; y < B; y++) for (let x = 0; x < B; x++) { const r = Math.round(Math.hypot(x - c, y - c)); if (r <= c) { prof[r] += PS[y * B + x]; cnt[r]++; } }\n266   for (let r = 0; r <= c; r++) prof[r] = prof[r] / (cnt[r] || 1) + 1e-30;\n267   const peaks = [];\n268   for (let y = 2; y < B - 2; y++) for (let x = 2; x < B - 2; x++) {\n269     const r = Math.hypot(x - c, y - c);\n270     if (r < 0.8 * r0 || r > 1.2 * r0) continue;\n271     const v = PS[y * B + x];\n272     let isMax = true;\n273     for (let j = -2; j <= 2 && isMax; j++) for (let i = -2; i <= 2; i++) if ((i || j) && PS[(y + j) * B + x + i] >= v) { isMax = false; break; }\n274     if (isMax) peaks.push({ x, y, s: v / prof[Math.round(r)] });\n275   }\n276   peaks.sort((a, b) => b.s - a.s);\n277   // keep strong peaks, one per ± pair (directions folded into [0°, 180°))\n278   const dirs = [];\n279   for (const p of peaks) {\n280     if (p.s < 5 || dirs.length >= 8) break;\n281     const [sx, sy] = subpix(PS, B, p.x, p.y), kx = (sx - c) * dk, ky = (sy - c) * dk;\n282     let ang = (Math.atan2(ky, kx) * 180) / Math.PI;\n283     const fold = ang < 0 || ang >= 180;\n284     if (fold) ang = (ang + 360) % 180;\n285     if (dirs.some((q) => Math.min(Math.abs(q.ang - ang), 180 - Math.abs(q.ang - ang)) < 12)) continue;\n286     dirs.push({ ang, kx: fold ? -kx : kx, ky: fold ? -ky : ky, snr: p.s });\n287   }\n288   if (dirs.length < 2) throw new Error(`found ${dirs.length} lattice peak${dirs.length === 1 ? '' : 's'} near ${d} Å; need two directions (check the spacing and pixel size)`);\n289   // In the specimen, every peak of the family has |g| = 1/d, and neighboring directions are 90° (square) or\n290   // 60° (hexagonal) apart. With G = (magCal²·QᵀQ)⁻¹ these read kᵢᵀ·G·kᵢ = 1/d² and kᵢᵀ·G·kⱼ = cos θᵢⱼ/d²,\n291   // linear in G's three entries; then N = G⁻¹ = magCal²·[[1, t], [t, t² + a²]].\n292   const th0 = lattice === 'hex' ? 60 : 90, used = [dirs[0]];\n293   if (lattice === 'any') used.push(...dirs.slice(1));\n294   else for (const g of dirs.slice(1)) {\n295     const da = Math.abs(((g.ang - dirs[0].ang + 540) % 180)), dd = Math.min(da, 180 - da);\n296     if (used.length < (lattice === 'hex' ? 3 : 2) && used.every((u) => { const x = Math.abs(((g.ang - u.ang + 540) % 180)); const y = Math.min(x, 180 - x); return Math.abs(y - th0) < 15 || Math.abs(y - 2 * th0 % 180) < 15; }) && Math.abs(dd - th0) < 15 + (lattice === 'hex' ? 60 : 0)) used.push(g);\n297   }\n298   if (used.length < 2) throw new Error(`found only one ${lattice === 'any' ? '' : `${lattice} `}lattice direction near ${d} Å`);\n299   const rows = [], rhs = [];\n300   for (let i = 0; i < used.length; i++) for (let j = i; j < used.length; j++) {\n301     const a1 = used[i], a2 = used[j];\n302     if (i !== j && lattice === 'any') continue; // unknown angle: only the length conditions\n303     const f = [a1.kx * a2.kx, a1.kx * a2.ky + a1.ky * a2.kx, a1.ky * a2.ky];\n304     let c = 1;"
+      }
+    },
+    {
+      "round": 4,
+      "tool_id": "json-4",
+      "request": {
+        "action": "finish",
+        "summary": "magCal's scaling is intentional and consistent everywhere in the code; only its UI label is wrong. No physics code change is warranted. The fix is to relabel the field.\n\nEvidence:\n- js/profile.js:11 documents the parameter as 'magCal = true / nominal field of view'.\n- js/sim.js:157 implements exactly that: fovA() = fov·10·magCal.\n- js/lorentz.js:161 does the same: lorFov·1e4·magCal.\n- So magCal multiplies the field of view and the pixel size, and lattice features shrink by 1/magCal. That is the observed ratio of 0.830 at 1.2.\n- The lattice calibration is built on this convention. js/calibrate.js:315 sets magCal = |k_measured|·d, which equals true pixel size / nominal pixel size. js/calibrate.js:258 and 290–291 use the same pixel-scale convention for aspect and shear.\n- js/calibui.js:178 displays 'true pixel = pixA·magCal'.\n- js/main.js:1582 writes this pixel-scale value into the profile.\n- The simulate→calibrate→apply loop therefore round-trips correctly. Reversing the image scaling in sim.js and lorentz.js alone would break that round trip. A full reversal would also need coordinated changes to calibrate.js (magCal = 1/(|k|·d)), calibui.js, explain.js and main.js, and existing saved profiles would invert.\n\nThe actual defect is the editor label at js/profile.js:39, 'Magnification calibration (true / nominal)'. Recommended metadata fix:\n- Change it to 'Image scale calibration (true / nominal field of view, = pixel size)'.\n- Likewise relabel the 'Magnification calibration' rows in main.js:1708 and calibui.js:178.\n- Optionally add a note that true magnification = nominal / magCal, which is the inverse of the camLCal sense.\n\nThis makes the image and diffraction calibrations' conventions explicit without breaking the calibration round trip or stored profiles.",
+        "why": "The code shows the behavior is intentional (a field-of-view/pixel-size factor) and internally consistent with the lattice calibration fit. The appropriate fix is documentation/label only, which the image-period metric cannot test."
+      },
+      "result": {
+        "finished": true
+      }
+    }
+  ],
+  "attempts": 0,
+  "lock": "7d9b31e489feb00d406f4453fb0ce056af168b2960e3fcba0de32088d66a2746",
+  "finished": true,
+  "sha256": "fa7c9a2c7dcfa4b58c48f9f7be14c15e5bb2767427227de2c554b43cb19fb757"
+}

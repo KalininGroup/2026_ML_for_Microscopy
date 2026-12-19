@@ -1,0 +1,28 @@
+--- a/js/export.js
++++ b/js/export.js
+@@ -6,13 +6,24 @@
+ import { OBSERVABLES } from './observables.js';
+ import * as KIN from './kinetics.js';
+ import * as SPI from './specimage.js';
++import * as P from './physics.js';
+ 
+ const A = (data, shape, units) => ({ data, shape, units });
+ 
+ export function collectData(sim, S) {
+   const m = S.mode, arrays = {}, cal = {};
+   if (m === 'tem' && sim.tem) {
+-    arrays.image = A(sim.tem.img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');
++    // realistic mode: the recorded frame carries Poisson shot noise at the chosen dose (electrons per pixel =
++    // dose x pixel area x detector efficiency), drawn fresh for every exposure; the live buffer stays noise-free
++    let img = sim.tem.img;
++    if (S.clarity === 'real' && S.dose > 0) {
++      let mean = 0;
++      for (let i = 0; i < img.length; i++) mean += img[i];
++      mean = mean / img.length || 1;
++      const N = S.dose * sim.tem.dx * sim.tem.dx * 0.9;
++      img = Float32Array.from(img, (v) => (P.poisson(Math.max(0, (v / mean) * N)) / N) * mean);
++    }
++    arrays.image = A(img, [sim.tem.c, sim.tem.c], 'counts (a.u.)');
+     arrays.diffractogram = A(sim.tem.fft, [sim.tem.n, sim.tem.n], 'log |FFT|');
+     cal.pixel_A = sim.tem.dx;
+   } else if (m === 'stem' && sim.stemImg) {

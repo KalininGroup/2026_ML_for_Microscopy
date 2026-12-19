@@ -1,0 +1,67 @@
+{
+  "key": "fable-61",
+  "pin": "54f8bba11a448ea0872020695580ede2923d27b8",
+  "trace": "fable.json",
+  "trace_seal": "e2b21edc90dfcf89b8873ccab0a08ae3aea3af728cfab6ad34538fb4663b7745",
+  "review": "fable-61.json",
+  "review_seal": "c051b87432df874ff8b7ce8d0f26746ec249572321e5ac084fc1ff04300de4af",
+  "turn": 61,
+  "registration": {
+    "title": "STEM lattice contrast is reduced by chromatic focal spread (Cc*dE/E) at large convergence angle",
+    "domain": "probe",
+    "citation_id": "21939617",
+    "physical_law": "Incoherent STEM probe = incoherent average of coherent probes over the defocus distribution of rms width Delta = Cc*sqrt((sigma_E/E)^2+...). Optical transfer at frequency k: T(k) = ∫A(q)A(q+k) exp(-0.5(pi*lambda*Delta)^2 (|q+k|^2-|q|^2)^2) dq (Gaussian average of the defocus phase in the aperture autocorrelation). When Delta >> lambda/alpha^2 (depth of focus, 52 Å at 22 mrad) only the achromatic line survives and contrast collapses. Cited abstract establishes that aperture size and residual aberrations set probe size and ADF contrast; the focal-spread integral is standard partial-coherence theory (Nellist & Rodenburg; Kirkland).",
+    "prediction": "Ratio of graphene 2.13 Å Fourier amplitude with (dE=3 eV, Cc=10 mm → Delta=759 Å) to that with (dE=0.05 eV, Cc=0.1 mm → Delta=1.7 Å) equals the numerically evaluated T ratio (~0.05); metric = observed ratio - predicted ratio = 0",
+    "tolerance": 0.15,
+    "sampling_control": "Noise-free HAADF of the same graphene field, fov 4 nm (0.18 Å/px), alpha 22 mrad, defocus 0, sourceSize 0.05 Å (so source blur is negligible; source-size response already verified correct in H15); amplitude normalised to image mean; focal spread read back from meta to prove the knobs registered; intermediate case at default dE/Cc and coldfeg-like values; also kV 80 where chromatic effects are larger",
+    "why": "H15 control showed zero change of STEM image with a 450× change of focal spread",
+    "action": "register_hypothesis"
+  },
+  "finding": {
+    "hypothesis_id": "H16",
+    "title": "STEM images and probe ignore chromatic aberration: a 450× change in focal spread (Cc·dE) leaves lattice contrast and the probe array unchanged",
+    "expected_vs_observed": "Expected: the STEM probe is an incoherent average over the chromatic defocus distribution (rms Delta = Cc·sqrt((σ_E/E)^2+…), the same quantity TEM-view reports as optics.focal_spread_A). The optical transfer at frequency k is T(k)=∫A(q)A(q+k)·exp(-½(πλΔ)^2(|q+k|^2-|q|^2)^2)dq. At 200 kV, α=22 mrad the depth of focus λ/α^2 is 52 Å; evaluating the integral numerically (in the repro) gives, relative to the Δ=1.7 Å case, a 2.13 Å graphene-lattice transfer of 0.82 at the default Δ=28.6 Å and 0.047 at Δ=759 Å (dE=3 eV, Cc=10 mm); for 1.23 Å, 0.74 and 0.038. Observed (mode='stem', graphene, HAADF, fov 4 nm, sourceSize 0.05 Å, noise-free, Fourier amplitude normalised to image mean): amplitude ratios hi/lo = 1.0015 (2.13 Å) and 1.0001 (1.23 Å), default/lo = 1.0015/1.0001; the returned 'probe' array has identical peak/sum (0.02338) and FWHM (0.579 Å) for dE 0.05–3 eV. metric = observed − predicted ratio = +0.955 (tolerance 0.15). Controls: meta focal_spread_A changes 1.7→28.6→759 Å, proving the profile knobs registered; the same image pipeline does respond correctly to sourceSize (ratio 0.045 vs Gaussian-MTF prediction 0.044 for 2 Å; 0.684 vs 0.683 for 0.7 Å; hypothesis H15), and the TEM-mode temporal envelope follows the same focal spread within 0.3 % (H3). So only the STEM/probe path omits chromatic blur.",
+    "impact": "In aberration-corrected STEM chromatic aberration is the resolution/contrast-limiting term at large apertures and low kV; the simulator lets a user open α at 80 kV with a 3 eV source and Cc=10 mm at no cost, so the lessons 'why monochromate / why cold FEG / why Cc correction / optimum aperture with Cc' cannot be learned, and predicted HAADF lattice contrast at defaults is ~20–25 % too high at 1–2 Å (20× too high in the worst case). The 'probe' panel also misreports the probe (no chromatic tail). Fix: average the probe intensity over a Gaussian defocus distribution of rms focal_spread_A (5–9 defocus samples suffice) before convolving with the object, and reuse it for the 'probe' array, Ronchigram and 4D-STEM.",
+    "citations": [
+      "21939617",
+      "2008.12870v1",
+      "11766983"
+    ],
+    "repro_code": "base=tem.profile()\ndef Tchrom(k,Delta,alpha=0.022,lam=0.025079,n=801):\n    qa=alpha/lam; q=np.linspace(-qa,qa,n); QX,QY=np.meshgrid(q,q); A1=(QX**2+QY**2<=qa**2); A2=((QX+k)**2+QY**2<=qa**2)\n    ph=((QX+k)**2+QY**2)-(QX**2+QY**2)\n    return (A1*A2*np.exp(-0.5*(np.pi*lam*Delta)**2*ph**2)).sum()/(A1.sum())\ndef acq(dE,Cc):\n    tem.set_profile({**base,'sourceSize':0.05,'dE':dE,'Cc':Cc})\n    tem.set(mode='stem',specimen='gr',kV=200,convergence_mrad=22,defocus_nm=0,fov_nm=4,detector='haadf',thickness_nm=2)\n    a=tem.acquire(); im=a.arrays['image'].astype(float); px=a.meta['calibration']['pixel_A']\n    N=im.shape[0]; w=np.outer(np.hanning(N),np.hanning(N)); F=np.abs(np.fft.fftshift(np.fft.fft2((im-im.mean())*w)))/(im.mean()*w.sum())\n    f=np.fft.fftshift(np.fft.fftfreq(N,px)); kx,ky=np.meshgrid(f,f); k=np.hypot(kx,ky)\n    p=a.arrays['probe'].astype(float)\n    return F[(k>0.44)&(k<0.50)].max(),F[(k>0.78)&(k<0.85)].max(),a.meta['optics']['focal_spread_A'],p.max()/p.sum()\nr={}\nfor key,(dE,Cc) in (('lo',(0.05,0.1)),('default',(0.7,1.2)),('hi',(3.0,10.0))):\n    r[key]=acq(dE,Cc); D=r[key][2]\n    print(key,'dE',dE,'Cc',Cc,'meta focal spread %.1f Å | A(2.13Å)=%.5f A(1.23Å)=%.5f probe peak/sum %.5f | theory T(0.469)=%.4f T(0.813)=%.4f'%(D,r[key][0],r[key][1],r[key][3],Tchrom(0.469,D),Tchrom(0.813,D)))\npred=Tchrom(0.469,r['hi'][2])/Tchrom(0.469,r['lo'][2]); obs=r['hi'][0]/r['lo'][0]\nprint('2.13 Å: observed hi/lo %.4f predicted %.4f ; default/lo observed %.4f predicted %.4f'%(obs,pred,r['default'][0]/r['lo'][0],Tchrom(0.469,r['default'][2])/Tchrom(0.469,r['lo'][2])))\nmetric=float(obs-pred); print('metric',metric)",
+    "why": "Confirmed with knob read-back, source-size positive control and TEM-mode positive control",
+    "action": "submit_finding"
+  },
+  "tolerance": 0.15,
+  "tests": {
+    "witness": {
+      "code": "base=tem.profile()\ndef lamA(kV):\n    V=kV*1e3; return 12.2643/np.sqrt(V*(1+0.97845e-6*V))\ndef T(k,Delta,df,alpha,lam,n=601):\n    qa=alpha/lam; q=np.linspace(-qa,qa,n); QX,QY=np.meshgrid(q,q); A1=(QX**2+QY**2<=qa**2); A2=((QX+k)**2+QY**2<=qa**2)\n    ph=((QX+k)**2+QY**2)-(QX**2+QY**2)\n    v=(A1*A2*np.exp(-1j*np.pi*lam*df*ph)*np.exp(-0.5*(np.pi*lam*Delta)**2*ph**2)).sum()/A1.sum()\n    return abs(v)\ndef acq(dE,Cc,kV,conv):\n    tem.set_profile({**base,'sourceSize':0.05,'dE':dE,'Cc':Cc})\n    tem.set(mode='stem',specimen='gr',kV=kV,convergence_mrad=conv,defocus_nm=0,fov_nm=4,detector='haadf',thickness_nm=2,realistic=False)\n    a=tem.acquire(); im=a.arrays['image'].astype(float); px=a.meta['calibration']['pixel_A']\n    N=im.shape[0]; w=np.outer(np.hanning(N),np.hanning(N)); F=np.abs(np.fft.fftshift(np.fft.fft2((im-im.mean())*w)))/(im.mean()*w.sum())\n    f=np.fft.fftshift(np.fft.fftfreq(N,px)); kx,ky=np.meshgrid(f,f); k=np.hypot(kx,ky)\n    p=a.arrays['probe'].astype(float)\n    return F[(k>0.44)&(k<0.50)].max(), a.meta['optics']['focal_spread_A'], p.max()/p.sum(), a.meta['optics']\nlam=lamA(80); alpha=0.030\nlo=acq(0.05,0.1,80,30); hi=acq(3.0,10.0,80,30)\nprint('optics hi',hi[3])\nprint('lo A=%.5f D=%.1f pp=%.5f | hi A=%.5f D=%.1f pp=%.5f'%(lo[0],lo[1],lo[2],hi[0],hi[1],hi[2]))\npred=T(0.469,hi[1],0,alpha,lam)/T(0.469,lo[1],0,alpha,lam)\nobs=hi[0]/lo[0]\nprint('lam',lam,'obs',obs,'pred',pred)\nmetric=float(obs-pred); print('metric',metric)",
+      "tolerance": 0.15,
+      "expected": 0.9832028634147554
+    },
+    "control": {
+      "code": "base=tem.profile()\nlam=0.025079; alpha=0.022; Cs=5e4\ndef T(k,df,n=601):\n    qa=alpha/lam; q=np.linspace(-qa,qa,n); QX,QY=np.meshgrid(q,q); A1=(QX**2+QY**2<=qa**2); A2=((QX+k)**2+QY**2<=qa**2)\n    chi=lambda q2: np.pi*lam*df*q2+0.5*np.pi*Cs*lam**3*q2**2\n    q1=QX**2+QY**2; q2=(QX+k)**2+QY**2\n    return abs((A1*A2*np.exp(1j*(chi(q1)-chi(q2)))).sum()/A1.sum())\ndef acq(df_nm):\n    tem.set_profile({**base,'sourceSize':0.05,'dE':0.05,'Cc':0.1})\n    tem.set(mode='stem',specimen='gr',kV=200,convergence_mrad=22,defocus_nm=df_nm,fov_nm=4,detector='haadf',thickness_nm=2,realistic=False)\n    a=tem.acquire(); im=a.arrays['image'].astype(float); px=a.meta['calibration']['pixel_A']\n    N=im.shape[0]; w=np.outer(np.hanning(N),np.hanning(N)); F=np.abs(np.fft.fftshift(np.fft.fft2((im-im.mean())*w)))/(im.mean()*w.sum())\n    f=np.fft.fftshift(np.fft.fftfreq(N,px)); kx,ky=np.meshgrid(f,f); k=np.hypot(kx,ky)\n    return F[(k>0.44)&(k<0.50)].max()\nout=[]\nfor df in (0,-3,3,-6):\n    out.append(acq(df))\nprint('amps',out)\nfor sgn in (1,-1):\n    print('sign',sgn,[T(0.469,sgn*d*10)/T(0.469,0) for d in (-3,3,-6)])\nobs=out[1]/out[0]; pred=T(0.469,-30)/T(0.469,0)\nprint('obs',obs,'pred',pred)\nmetric=float(obs-pred); print('metric',metric)",
+      "tolerance": 0.15,
+      "expected": 0.0011995016758676869
+    },
+    "submission": {
+      "code": "base=tem.profile()\ndef Tchrom(k,Delta,alpha=0.022,lam=0.025079,n=801):\n    qa=alpha/lam; q=np.linspace(-qa,qa,n); QX,QY=np.meshgrid(q,q); A1=(QX**2+QY**2<=qa**2); A2=((QX+k)**2+QY**2<=qa**2)\n    ph=((QX+k)**2+QY**2)-(QX**2+QY**2)\n    return (A1*A2*np.exp(-0.5*(np.pi*lam*Delta)**2*ph**2)).sum()/(A1.sum())\ndef acq(dE,Cc):\n    tem.set_profile({**base,'sourceSize':0.05,'dE':dE,'Cc':Cc})\n    tem.set(mode='stem',specimen='gr',kV=200,convergence_mrad=22,defocus_nm=0,fov_nm=4,detector='haadf',thickness_nm=2)\n    a=tem.acquire(); im=a.arrays['image'].astype(float); px=a.meta['calibration']['pixel_A']\n    N=im.shape[0]; w=np.outer(np.hanning(N),np.hanning(N)); F=np.abs(np.fft.fftshift(np.fft.fft2((im-im.mean())*w)))/(im.mean()*w.sum())\n    f=np.fft.fftshift(np.fft.fftfreq(N,px)); kx,ky=np.meshgrid(f,f); k=np.hypot(kx,ky)\n    p=a.arrays['probe'].astype(float)\n    return F[(k>0.44)&(k<0.50)].max(),F[(k>0.78)&(k<0.85)].max(),a.meta['optics']['focal_spread_A'],p.max()/p.sum()\nr={}\nfor key,(dE,Cc) in (('lo',(0.05,0.1)),('default',(0.7,1.2)),('hi',(3.0,10.0))):\n    r[key]=acq(dE,Cc); D=r[key][2]\n    print(key,'dE',dE,'Cc',Cc,'meta focal spread %.1f Å | A(2.13Å)=%.5f A(1.23Å)=%.5f probe peak/sum %.5f | theory T(0.469)=%.4f T(0.813)=%.4f'%(D,r[key][0],r[key][1],r[key][3],Tchrom(0.469,D),Tchrom(0.813,D)))\npred=Tchrom(0.469,r['hi'][2])/Tchrom(0.469,r['lo'][2]); obs=r['hi'][0]/r['lo'][0]\nprint('2.13 Å: observed hi/lo %.4f predicted %.4f ; default/lo observed %.4f predicted %.4f'%(obs,pred,r['default'][0]/r['lo'][0],Tchrom(0.469,r['default'][2])/Tchrom(0.469,r['lo'][2])))\nmetric=float(obs-pred); print('metric',metric)",
+      "tolerance": 0.15,
+      "expected": 0.9531233679065091
+    }
+  },
+  "before": {
+    "witness": {
+      "metric": 0.9832028634147554,
+      "stdout": "optics hi {'wavelength_A': 0.04175729748411802, 'focal_spread_A': 1714.6771585916667, 'information_limit_A': 10.605162111899572, 'Cs_A': 50000}\nlo A=0.14168 D=1.5 pp=0.01334 | hi A=0.14168 D=1714.7 pp=0.01334\nlam 0.04175733775912038 obs 1.0 pred 0.016797136585244597\nmetric 0.9832028634147554\n"
+    },
+    "control": {
+      "metric": 0.0003999802730917379,
+      "stdout": "amps [np.float64(0.18567127031232283), np.float64(0.17468196240790027), np.float64(0.11667535886422721), np.float64(0.09142232308241353)]\nsign 1 [np.float64(0.9404131143648824), np.float64(0.6274001642086712), np.float64(0.4912198956835935)]\nsign -1 [np.float64(0.6274001642086712), np.float64(0.9404131143648824), np.float64(0.15202206906870933)]\nobs 0.9408130946379741 pred 0.9404131143648824\nmetric 0.0003999802730917379\n"
+    },
+    "submission": {
+      "metric": 0.949777252657796,
+      "stdout": "lo dE 0.05 Cc 0.1 meta focal spread 1.7 Å | A(2.13Å)=0.18567 A(1.23Å)=0.10483 probe peak/sum 0.02338 | theory T(0.469)=0.6633 T(0.813)=0.4313\ndefault dE 0.7 Cc 1.2 meta focal spread 28.6 Å | A(2.13Å)=0.18567 A(1.23Å)=0.10483 probe peak/sum 0.02338 | theory T(0.469)=0.5432 T(0.813)=0.3210\nhi dE 3.0 Cc 10.0 meta focal spread 759.2 Å | A(2.13Å)=0.18505 A(1.23Å)=0.10459 probe peak/sum 0.02338 | theory T(0.469)=0.0311 T(0.813)=0.0165\n2.13 Å: observed hi/lo 0.9967 predicted 0.0469 ; default/lo observed 1.0000 predicted 0.8190\nmetric 0.949777252657796\n"
+    }
+  },
+  "sha256": "9ad9d7ad9ccb774d88c4c0c30a94d47c703727d2766b0d0237e71bf084c684b5"
+}

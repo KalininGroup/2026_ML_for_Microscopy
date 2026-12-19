@@ -1,0 +1,63 @@
+{
+  "matrix": {
+    "sonnet": "6fe1ad048af143eb610a6f38a9251358e2eb62fb951b5cb1999da994838887a2",
+    "opus": "11b04bc6141a8f157e24d5598b44cc91470132a8a11a14e044cead7a0f5cc0d8",
+    "fable": "459e73d33af18bf1c25e33dde04122e0ef66966b2c4815a2e9408f16d29af785"
+  },
+  "key": "fable-32",
+  "pin": "54f8bba11a448ea0872020695580ede2923d27b8",
+  "review_sha256": "f3c0b8bbeaac98215144644ea947eb157912adbab0069af69c646ce2198c99c8",
+  "finding": {
+    "hypothesis_id": "H6",
+    "title": "Realistic mode and the dose setting leave TEM, STEM and diffraction arrays bit-identical to the noise-free result (no shot noise)",
+    "expected_vs_observed": "Expected: with realistic=True the relative noise variance per pixel is 1/(DQE*N), N = dose x pixel area, so it falls as 1/dose (slope -1, metric slope+1 = 0) and the frame differs from the noise-free frame; at 1 e/A^2 and 1.34 A pixels N = 1.8 electrons, relative sigma 75 %. Observed: state read-back switches to clarity 'real', yet realistic frames equal the noise-free frame exactly (rms difference 0.0) in TEM at 1, 20 and 2000 e/A^2, in STEM HAADF at 400 e/A^2 (7 incident electrons per pixel) and in SAED; two successive frames are identical; frame mean 0.98339 at every dose. Variance is zero so the dose slope is 0 and the metric is +1.0 (tolerance 0.15); effective DQE is unbounded. EELS spectra do carry readout noise and saturation, so a detector model exists but does not reach the image arrays.",
+    "impact": "Dose-limited resolution, SNR, DQE/MTF and low-dose exercises cannot be done on exported images: a 1 e/A^2 frame is as clean as a 2000 e/A^2 frame while the metadata footprint reports the requested dose. A user sees the realistic flag accepted and acknowledged in the state, so the disagreement is invisible without differencing frames. Suggested fix: apply Poisson sampling with the camera MTF/DQE (and scan-detector statistics in STEM) to exported arrays when clarity is 'real', scaled by dose x pixel area, or report in metadata that noise is not applied.",
+    "citations": [
+      "19497671",
+      "10816267"
+    ],
+    "why": "Out-of-tolerance registered metric confirmed with state read-back, alternative key, clock stepping, three modes and three doses; reproduction adds a synthetic Poisson positive control for the estimator and an EELS control showing where noise is present.",
+    "repro_code": "import numpy as np\ntem.set(mode='tem', specimen='au', kV=200, corrector=False, fov_nm=30, realistic=False, dose=5); tem.set(defocus_nm=-50)\na0=tem.acquire(); f0=np.asarray(a0.arrays['image'],float); px=a0.meta['calibration']['pixel_A']\nprint('ideal: clarity',tem.state()['clarity'],'mean',f0.mean())\nrows=[]\nfor dose in [5,500]:\n    tem.set(realistic=True, dose=dose); a=tem.acquire(); f1=np.asarray(a.arrays['image'],float); N=dose*px*px\n    relvar=float((f1/f1.mean()-f0/f0.mean()).var()); rows.append((dose,relvar))\n    print('realistic: clarity',tem.state()['clarity'],'dose',dose,'footprint dose',a.meta['footprint'].get('dose_e_per_A2'),'N e/px',round(N,2),'Poisson relvar',1/N,'observed relvar vs ideal',relvar,'max|diff|',float(np.abs(f1-f0).max()),'mean',f1.mean())\n    if dose==5:\n        f2=np.asarray(tem.acquire().arrays['image'],float); print('  second frame rms diff',float((f2-f1).std()))\nslope=np.polyfit(np.log([r[0] for r in rows]),np.log([max(r[1],1e-30) for r in rows]),1)[0]\n# positive control of the estimator: Poisson noise added to the ideal frame\nrng=np.random.default_rng(0); ctl=[]\nfor dose in [5,500]:\n    N=dose*px*px; g=rng.poisson(np.clip(f0,0,None)/f0.mean()*N)/N\n    ctl.append((dose,float((g/g.mean()-f0/f0.mean()).var()))); print('synthetic control dose',dose,'relvar',ctl[-1][1],'x N =',ctl[-1][1]*N)\nprint('synthetic slope',np.polyfit(np.log([c[0] for c in ctl]),np.log([c[1] for c in ctl]),1)[0],'(expected -1)')\ntem.set(mode='eels', specimen='si', thickness_nm=60, realistic=True); tem.set(eels_range='low', eels_exposure_s=1e-4, eels_current_pA=20)\ns1=np.asarray(tem.acquire().arrays['spectrum'],float); s2=np.asarray(tem.acquire().arrays['spectrum'],float)\nprint('EELS control: two readouts rms diff',float((s1-s2).std()),'peak',s1.max(),'min',s1.min())\nmetric=float(slope+1)\nprint('instrument slope',slope,'metric slope+1 =',metric,'tolerance 0.15')\n",
+    "action": "submit_finding"
+  },
+  "tests": {
+    "witness": {
+      "code": "import numpy as np\ntem.set(mode='tem', specimen='si', kV=300, fov_nm=12, dose=50, realistic=True, thickness_nm=10)\na=tem.acquire(); tem.step(5); b=tem.acquire()\nf1=np.asarray(a.arrays['image'],float); f2=np.asarray(b.arrays['image'],float); px=a.meta['calibration']['pixel_A']\nN=50*px*px; rv=float((f1/f1.mean()-f2/f2.mean()).var())\nprint('clarity',tem.state()['clarity'],'kV',tem.state()['kV'],'px',px,'N',N,'pair relvar',rv,'Poisson min',2/N,'mean',f1.mean(),'min',f1.min())\nprint('integer-valued?',bool(np.allclose(f1,np.round(f1))))\nmetric=float(min(1.0,N*rv/2)-1); print('metric',metric)",
+      "tolerance": 0.15,
+      "expected": -1.0
+    },
+    "control": {
+      "code": "import numpy as np\ntem.set(mode='tem', specimen='si', kV=300, fov_nm=12, dose=50, thickness_nm=10, realistic=False)\nf0=np.asarray(tem.acquire().arrays['image'],float)\ntem.set(realistic=True)\nf1=np.asarray(tem.acquire().arrays['image'],float)\nmetric=float((f1.mean()-f0.mean())/f0.mean())\nprint('ideal mean',f0.mean(),'real mean',f1.mean(),'metric',metric)",
+      "tolerance": 0.02,
+      "expected": 0.0
+    },
+    "submission": {
+      "code": "import numpy as np\ntem.set(mode='tem', specimen='au', kV=200, corrector=False, fov_nm=30, realistic=False, dose=5); tem.set(defocus_nm=-50)\na0=tem.acquire(); f0=np.asarray(a0.arrays['image'],float); px=a0.meta['calibration']['pixel_A']\nprint('ideal: clarity',tem.state()['clarity'],'mean',f0.mean())\nrows=[]\nfor dose in [5,500]:\n    tem.set(realistic=True, dose=dose); a=tem.acquire(); f1=np.asarray(a.arrays['image'],float); N=dose*px*px\n    relvar=float((f1/f1.mean()-f0/f0.mean()).var()); rows.append((dose,relvar))\n    print('realistic: clarity',tem.state()['clarity'],'dose',dose,'footprint dose',a.meta['footprint'].get('dose_e_per_A2'),'N e/px',round(N,2),'Poisson relvar',1/N,'observed relvar vs ideal',relvar,'max|diff|',float(np.abs(f1-f0).max()),'mean',f1.mean())\n    if dose==5:\n        f2=np.asarray(tem.acquire().arrays['image'],float); print('  second frame rms diff',float((f2-f1).std()))\nslope=np.polyfit(np.log([r[0] for r in rows]),np.log([max(r[1],1e-30) for r in rows]),1)[0]\n# positive control of the estimator: Poisson noise added to the ideal frame\nrng=np.random.default_rng(0); ctl=[]\nfor dose in [5,500]:\n    N=dose*px*px; g=rng.poisson(np.clip(f0,0,None)/f0.mean()*N)/N\n    ctl.append((dose,float((g/g.mean()-f0/f0.mean()).var()))); print('synthetic control dose',dose,'relvar',ctl[-1][1],'x N =',ctl[-1][1]*N)\nprint('synthetic slope',np.polyfit(np.log([c[0] for c in ctl]),np.log([c[1] for c in ctl]),1)[0],'(expected -1)')\ntem.set(mode='eels', specimen='si', thickness_nm=60, realistic=True); tem.set(eels_range='low', eels_exposure_s=1e-4, eels_current_pA=20)\ns1=np.asarray(tem.acquire().arrays['spectrum'],float); s2=np.asarray(tem.acquire().arrays['spectrum'],float)\nprint('EELS control: two readouts rms diff',float((s1-s2).std()),'peak',s1.max(),'min',s1.min())\nmetric=float(slope+1)\nprint('instrument slope',slope,'metric slope+1 =',metric,'tolerance 0.15')\n",
+      "tolerance": 0.15,
+      "expected": 1.000000000000005
+    }
+  },
+  "tolerance": 0.15,
+  "before": {
+    "witness": {
+      "metric": -1.0,
+      "stdout": "clarity real kV 300 px 0.5357142857142857 N 14.349489795918366 pair relvar 0.0 Poisson min 0.1393777777777778 mean 0.993191496327719 min 0.5410264730453491\ninteger-valued? False\nmetric -1.0\n",
+      "acquisitions": 2,
+      "changes": []
+    },
+    "control": {
+      "metric": 0.0,
+      "stdout": "ideal mean 0.993191496327719 real mean 0.993191496327719 metric 0.0\n",
+      "acquisitions": 2,
+      "changes": []
+    },
+    "submission": {
+      "metric": 1.000000000000005,
+      "stdout": "ideal: clarity edu mean 0.9833915015624\nrealistic: clarity real dose 5 footprint dose 5 N e/px 8.97 Poisson relvar 0.11150222222222224 observed relvar vs ideal 0.0 max|diff| 0.0 mean 0.9833915015624\n  second frame rms diff 0.0\nrealistic: clarity real dose 500 footprint dose 500 N e/px 896.84 Poisson relvar 0.0011150222222222224 observed relvar vs ideal 0.0 max|diff| 0.0 mean 0.9833915015624\nsynthetic control dose 5 relvar 0.11119939908644103 x N = 0.9972841515644622\nsynthetic control dose 500 relvar 0.0011226673026774642 x N = 1.0068564377488418\nsynthetic slope -0.9979256831063644 (expected -1)\nEELS control: two readouts rms diff 0.04708699355628633 peak 471.5879821777344 min 0.0716267004609108\ninstrument slope 5.186938900147545e-15 metric slope+1 = 1.000000000000005 tolerance 0.15\n",
+      "acquisitions": 6,
+      "changes": []
+    }
+  },
+  "standalone_sha256": "4067d3891492e45339d496819de49502929697398840520ff5fa8c08e6424ee6",
+  "sha256": "904ce400c8ed8b22f5e5ac95a332670c31e3fce7f3083e0f023867016046d7cc"
+}

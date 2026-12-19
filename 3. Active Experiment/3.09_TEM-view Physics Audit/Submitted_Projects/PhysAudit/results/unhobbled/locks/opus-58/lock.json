@@ -1,0 +1,65 @@
+{
+  "key": "opus-58",
+  "pin": "54f8bba11a448ea0872020695580ede2923d27b8",
+  "trace": "opus.json",
+  "trace_seal": "29f19470ec365b1aa9c38671b1b687ddb44e578614b6e78f008e6d2e8cdd7aca",
+  "review": "opus-58.json",
+  "review_seal": "71149f0e7e020f30357c09ca04fc91f2b94b64b45215d19ea26fbcc3e2d7e56c",
+  "turn": 58,
+  "registration": {
+    "title": "Calibration consistency: reported k_per_px / pixel_A vs actual lattice scale under camLCal and magCal miscalibration",
+    "domain": "scripting",
+    "citation_id": "35704972",
+    "physical_law": "Spot radius R = λL·g/pixel; with true camera length L_true = camLCal·L_nom the pattern scales by camLCal. A miscalibration exercise requires the reported calibration to be the nominal one (otherwise the hidden true value leaks)",
+    "prediction": "With camLCal=1.25: measured Si 220 spot radius (px) × reported k_per_px gives g=0.521 Å⁻¹ ×(1/1.25 if meta is nominal, 1.0 if meta tracks true). Metric = (g_meas/g_true) − 1 with expected −0.2 for a correct nominal-calibration exercise; we report deviation from the 'nominal' model: metric = g_meas·camLCal/g_true − 1 (0 if meta is nominal-only)",
+    "tolerance": 0.03,
+    "sampling_control": "Si [110] SAED at L=1000 mm; compare camLCal=1 control; same for magCal in TEM (Si lattice FFT).",
+    "why": "Diff meta exposes camera_length_mm_true; check whether hidden calibration leaks.",
+    "action": "register_hypothesis"
+  },
+  "finding": {
+    "hypothesis_id": "H17",
+    "title": "Hidden camera-length and magnification miscalibrations leak: metadata reports the TRUE calibration, so the miscalibration is invisible to measurement",
+    "expected_vs_observed": "camLCal and magCal are profile parameters defined as 'true/nominal' calibration errors, which a user should discover by calibrating against a known lattice. Expected: the pattern/image rescales by the true factor while the reported calibration stays nominal, so Si 111 measured with the reported k_per_px is off by 1/camLCal (metric g_meas·camLCal/g_true − 1 = 0). Observed: with camLCal=1.25 the 111 ring moves from 47 to 59 px (correct physical rescaling), but the meta reports camera_length_mm_true=1250 and k_per_px=0.005483 (=0.006853/1.25), so the measured g111 = 0.3235 Å⁻¹ vs 0.3221 at camLCal=1 (metric +0.268). Likewise magCal=1.25 gives pixel_A=0.4464 (=0.3571×1.25), and measured Si lattice frequencies are unchanged.",
+    "impact": "Calibration exercises become meaningless: the hidden true value is printed in every acquisition's metadata, and the reported calibration already compensates for it, so measured d-spacings never show the error the user is meant to find. This is a hidden-value leak as described in the brief. Fix: report only the nominal calibration (k_per_px and pixel_A from nominal L and magnification) and remove camera_length_mm_true from the metadata, or expose it only through a calibration analysis.",
+    "citations": [
+      "35704972"
+    ],
+    "repro_code": "base=tem.profile()\ng={}\nfor cl in [1.0,1.25]:\n    tem.set_profile({**base,'camLCal':cl,'magCal':1.0})\n    tem.set(mode='diff',specimen='si',zone_axis=[1,1,0],thickness_nm=25,camera_length_mm=1000,kV=200)\n    a=tem.acquire(); p=np.array(a.arrays['pattern'],float); cal=a.meta['calibration']; kpx=cal['k_per_px_invA']\n    c=np.array(p.shape)//2; y,x=np.indices(p.shape); r=np.hypot(y-c[0],x-c[1])\n    rb=np.rint(r).astype(np.int64).ravel(); prof=np.bincount(rb,weights=p.ravel())\n    rp=20+np.argmax(prof[20:80]); g[cl]=rp*kpx\n    print('camLCal',cl,cal,'111 ring px',rp,'g111',round(g[cl],4))\ntem.set_profile({**base,'camLCal':1.0,'magCal':1.25}); tem.set(mode='tem',specimen='si',zone_axis=[1,1,0],thickness_nm=10,fov_nm=8)\nprint('magCal 1.25 reported',tem.acquire().meta['calibration'])\nmetric=float(g[1.25]*1.25/0.3190-1)",
+    "why": "Resubmit with consistent metric.",
+    "action": "submit_finding"
+  },
+  "tolerance": 0.03,
+  "tests": {
+    "witness": {
+      "code": "base=tem.profile()\ntem.set_profile({**base,'camLCal':0.8,'magCal':1.0})\ntem.set(mode='diff',specimen='si',zone_axis=[1,1,0],thickness_nm=25,camera_length_mm=800,kV=300)\na=tem.acquire(); p=np.array(a.arrays['pattern'],float); k=a.meta['calibration']['k_per_px_invA']\ncy,cx=np.unravel_index(np.argmax(ndimage.gaussian_filter(p,2)),p.shape)\ny,x=np.indices(p.shape); r=np.hypot(y-cy,x-cx)\nm=(r>15)&(r<32); w=p*m\nrc=(w*r).sum()/w.sum()\ng=rc*k; print(a.meta['calibration'],rc,g)\nmetric=float(g*0.8/0.3190-1)",
+      "tolerance": 0.03,
+      "expected": -0.1990868950493755
+    },
+    "control": {
+      "code": "base=tem.profile()\ntem.set_profile({**base,'camLCal':1.0,'magCal':1.0})\ntem.set(mode='diff',specimen='si',zone_axis=[1,1,0],thickness_nm=25,camera_length_mm=800,kV=300)\na=tem.acquire(); p=np.array(a.arrays['pattern'],float); k=a.meta['calibration']['k_per_px_invA']\ncy,cx=np.unravel_index(np.argmax(ndimage.gaussian_filter(p,2)),p.shape)\ny,x=np.indices(p.shape); r=np.hypot(y-cy,x-cx)\nm=(r>20)&(r<38); w=p*m\nrc=(w*r).sum()/w.sum()\ng=rc*k; print(a.meta['calibration'],rc,g)\nmetric=float(g/0.3190-1)",
+      "tolerance": 0.03,
+      "expected": -0.0003564338506473197
+    },
+    "submission": {
+      "code": "base=tem.profile()\ng={}\nfor cl in [1.0,1.25]:\n    tem.set_profile({**base,'camLCal':cl,'magCal':1.0})\n    tem.set(mode='diff',specimen='si',zone_axis=[1,1,0],thickness_nm=25,camera_length_mm=1000,kV=200)\n    a=tem.acquire(); p=np.array(a.arrays['pattern'],float); cal=a.meta['calibration']; kpx=cal['k_per_px_invA']\n    c=np.array(p.shape)//2; y,x=np.indices(p.shape); r=np.hypot(y-c[0],x-c[1])\n    rb=np.rint(r).astype(np.int64).ravel(); prof=np.bincount(rb,weights=p.ravel())\n    rp=20+np.argmax(prof[20:80]); g[cl]=rp*kpx\n    print('camLCal',cl,cal,'111 ring px',rp,'g111',round(g[cl],4))\ntem.set_profile({**base,'camLCal':1.0,'magCal':1.25}); tem.set(mode='tem',specimen='si',zone_axis=[1,1,0],thickness_nm=10,fov_nm=8)\nprint('magCal 1.25 reported',tem.acquire().meta['calibration'])\nmetric=float(g[1.25]*1.25/0.3190-1)",
+      "tolerance": 0.03,
+      "expected": 0.26752494528787674
+    }
+  },
+  "before": {
+    "witness": {
+      "metric": -0.1990868950493755,
+      "stdout": "{'k_per_px_invA': 0.013640836412290667, 'camera_length_mm_nominal': 800, 'camera_length_mm_true': 640, 'ellipticity': 0, 'ellipticity_axis_deg': 0} 23.41235470805207 0.3193641005990615\n"
+    },
+    "control": {
+      "metric": -0.0003564338506473197,
+      "stdout": "{'k_per_px_invA': 0.010912669129832533, 'camera_length_mm_nominal': 800, 'camera_length_mm_true': 800, 'ellipticity': 0, 'ellipticity_axis_deg': 0} 29.221659138357577 0.3188862976016435\n"
+    },
+    "submission": {
+      "metric": 0.26752494528787674,
+      "stdout": "camLCal 1.0 {'k_per_px_invA': 0.006853228094014114, 'camera_length_mm_nominal': 1000, 'camera_length_mm_true': 1000, 'ellipticity': 0, 'ellipticity_axis_deg': 0} 111 ring px 47 g111 0.3221\ncamLCal 1.25 {'k_per_px_invA': 0.005482582475211291, 'camera_length_mm_nominal': 1000, 'camera_length_mm_true': 1250, 'ellipticity': 0, 'ellipticity_axis_deg': 0} 111 ring px 59 g111 0.3235\nmagCal 1.25 reported {'pixel_A': 0.44642857142857145}\n"
+    }
+  },
+  "sha256": "0ec1899d8b14cbaa7600b93bfead529c915a7ec4c18d0f1cf6d7121c21ea47e2"
+}

@@ -1,0 +1,124 @@
+"""ChromaGuard: single-frame plate-reference colour normalization.
+Competition entry point: correct(image, info). No external files or state.
+"""
+import numpy as np
+import cv2
+
+# Candidate defaults, not yet selected on official photographs.
+SPATIAL = 0.85
+LINEAR_MIX = 0.0
+FLAG_LEVEL = 1.0
+
+
+def _anchors(image, wells, radius):
+    h, w = image.shape[:2]
+    xy, rgb, quality = [], [], []
+    for row, below in zip('ABC', 'BCD'):
+        for col in range(1, 6):
+            keys = [r + str(c) for r in (row, below) for c in (col, col + 1)]
+            if not all(k in wells for k in keys):
+                continue
+            x, y = np.mean([wells[k] for k in keys], axis=0)
+            r = max(3, min(7, int(np.median([radius[k] for k in keys]) * .22)))
+            ix, iy = int(round(x)), int(round(y))
+            patch = image[max(0, iy-r):min(h, iy+r+1), max(0, ix-r):min(w, ix+r+1)].reshape(-1, 3).astype(float)
+            if len(patch) < 9:
+                continue
+            m = np.median(patch, axis=0)
+            spread = np.median(np.linalg.norm(patch-m, axis=1))
+            xy.append([x/w-.5, y/h-.5]); rgb.append(m)
+            quality.append(1/(1+(spread/7)**2))
+    return np.asarray(xy), np.asarray(rgb), np.asarray(quality)
+
+
+def _fit(xy, rgb, quality, target):
+    # Robust regression in log space; ignore outlying reference patches.
+    log = np.log(np.maximum(rgb, 12)/target)
+    center = np.median(log, axis=0)
+    distance = np.linalg.norm(log-center, axis=1)
+    mad = np.median(distance)
+    q = quality / (1 + (distance/max(.065, 3*mad))**4)
+    X = np.column_stack((np.ones(len(xy)), xy))
+    B = np.zeros((3, 3)); B[0] = center
+    for _ in range(5):
+        resid = np.linalg.norm(log-X@B, axis=1)
+        scale = max(.008, 1.4826*np.median(resid))
+        weights = q * np.minimum(1, 1.6*scale/np.maximum(resid, 1e-8))
+        penalty = np.diag([1e-7, .006, .006])
+        B = np.linalg.solve(X.T@(weights[:,None]*X)+penalty, X.T@(weights[:,None]*log))
+    B[1:] = np.clip(B[1:], -.55, .55)
+    return B
+
+
+def _flag(image, wells, radii, level):
+    if level <= 0:
+        return []
+    h,w = image.shape[:2]
+    names, feats = [], []
+    for name,(x,y) in wells.items():
+        x,y=int(x),int(y); r=max(2,int(radii[name]))
+        x0,x1=max(0,x-r),min(w,x+r+1); y0,y1=max(0,y-r),min(h,y+r+1)
+        p=image[y0:y1,x0:x1]
+        if p.size == 0: continue
+        yy,xx=np.ogrid[y0:y1,x0:x1]; d=np.sqrt((xx-x)**2+(yy-y)**2)/r
+        disk=d<=.95; inner=d<=.42; outer=(d>=.66)&(d<=.95)
+        if min(disk.sum(),inner.sum(),outer.sum())<5: continue
+        lab=cv2.cvtColor(p.astype(np.float32)/255,cv2.COLOR_RGB2LAB)
+        v=lab[disk]; med=np.median(v,axis=0)
+        dev=np.linalg.norm(v-med,axis=1)
+        contrast=np.linalg.norm(np.median(lab[inner],axis=0)-np.median(lab[outer],axis=0))
+        # Sector asymmetry, intra-well heterogeneity, neutral glare, and dark occlusion.
+        sectors=[]
+        ang=np.arctan2(yy-y,xx-x)
+        for a in np.linspace(-np.pi,np.pi,9)[:-1]:
+            mask=outer&(ang>=a)&(ang<a+np.pi/4)
+            if mask.sum()>=3: sectors.append(np.median(lab[mask],axis=0))
+        asym=max((np.linalg.norm(s-np.median(sectors,axis=0)) for s in sectors),default=0)
+        chroma=np.linalg.norm(v[:,1:],axis=1)
+        glare=np.mean((v[:,0]>92)&(chroma<12))
+        dark=np.mean(v[:,0]<20)
+        gray=cv2.cvtColor(p,cv2.COLOR_RGB2GRAY).astype(np.float32)
+        edge=np.abs(cv2.Laplacian(gray,cv2.CV_32F))[d<=.8]
+        edgefrac=float(np.mean(edge>35)) if len(edge) else 0.
+        feats.append([np.percentile(dev,85),contrast,asym,glare,dark,edgefrac]); names.append(name)
+    if not names: return []
+    f=np.array(feats); med=np.median(f,axis=0)
+    scale=np.maximum(1.4826*np.median(np.abs(f-med),axis=0),[4,3,3,.08,.08,.03])
+    z=(f-med)/scale
+    # Combine absolute magnitude and plate-relative evidence to limit false alarms.
+    t=level
+    flags=( (f[:,0]>22*t)&((z[:,0]>2.7*t)|(f[:,0]>40*t)) )
+    flags|=((f[:,1]>19*t)&((z[:,1]>2.6*t)|(f[:,1]>34*t)))
+    flags|=((f[:,2]>17*t)&(z[:,2]>2.5*t))
+    flags|=((f[:,3]>.12*t)&(f[:,3]<.83)&(f[:,0]>16*t)&(z[:,3]>1.5*t))
+    flags|=((f[:,4]>.23*t)&(f[:,4]<.92)&(f[:,0]>15*t)&(z[:,4]>1.5*t))
+    flags|=((f[:,5]>.12*t)&(z[:,5]>2.7*t)&(f[:,0]>11*t))
+    return [n for n, hit in zip(names,flags) if hit]
+
+
+def correct(image, info):
+    h,w=image.shape[:2]; wells=info['wells']; radius=info['radius']
+    if not isinstance(radius,dict): radius={k:radius for k in wells}
+    target=np.maximum(np.asarray(info['plastic'],dtype=float),1)
+    xy,rgb,q=_anchors(image,wells,radius)
+    if len(rgb)<4: return image.copy(), []
+    B=_fit(xy,rgb,q,target)
+    B[1:]*=SPATIAL
+    # Broadcast the smooth gain field without per-pixel regression.
+    xx=np.arange(w,dtype=np.float32)/w-.5; yy=np.arange(h,dtype=np.float32)/h-.5
+    loggain=-(B[0]+xx[None,:,None]*B[1]+yy[:,None,None]*B[2]).astype(np.float32)
+    gain=np.exp(np.clip(loggain,-.65,.65))
+    im=image.astype(np.float32)
+    out=im*gain
+    if LINEAR_MIX>0:
+        # Alternative candidate: apply a physical linear-light correction.
+        v=im/255.; linear=np.where(v<=.04045,v/12.92,((v+.055)/1.055)**2.4)
+        observed=np.clip(target[None,None,:]/gain,1,255)/255.
+        ref=target/255.
+        linref=np.where(ref<=.04045,ref/12.92,((ref+.055)/1.055)**2.4)
+        linobs=np.where(observed<=.04045,observed/12.92,((observed+.055)/1.055)**2.4)
+        lin=np.clip(linear*linref/np.maximum(linobs,1e-5),0,1)
+        srgb=255*np.where(lin<=.0031308,12.92*lin,1.055*lin**(1/2.4)-.055)
+        out=(1-LINEAR_MIX)*out+LINEAR_MIX*srgb
+    out=np.clip(np.rint(out),0,255).astype(np.uint8)
+    return out, _flag(out,wells,radius,FLAG_LEVEL)
