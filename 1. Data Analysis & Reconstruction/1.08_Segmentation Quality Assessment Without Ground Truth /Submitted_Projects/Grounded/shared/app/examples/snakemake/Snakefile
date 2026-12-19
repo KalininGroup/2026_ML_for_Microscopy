@@ -1,0 +1,44 @@
+# Makes masks, has them checked, and goes on with the accepted ones only. The rest waits for a person. See ../README.md
+import csv
+
+CASES = "cases"                              # holds the folder images. The masks and the results are added to it
+MODELS = ["model_1", "model_2", "model_3"]
+IMAGES = glob_wildcards(f"{CASES}/images/{{image}}.tif").image
+
+
+def accepted():
+    """{image: the mask to use}. Snakemake calls this again once the check is done, and reads the table as it is then."""
+    with open(checkpoints.check.get().output[0], newline="", encoding="utf-8") as table:
+        return {row["case"]: f"{CASES}/results/approved/{row['file']}" for row in csv.DictReader(table)}
+
+
+rule all:
+    input: "table.csv"
+
+
+rule segment:  # your own model goes here. This one takes the masks that come with the sample
+    input: f"{CASES}/images/{{image}}.tif"
+    output: f"{CASES}/masks/{{model}}/{{image}}.tif"
+    shell: "cp sample/masks/{wildcards.model}/{wildcards.image}.tif {output}"
+
+
+checkpoint check:
+    input:
+        expand(f"{CASES}/images/{{image}}.tif", image=IMAGES),
+        expand(f"{CASES}/masks/{{model}}/{{image}}.tif", model=MODELS, image=IMAGES),
+    output: f"{CASES}/results/approved/approved.csv"
+    shell: "grounded run {CASES} --object lamella || [ $? -eq 3 ]"  # 3: done, and some images could not be judged. They wait for a person
+
+
+rule measure:
+    input: lambda w: accepted()[w.image]
+    output: "measured/{image}.csv"
+    shell: "uv run ../measure.py {wildcards.image} {input} > {output}"
+
+
+rule table:  # asks for the accepted images only, so one that a person turns down later drops out
+    input: lambda w: expand("measured/{image}.csv", image=sorted(accepted()))
+    output: "table.csv"
+    run:
+        with open(output[0], "w") as out:
+            out.write("image,percent_lamella\n" + "".join(open(f).read() for f in input))

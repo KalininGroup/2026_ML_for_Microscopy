@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScopeRanker - segmentation quality without ground truth</title>
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#0e1116; --surface-1:#161a21; --surface-2:#1d222b; --surface-3:#262c37; --line:#2c333f;
+  --text-primary:#eef1f5; --text-secondary:#9aa4b2; --text-muted:#6b7584;
+  --series-1:#338ced; --accent:#338ced; --accent-soft:rgba(51,140,237,.14);
+  --good:#0aac23; --warn:#d28e05; --bad:#eb6263;
+  --good-text:#6fd884; --bar-bg:rgba(14,17,22,.86); --hero-a:rgba(51,140,237,.20); --hero-b:rgba(0,168,136,.14);
+  --radius:14px; --shadow:0 8px 30px rgba(0,0,0,.35);
+  font-family:Inter,"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;
+}
+:root[data-theme=light]{
+  color-scheme:light;
+  --bg:#f4f6f9; --surface-1:#ffffff; --surface-2:#f1f4f8; --surface-3:#e5eaf1; --line:#d8dee7;
+  --text-primary:#171a1f; --text-secondary:#566070; --text-muted:#8791a0;
+  --series-1:#257de0; --accent:#257de0; --accent-soft:rgba(37,125,224,.11);
+  --good:#008a17; --warn:#b97800; --bad:#d63a3b; --good-text:#0a7a1c;
+  --bar-bg:rgba(255,255,255,.88); --hero-a:rgba(37,125,224,.13); --hero-b:rgba(0,168,136,.10); --shadow:0 8px 30px rgba(30,40,60,.12);
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text-primary);font-size:15px;line-height:1.5}
+button,input,select{font:inherit;color:inherit}
+a{color:var(--accent)}
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:28px;padding:0 28px;height:60px;
+  background:var(--bar-bg);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.2px;font-size:16px;white-space:nowrap}
+.logo{width:28px;height:28px;border-radius:8px;background:linear-gradient(135deg,#338ced,#00a888);display:grid;place-items:center}
+.logo svg{width:16px;height:16px}
+nav{display:flex;gap:4px;flex:1}
+nav button{background:none;border:0;padding:8px 14px;border-radius:9px;color:var(--text-secondary);cursor:pointer;font-weight:500}
+nav button:hover{color:var(--text-primary);background:var(--surface-2)}
+nav button.on{color:var(--text-primary);background:var(--accent-soft)}
+.stamp{color:var(--text-muted);font-size:12.5px;white-space:nowrap}
+main{max-width:1480px;margin:0 auto;padding:28px}
+section{display:none}
+section.on{display:block;animation:fade .25s ease}
+@keyframes fade{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+h1{font-size:30px;line-height:1.2;margin:0 0 10px;letter-spacing:-.4px}
+h2{font-size:18px;margin:0 0 4px}
+h3{font-size:14px;margin:0 0 8px;color:var(--text-secondary);font-weight:600;text-transform:uppercase;letter-spacing:.6px}
+p{margin:0 0 12px}
+.sub{color:var(--text-secondary);max-width:820px}
+.card{background:var(--surface-1);border:1px solid var(--line);border-radius:var(--radius);padding:20px}
+.grid{display:grid;gap:16px}
+.kpis{grid-template-columns:repeat(auto-fit,minmax(220px,1fr));margin:24px 0}
+.kpi .num{font-size:34px;font-weight:700;letter-spacing:-.6px;line-height:1.1;margin:6px 0 4px}
+.kpi .lbl{color:var(--text-secondary);font-size:13px;font-weight:600;text-transform:uppercase;letter-spacing:.6px}
+.kpi .note{color:var(--text-secondary);font-size:13px}
+.two{grid-template-columns:1.25fr 1fr}
+@media(max-width:1050px){.two{grid-template-columns:1fr}}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:600;
+  background:var(--surface-3);color:var(--text-secondary);border:1px solid var(--line)}
+.pill.real{background:rgba(10,172,35,.12);color:var(--good-text);border-color:rgba(10,172,35,.35)}
+.btn{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:10px 18px;font-weight:600;cursor:pointer;text-decoration:none;display:inline-block}
+.btn.ghost{background:var(--surface-2);border:1px solid var(--line);color:var(--text-primary)}
+.btn:hover{filter:brightness(1.1)}
+/* chart */
+.chart{position:relative}
+.chart svg{display:block;width:100%;height:auto}
+.chart text{fill:var(--text-secondary);font-size:12.5px}
+.chart .val{fill:var(--text-primary);font-weight:600}
+.tip{position:fixed;pointer-events:none;background:var(--surface-1);color:var(--text-primary);border:1px solid var(--line);border-radius:10px;padding:9px 12px;
+  font-size:12.5px;box-shadow:var(--shadow);opacity:0;transition:opacity .1s;z-index:50;max-width:300px}
+.tip b{display:block;margin-bottom:3px}
+details{margin-top:10px;color:var(--text-secondary);font-size:13px}
+summary{cursor:pointer}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line)}
+th{color:var(--text-secondary);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.5px;position:sticky;top:60px;background:var(--surface-1)}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}
+tbody tr.click{cursor:pointer}
+tbody tr.click:hover{background:var(--surface-2)}
+/* explorer */
+.explorer{display:grid;grid-template-columns:290px minmax(0,1fr);gap:16px;align-items:start}
+@media(max-width:1000px){.explorer{grid-template-columns:1fr}}
+.side{position:sticky;top:76px;max-height:calc(100vh - 92px);display:flex;flex-direction:column;padding:14px}
+.side input,.side select,.field{width:100%;background:var(--surface-2);border:1px solid var(--line);border-radius:9px;padding:8px 10px;margin-bottom:8px}
+.list{overflow:auto;margin:4px -6px 0;padding:0 6px;flex:1;min-height:200px}
+.item{display:flex;align-items:center;gap:10px;padding:7px 8px;border-radius:9px;cursor:pointer;border:1px solid transparent}
+.item:hover{background:var(--surface-2)}
+.item.on{background:var(--accent-soft);border-color:rgba(51,140,237,.45)}
+.item img{width:54px;height:36px;object-fit:cover;border-radius:5px;background:#000}
+.item .t{font-weight:600;font-size:13.5px}
+.item .s{font-size:12px;color:var(--text-secondary)}
+.dot{width:8px;height:8px;border-radius:50%;margin-left:auto;flex:none}
+.viewerwrap{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:16px}
+@media(max-width:1250px){.viewerwrap{grid-template-columns:1fr}}
+.viewer{position:relative;border-radius:12px;overflow:hidden;background:#000;line-height:0}
+.viewer img{width:100%;height:auto;display:block}
+.viewer img.layer{position:absolute;inset:0;image-rendering:pixelated}
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-top:12px;color:var(--text-secondary);font-size:13px}
+.toolbar label{display:flex;align-items:center;gap:7px;cursor:pointer}
+input[type=range]{accent-color:var(--accent);width:130px}
+input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px}
+.legend{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;font-size:12.5px;color:var(--text-secondary)}
+.sw{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.cand{display:grid;grid-template-columns:42px 1fr;gap:12px;padding:12px;border:1px solid var(--line);border-radius:12px;
+  background:var(--surface-1);cursor:pointer;margin-bottom:10px;transition:border-color .12s,background .12s}
+.cand:hover{background:var(--surface-2)}
+.cand.on{border-color:var(--accent);background:var(--accent-soft)}
+.rank{width:42px;height:42px;border-radius:11px;display:grid;place-items:center;font-weight:700;font-size:17px;background:var(--surface-3)}
+.cand.first .rank{background:var(--accent);color:#fff}
+.cand .head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.cand .name{font-weight:650}
+.cand .file{color:var(--text-muted);font-size:11.5px;word-break:break-all}
+.bar{height:6px;border-radius:4px;background:var(--surface-3);margin:8px 0 6px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--series-1);border-radius:4px}
+.conf{margin-left:auto;font-variant-numeric:tabular-nums;font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:5px}
+.chip{font-size:11.5px;padding:2px 8px;border-radius:99px;background:var(--surface-3);color:var(--text-secondary)}
+.chip.good::before{content:"+ ";color:var(--good);font-weight:700}
+.chip.bad::before{content:"\2212  ";color:var(--bad);font-weight:700}
+.tag{font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:6px;background:var(--surface-3);color:var(--text-secondary)}
+.tag.proof{background:rgba(10,172,35,.16);color:var(--good-text)}
+.verdict{display:flex;align-items:center;gap:10px;padding:11px 14px;border-radius:11px;margin-bottom:12px;font-size:13.5px;background:var(--surface-2);border:1px solid var(--line)}
+.verdict b{font-size:14px}
+.ico{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:13px;flex:none;color:#fff}
+.titlebar{display:flex;align-items:center;gap:12px;margin-bottom:12px;flex-wrap:wrap}
+.titlebar h2{margin:0}
+.navbtn{background:var(--surface-2);border:1px solid var(--line);border-radius:9px;width:34px;height:34px;cursor:pointer}
+.navbtn:hover{background:var(--surface-3)}
+.kbd{font-size:11.5px;color:var(--text-muted);margin-left:auto}
+kbd{background:var(--surface-3);border:1px solid var(--line);border-radius:5px;padding:1px 6px;font:inherit}
+.steps{counter-reset:s;display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+.step{counter-increment:s}
+.step::before{content:counter(s);display:grid;place-items:center;width:30px;height:30px;border-radius:9px;background:var(--accent-soft);color:var(--accent);font-weight:700;margin-bottom:10px}
+ul.clean{margin:0;padding-left:18px;color:var(--text-secondary)}
+ul.clean li{margin-bottom:6px}
+.callout{border-left:3px solid var(--warn);background:rgba(210,142,5,.08);padding:12px 16px;border-radius:0 10px 10px 0;color:var(--text-secondary);margin-top:16px}
+.empty{color:var(--text-muted);padding:20px;text-align:center}
+.iconbtn{background:var(--surface-2);border:1px solid var(--line);border-radius:9px;height:34px;min-width:34px;padding:0 10px;cursor:pointer;color:var(--text-secondary)}
+.iconbtn:hover{background:var(--surface-3);color:var(--text-primary)}
+.hero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:32px;align-items:center;padding:34px;border-radius:20px;border:1px solid var(--line);
+  background:radial-gradient(900px 380px at 0% 0%,var(--hero-a),transparent 60%),radial-gradient(700px 340px at 100% 100%,var(--hero-b),transparent 60%),var(--surface-1)}
+@media(max-width:1050px){.hero{grid-template-columns:1fr}}
+.hero h1{font-size:38px;letter-spacing:-.8px;margin:14px 0 12px}
+.hero h1 em{font-style:normal;background:linear-gradient(90deg,#338ced,#00a888);-webkit-background-clip:text;background-clip:text;color:transparent}
+.hero .sub{font-size:16px}
+.heroshot{position:relative;border-radius:14px;overflow:hidden;box-shadow:var(--shadow);line-height:0;background:#000;cursor:pointer}
+.heroshot img{width:100%;display:block}
+.heroshot img.layer{position:absolute;inset:0;opacity:.5;image-rendering:pixelated;transition:opacity .5s}
+.heroshot .cap{position:absolute;left:12px;bottom:12px;line-height:1.3;background:rgba(10,12,16,.78);color:#fff;padding:7px 12px;border-radius:9px;font-size:12.5px;backdrop-filter:blur(6px)}
+.heroshot .cap b{color:#8fc2ff}
+.seg{display:inline-flex;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:3px}
+.seg button{background:none;border:0;border-radius:7px;padding:5px 12px;cursor:pointer;color:var(--text-secondary);font-weight:600;font-size:13px}
+.seg button.on{background:var(--surface-1);color:var(--text-primary);box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.viewer{touch-action:none}
+.stack{position:relative;transform-origin:0 0;transform:translate(calc(var(--tx,0)*100%),calc(var(--ty,0)*100%)) scale(var(--z,1));will-change:transform}
+.zoomed .viewer{cursor:grab}
+.zoomed .viewer:active{cursor:grabbing}
+.quad{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.quad .cell{position:relative;cursor:pointer;border-radius:10px;overflow:hidden;outline:2px solid transparent;outline-offset:-2px}
+.quad .cell.on{outline-color:var(--accent)}
+.quad .badge{position:absolute;left:8px;top:8px;z-index:2;line-height:1.2;background:rgba(10,12,16,.8);color:#fff;border-radius:8px;padding:4px 9px;font-size:12px;font-weight:600;pointer-events:none}
+.quad .badge i{font-style:normal;opacity:.75;font-weight:500}
+.zoomctl{position:absolute;right:10px;top:10px;z-index:3;display:flex;gap:4px}
+.zoomctl button{width:30px;height:30px;border-radius:8px;border:0;background:rgba(10,12,16,.72);color:#fff;cursor:pointer;font-size:15px;line-height:1}
+.zoomctl button:hover{background:rgba(10,12,16,.92)}
+.viewhost{position:relative}
+.thumb{width:66px;height:44px;object-fit:cover;border-radius:6px;display:block;background:#000}
+.filters{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+.fchip{background:var(--surface-1);border:1px solid var(--line);border-radius:99px;padding:6px 14px;cursor:pointer;color:var(--text-secondary);font-weight:600;font-size:13px}
+.fchip.on{background:var(--accent-soft);border-color:var(--accent);color:var(--text-primary)}
+.card{transition:border-color .15s}
+.kpi:hover{border-color:var(--accent)}
+.mtable td,.mtable th{padding:7px 8px;font-size:13px}
+.mtable th{position:static;background:none}
+.mtable td.best{font-weight:700;color:var(--text-primary)}
+.mtable td.best::after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--good);margin-left:6px;vertical-align:2px}
+.mtable td.selcol,.mtable th.selcol{background:var(--accent-soft)}
+.decide{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.decide .btn{padding:8px 14px;font-size:13px}
+.btn[disabled]{opacity:.45;cursor:not-allowed;filter:none}
+.dpill{font-size:12px;font-weight:700;padding:3px 10px;border-radius:99px;border:1px solid var(--line);background:var(--surface-2);color:var(--text-secondary)}
+.dpill.accepted{background:rgba(10,172,35,.14);color:var(--good-text);border-color:rgba(10,172,35,.4)}
+.dpill.overridden{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.dpill.flagged{background:rgba(235,98,99,.14);color:var(--bad);border-color:rgba(235,98,99,.45)}
+.count{color:var(--text-muted);font-size:13px;font-variant-numeric:tabular-nums}
+.ring{float:right;width:58px;height:58px;margin-top:-4px}
+.flow{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin:0 0 20px}
+.flow .f{display:flex;gap:12px;align-items:flex-start;padding:16px;border-radius:14px;background:var(--surface-1);border:1px solid var(--line)}
+.flow .n{flex:none;width:32px;height:32px;border-radius:10px;display:grid;place-items:center;font-weight:700;background:var(--accent-soft);color:var(--accent)}
+.flow b{display:block;margin-bottom:2px}
+.flow span{color:var(--text-secondary);font-size:13px}
+footer{max-width:1480px;margin:0 auto;padding:10px 28px 36px;color:var(--text-muted);font-size:12.5px}
+.item .tick{font-size:11px;font-weight:700}
+@media(max-width:760px){.topbar{height:auto;flex-wrap:wrap;padding:10px 14px;gap:10px}nav{order:3;flex-basis:100%;overflow:auto}main{padding:16px}.hero{padding:20px}.hero h1{font-size:28px}.stamp{display:none}th{top:0}}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--surface-3);border-radius:8px}::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="brand"><span class="logo"><svg viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2 14 14"/></svg></span>ScopeRanker</div>
+  <nav id="nav">
+    <button data-tab="overview" class="on">Overview</button>
+    <button data-tab="explorer">Explorer</button>
+    <button data-tab="review">Review queue</button>
+    <button data-tab="method">How it works</button>
+    <button data-tab="downloads">Downloads</button>
+  </nav>
+  <span class="stamp" id="stamp"></span>
+  <button class="iconbtn" id="theme" title="Switch between dark and light">Light</button>
+</div>
+<main>
+
+<section id="overview" class="on">
+  <div class="hero">
+    <div>
+      <span class="pill real">Real challenge data</span>
+      <h1>Which segmentation should you trust <em>when there is no ground truth?</em></h1>
+      <p class="sub" id="lead"></p>
+      <div style="margin-top:20px;display:flex;gap:10px;flex-wrap:wrap">
+        <button class="btn" onclick="go('explorer')">Open the explorer</button>
+        <button class="btn ghost" onclick="go('review')">See what to review first</button>
+      </div>
+    </div>
+    <div class="heroshot" id="heroshot" title="Open this image in the explorer">
+      <img id="herobase" alt="Example SEM image"><img id="herolab" class="layer" alt="">
+      <div class="cap" id="herocap"></div>
+    </div>
+  </div>
+  <div class="grid kpis" id="kpis"></div>
+  <div class="flow">
+    <div class="f"><div class="n">1</div><div><b>Measure</b><span>Shape of each label map, its fit to the image, and how it relates to the other candidates.</span></div></div>
+    <div class="f"><div class="n">2</div><div><b>Rank</b><span>Candidates of the same image are compared with each other and ordered best to worst.</span></div></div>
+    <div class="f"><div class="n">3</div><div><b>Flag</b><span>Close calls and heavily disputed images go to the top of the review queue.</span></div></div>
+    <div class="f"><div class="n">4</div><div><b>Decide</b><span>Accept, override or flag each pick in the explorer and export the review log.</span></div></div>
+  </div>
+  <div class="grid two">
+    <div class="card">
+      <h2>Picking the proofread label: methods compared</h2>
+      <p class="sub" style="font-size:13.5px">Share of images where the top-ranked candidate is the human-proofread label. Every bar is tested on batches the method never saw.</p>
+      <div class="chart" id="chart"></div>
+      <details><summary>Show as table</summary><div id="charttable"></div></details>
+    </div>
+    <div class="card">
+      <h2>What this tells us</h2>
+      <ul class="clean" id="insights" style="margin-top:10px"></ul>
+    </div>
+  </div>
+  <div class="card" id="cryocard" style="margin-top:16px;display:none"></div>
+</section>
+
+<section id="explorer">
+  <div class="explorer">
+    <div class="card side">
+      <input id="q" placeholder="Search image id...">
+      <select id="sort">
+        <option value="priority">Sort: review priority (highest first)</option>
+        <option value="id">Sort: image id</option>
+        <option value="conf">Sort: most confident first</option>
+      </select>
+      <select id="batch"></select>
+      <div class="list" id="list"></div>
+    </div>
+    <div>
+      <div class="titlebar">
+        <button class="navbtn" id="prev" title="Previous image">&#8249;</button>
+        <button class="navbtn" id="next" title="Next image">&#8250;</button>
+        <h2 id="imgtitle"></h2><span class="pill" id="imgbatch"></span><span class="count" id="imgcount"></span>
+        <span class="seg" id="mode"><button data-m="single" class="on">Single</button><button data-m="quad">Side by side</button></span>
+        <span class="kbd"><kbd>&larr;</kbd> <kbd>&rarr;</kbd> images &nbsp; <kbd>1</kbd>-<kbd>4</kbd> candidates &nbsp; scroll to zoom</span>
+      </div>
+      <div class="viewerwrap">
+        <div class="card" style="padding:14px">
+          <div class="viewhost" id="viewhost">
+            <div class="zoomctl"><button id="zin" title="Zoom in">+</button><button id="zout" title="Zoom out">&minus;</button><button id="zreset" title="Reset zoom">&#8634;</button></div>
+            <div id="views"></div>
+          </div>
+          <div class="toolbar">
+            <label>Label opacity <input type="range" id="op" min="0" max="100" value="45"></label>
+            <label><input type="checkbox" id="showdis"> Show where candidates disagree</label>
+            <label id="keywrap"><input type="checkbox" id="showkey"> Reveal answer key</label>
+          </div>
+          <div class="legend" id="legend"></div>
+          <h3 style="margin:18px 0 4px">Measurements behind the ranking</h3>
+          <table class="mtable" id="metrics"></table>
+        </div>
+        <div>
+          <div class="verdict" id="verdict"></div>
+          <div class="decide" id="decide"></div>
+          <div id="cands"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="review">
+  <h1>Review queue</h1>
+  <p class="sub">Images are ordered by how much an expert look is likely to help: a small gap between the top two candidates counts most, and a large area where the candidates disagree adds to it. Click a row to open the image.</p>
+  <div class="grid kpis" id="reviewkpis"></div>
+  <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px">
+    <div class="filters" id="rfilters" style="margin:0"></div>
+    <span style="margin-left:auto" class="count" id="rprogress"></span>
+    <button class="btn ghost" id="export">Export review log (CSV)</button>
+  </div>
+  <div class="card" style="padding:6px 14px"><table id="reviewtable"></table></div>
+</section>
+
+<section id="method">
+  <h1>How it works</h1>
+  <p class="sub">Each image comes with several candidate segmentations. The ranker never looks at an answer for the image it is scoring. It measures each candidate, compares the candidates of the same image with each other, and orders them.</p>
+  <div class="steps" style="margin:22px 0">
+    <div class="card step"><h2>Measure the label map itself</h2><p class="sub" style="font-size:13.5px">Stray fragments, ragged outlines, how much of the boundary each class takes, which classes touch each other.</p></div>
+    <div class="card step"><h2>Ask the image</h2><p class="sub" style="font-size:13.5px">Do the boundaries sit on real edges in the image? Do the classes explain the brightness near the boundaries?</p></div>
+    <div class="card step"><h2>Compare the candidates</h2><p class="sub" style="font-size:13.5px">Where one candidate disagrees with all the others, does the image brightness side with it or with them? Agreement alone is recorded but is a weak signal here.</p></div>
+    <div class="card step"><h2>Rank inside each image</h2><p class="sub" style="font-size:13.5px">Every measurement is turned into "how does this candidate compare with its siblings", then a gradient-boosted model, calibrated on the labelled set, orders them.</p></div>
+    <div class="card step"><h2>Flag what needs a human</h2><p class="sub" style="font-size:13.5px">A narrow gap between first and second place, or a large disputed area, pushes an image up the review queue.</p></div>
+  </div>
+  <div class="grid two">
+    <div class="card"><h2>What the numbers mean</h2>
+      <ul class="clean" style="margin-top:10px">
+        <li><b>Confidence share</b> is the ranker's score for a candidate divided by the total for that image. It is an indicator for ordering candidates, not a probability that the label is correct.</li>
+        <li><b>Agreement</b> always means agreement between candidates, never accuracy.</li>
+        <li><b>True Dice</b>, shown only when the answer key is revealed, is the overlap with the proofread label averaged over the four classes. It is used for evaluation only.</li>
+        <li id="cvnote"></li>
+      </ul>
+    </div>
+    <div class="card"><h2>Limits to keep in mind</h2>
+      <ul class="clean" style="margin-top:10px">
+        <li>The ranker is calibrated on 169 labelled FIB-SEM images. Part of what it learns is how proofread labels differ in style from these three models, so it may not transfer to labels from other models without recalibration.</li>
+        <li>The candidates are very close to each other (the models' median overlap with the proofread label is about 0.98), so differences are mostly thin boundary shifts.</li>
+        <li id="limit3d">The 3D datasets (cryoET, placenta) are not covered by this page.</li>
+      </ul>
+      <div class="callout">Nothing here uses the source dataset that the organisers excluded, and the answer key never enters a score.</div>
+    </div>
+  </div>
+</section>
+
+<section id="downloads">
+  <h1>Downloads</h1>
+  <p class="sub">Files produced by this run.</p>
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(280px,1fr));margin-top:20px">
+    <div class="card"><h2>ranking.csv</h2><p class="sub" style="font-size:13.5px">Challenge format: one column named <code>file</code>, candidates of each image listed best to worst.</p><a class="btn" href="downloads/ranking.csv" download>Download</a></div>
+    <div class="card"><h2>scores_detailed.csv</h2><p class="sub" style="font-size:13.5px">Every candidate with its rank, confidence share and all measurements.</p><a class="btn ghost" href="downloads/scores_detailed.csv" download>Download</a></div>
+    <div class="card" id="pptdl" style="display:none"><h2>Presentation</h2><p class="sub" style="font-size:13.5px">Ten-slide PowerPoint deck with the problem, method, real results, limits and next steps. Speaker notes included.</p><a class="btn" href="downloads/ScopeRanker.pptx" download>Download ScopeRanker.pptx</a></div>
+    <div class="card" id="cryodl" style="display:none"><h2>cryoET ranking (3D)</h2><p class="sub" style="font-size:13.5px">Challenge format for the synaptic-vesicle tomograms: one <code>file</code> column, the predictions of each tomogram listed best to worst.</p><a class="btn" href="downloads/cryoet_ranking.csv" download>ranking</a> <a class="btn ghost" href="downloads/cryoet_scores_detailed.csv" download>scores</a> <a class="btn ghost" href="downloads/cryoet_review_priority.csv" download>review order</a></div>
+    <div class="card"><h2>review_priority.csv</h2><p class="sub" style="font-size:13.5px">Images ordered for expert review, with the margin and disputed area behind each priority.</p><a class="btn ghost" href="downloads/review_priority.csv" download>Download</a></div>
+  </div>
+</section>
+</main>
+<footer>ScopeRanker &middot; Microscopy Hackathon 3, Challenge 1.8 &middot; scores are indicators for ordering candidates, not probabilities of correctness.</footer>
+<div class="tip" id="tip"></div>
+
+<script>
+const D = /*__DATA__*/null;
+const M = D.meta, IM = D.images, $ = s => document.querySelector(s);
+const pct = (x, d = 0) => (100 * x).toFixed(d) + "%";
+const byId = Object.fromEntries(IM.map((im, i) => [im.id, i]));
+let cur = 0, sel = null, order = [];
+
+function go(tab) {
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === tab));
+  document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll("#nav button").forEach(b => b.onclick = () => go(b.dataset.tab));
+$("#stamp").textContent = "Generated " + M.generated;
+
+/* ---------- overview ---------- */
+function ring(v) { const r = 24, c = 2 * Math.PI * r; return `<svg class="ring" viewBox="0 0 58 58" aria-hidden="true"><circle cx="29" cy="29" r="${r}" fill="none" stroke="var(--surface-3)" stroke-width="6"/><circle cx="29" cy="29" r="${r}" fill="none" stroke="var(--series-1)" stroke-width="6" stroke-linecap="round" stroke-dasharray="${c * v} ${c}" transform="rotate(-90 29 29)"/></svg>`; }
+function kpi(lbl, num, note, frac) { return `<div class="card kpi">${frac != null ? ring(frac) : ""}<div class="lbl">${lbl}</div><div class="num">${num}</div><div class="note">${note}</div></div>`; }
+function overview() {
+  $("#lead").textContent = `${M.title}. ${M.n_labels} candidate segmentations were ranked using measurements that need no ground truth.` +
+    (M.has_key ? " The organisers' answer key is used here only to check the ranking afterwards." : "");
+  let k = kpi("Images ranked", M.n_images, `${M.n_labels} candidate labels, up to 4 per image`);
+  if (M.has_key) {
+    k = kpi("Proofread label ranked first", pct(M.top1), `${M.n_correct} of ${M.n_images} images; picking at random gives 25%`, M.top1) + k;
+    if (M.dice_top1 != null) k += kpi("True Dice of the top pick", M.dice_top1.toFixed(3), `Average over images; a random pick averages ${M.dice_random.toFixed(3)}`);
+    k += kpi("Errors caught by review queue", `${M.errors_caught} of ${M.errors_total}`, `Wrong top picks that fall in the first ${M.n_flagged} images of the queue`, M.errors_total ? M.errors_caught / M.errors_total : null);
+  } else {
+    const low = IM.filter(im => im.margin < 0.15).length;
+    k += kpi("Close calls", low, "Images where the top two candidates are nearly tied");
+  }
+  $("#kpis").innerHTML = k;
+  const ex = [...IM].sort((a, b) => b.margin - a.margin)[Math.floor(IM.length / 3)], top = ex.cands[0];
+  $("#herobase").src = `img/${ex.id}.jpg`; $("#herolab").src = `lab/${ex.id}_${top.v}.png`;
+  $("#herocap").innerHTML = `${ex.id} &middot; top-ranked candidate <b>Label ${top.v}</b> at ${pct(top.conf)} confidence share`;
+  $("#heroshot").onclick = () => { go("explorer"); show(byId[ex.id]); };
+  const ins = [];
+  if (D.methods.length) {
+    const best = D.methods.reduce((a, b) => a.top1 > b.top1 ? a : b);
+    const agr = D.methods.filter(m => m.name.startsWith("Agreement only"));
+    ins.push(`The best method (${best.name}) ranks the proofread label first in <b>${pct(best.top1)}</b> of images it never trained on.`);
+    if (agr.length) ins.push(`Agreement between candidates alone reaches only <b>${pct(Math.max(...agr.map(m => m.top1)))}</b>, not far above the 25% of a random pick. The three models share habits, so the label that agrees most with the others is usually another model, not the proofread one.`);
+    ins.push("Shape of the label map and support from the image each help on their own; combining all three families works best.");
+  }
+  if (M.has_key) ins.push(`The review queue concentrates mistakes: the top pick is wrong in <b>${pct(M.err_flagged)}</b> of the first quarter of the queue against <b>${pct(M.err_rest)}</b> in the rest.`);
+  ins.push("Scores are indicators for ordering candidates, not probabilities of correctness.");
+  $("#insights").innerHTML = ins.map(x => `<li>${x}</li>`).join("");
+  chart();
+  if (M.has_deck) $("#pptdl").style.display = "";
+  const C = M.cryoet;
+  if (C) {
+    $("#cryodl").style.display = ""; $("#cryocard").style.display = "";
+    $("#cryocard").innerHTML = `<span class="pill real">Real challenge data</span><h2 style="margin-top:10px">cryoET synaptic vesicles (3D)</h2>
+      <p class="sub">${C.n_predictions} predictions in ${C.n_tomograms} tomograms are ranked from agreement between predictions, a penalty for speckle noise and size outliers, and image contrast. ` +
+      (C.rho_ridge != null ? `On the ${C.n_gt} tomograms with sample ground truth, the ranking's correlation with true Dice is <b>${C.rho_ridge.toFixed(2)}</b> when each tomogram is scored by weights fitted on the other four (agreement alone: ${C.rho_consensus.toFixed(2)}; random: ${C.rho_random.toFixed(2)}). The top-ranked prediction is on average ${C.regret.toFixed(3)} Dice below the true best. With only ${C.n_gt} tomograms these numbers are indicative.` : "") +
+      `</p><button class="btn ghost" onclick="go('downloads')">Get the cryoET ranking</button>`;
+    $("#limit3d").textContent = "For the 3D data only the cryoET ranking is included (as a download with a summary on the overview); the placenta set is not covered, and there is no 3D viewer.";
+  }
+}
+function chart() {
+  const ms = [...D.methods].sort((a, b) => b.top1 - a.top1);
+  if (!ms.length) { $("#chart").innerHTML = '<div class="empty">No evaluation available for this set (no answer key).</div>'; return; }
+  const W = 720, left = 300, right = 56, rowH = 30, top = 8, H = top + ms.length * rowH + 34, pw = W - left - right;
+  const x = v => left + pw * v;
+  let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Top-1 accuracy by method">`;
+  for (const t of [0, .25, .5, .75, 1]) s += `<line x1="${x(t)}" x2="${x(t)}" y1="${top}" y2="${H - 30}" stroke="var(--line)" stroke-width="1"/><text x="${x(t)}" y="${H - 12}" text-anchor="middle">${t * 100}%${t === .25 ? " (chance)" : ""}</text>`;
+  ms.forEach((m, i) => {
+    const y = top + i * rowH + 6, w = Math.max(pw * m.top1, 2), h = 18;
+    s += `<text x="${left - 10}" y="${y + 13}" text-anchor="end">${m.name}</text>`;
+    s += `<path d="M${left},${y}h${w - 4}a4,4 0 0 1 4,4v${h - 8}a4,4 0 0 1 -4,4h${-(w - 4)}z" fill="var(--series-1)"/>`;
+    s += `<text class="val" x="${x(m.top1) + 7}" y="${y + 13}">${pct(m.top1)}</text>`;
+    s += `<rect class="hit" data-i="${i}" x="0" y="${y - 6}" width="${W}" height="${rowH}" fill="transparent"/>`;
+  });
+  s += `<line x1="${x(.25)}" x2="${x(.25)}" y1="${top}" y2="${H - 30}" stroke="var(--text-secondary)" stroke-width="1.5" stroke-dasharray="6 4"/>`;
+  s += "</svg>";
+  $("#chart").innerHTML = s;
+  const tip = $("#tip");
+  document.querySelectorAll("#chart .hit").forEach(r => {
+    r.onmousemove = e => { const m = ms[+r.dataset.i];
+      tip.innerHTML = `<b>${m.name}</b>Proofread ranked first: ${pct(m.top1, 1)}<br>True Dice of top pick: ${m.dice.toFixed(3)}<br>Rank correlation with true Dice: ${m.rho.toFixed(2)}`;
+      tip.style.opacity = 1; tip.style.left = Math.min(e.clientX + 14, innerWidth - 310) + "px"; tip.style.top = e.clientY + 14 + "px"; };
+    r.onmouseleave = () => tip.style.opacity = 0;
+  });
+  $("#charttable").innerHTML = `<table><thead><tr><th>Method</th><th class="n">Proofread first</th><th class="n">True Dice of top pick</th><th class="n">Rank correlation</th></tr></thead><tbody>` +
+    ms.map(m => `<tr><td>${m.name}</td><td class="n">${pct(m.top1, 1)}</td><td class="n">${m.dice.toFixed(3)}</td><td class="n">${m.rho.toFixed(2)}</td></tr>`).join("") + "</tbody></table>";
+}
+
+/* ---------- explorer ---------- */
+const level = im => im.margin < 0.15 ? ["Close call", "var(--bad)", "!"] : im.margin < 0.4 ? ["Moderate lead", "var(--warn)", "~"] : ["Clear winner", "var(--good)", "\u2713"];
+function buildList() {
+  const q = $("#q").value.trim().toLowerCase(), b = $("#batch").value, so = $("#sort").value;
+  order = IM.map((_, i) => i).filter(i => (!q || IM[i].id.toLowerCase().includes(q)) && (!b || IM[i].batch === b));
+  if (so === "priority") order.sort((x, y) => IM[y].priority - IM[x].priority);
+  if (so === "conf") order.sort((x, y) => IM[y].margin - IM[x].margin);
+  $("#list").innerHTML = order.map(i => { const im = IM[i], lv = level(im);
+    return `<div class="item${i === cur ? " on" : ""}" data-i="${i}"><img loading="lazy" src="img/${im.id}.jpg" alt=""><div><div class="t">${im.id}</div><div class="s">${lv[0]} &middot; priority ${im.priority.toFixed(0)}</div>${dec[im.id] ? `<div class="tick" style="color:var(--${dec[im.id].status === "flagged" ? "bad" : "good"})">${DLAB[dec[im.id].status]}</div>` : ""}</div><span class="dot" style="background:${lv[1]}" title="${lv[0]}"></span></div>`; }).join("") || '<div class="empty">No images match.</div>';
+  document.querySelectorAll("#list .item").forEach(el => el.onclick = () => show(+el.dataset.i));
+}
+function show(i, keepSel) {
+  cur = i; const im = IM[i];
+  if (!keepSel) sel = im.cands[0].v;
+  $("#imgtitle").textContent = im.id; $("#imgbatch").textContent = im.batch.replace("_", " ");
+  const lv = level(im), key = $("#showkey").checked && M.has_key;
+  $("#verdict").innerHTML = `<span class="ico" style="background:${lv[1]}">${lv[2]}</span><div><b>${lv[0]}</b><br><span style="color:var(--text-secondary)">Lead of first over second: ${pct(im.margin)} &middot; candidates disagree on ${im.disagree.toFixed(2)}% of pixels &middot; review priority ${im.priority.toFixed(0)}/100</span></div>`;
+  $("#cands").innerHTML = im.cands.map(c => `<div class="cand${c.rank === 1 ? " first" : ""}${c.v === sel ? " on" : ""}" data-v="${c.v}">
+      <div class="rank">${c.rank}</div><div>
+      <div class="head"><span class="name">Label ${c.v}</span>${key ? `<span class="tag${c.src === "proofread" ? " proof" : ""}">${c.src.replace("_", " ")}</span>` + (c.dice != null ? `<span class="tag">true Dice ${c.dice.toFixed(3)}</span>` : "") : ""}<span class="conf">${pct(c.conf)}</span></div>
+      <div class="bar"><i style="width:${Math.max(100 * c.conf, 1)}%"></i></div>
+      <div class="chips">${c.why.map(w => `<span class="chip ${w[1]}">${w[0]}</span>`).join("") || '<span class="chip">No measurement stands out</span>'}</div>
+      <div class="file">${c.file}</div></div></div>`).join("");
+  document.querySelectorAll("#cands .cand").forEach(el => el.onclick = () => { sel = el.dataset.v; show(cur, true); });
+  renderViews(); decideBar(); metricsTable();
+  const pos = order.indexOf(i); $("#imgcount").textContent = pos >= 0 ? `${pos + 1} of ${order.length}` : "";
+  document.querySelectorAll("#list .item").forEach(el => el.classList.toggle("on", +el.dataset.i === i));
+  const on = document.querySelector("#list .item.on"); if (on) on.scrollIntoView({block: "nearest"});
+}
+function step(d) { const p = order.indexOf(cur); if (!order.length) return; show(order[Math.min(order.length - 1, Math.max(0, (p < 0 ? 0 : p + d)))]); }
+let dec = {}; try { dec = JSON.parse(localStorage.getItem("sr-decisions") || "{}"); } catch (e) {}
+const DLAB = {accepted: "Accepted", overridden: "Overridden", flagged: "Flagged"};
+function saveDec() { try { localStorage.setItem("sr-decisions", JSON.stringify(dec)); } catch (e) {} }
+function decide(status) { const im = IM[cur];
+  if (!status) delete dec[im.id]; else dec[im.id] = {status, label: status === "overridden" ? sel : im.cands[0].v, t: new Date().toISOString()};
+  saveDec(); buildList(); show(cur, true); review(); }
+function decideBar() { const im = IM[cur], d = dec[im.id], top = im.cands[0].v;
+  $("#decide").innerHTML = `<button class="btn" data-d="accepted">Accept top pick</button><button class="btn ghost" data-d="overridden" ${sel === top ? "disabled title='Select a different candidate first'" : ""}>Use Label ${sel} instead</button><button class="btn ghost" data-d="flagged">Flag for expert</button>` +
+    (d ? `<span class="dpill ${d.status}">${DLAB[d.status]}${d.status !== "flagged" ? ": Label " + d.label : ""}</span><button class="iconbtn" data-d="">Clear</button>` : "");
+  document.querySelectorAll("#decide [data-d]").forEach(b => b.onclick = () => decide(b.dataset.d)); }
+const MET = [["edge", "Boundaries on image edges", 1, 3], ["fit", "Brightness explained near boundaries", 1, 3], ["frag", "Small stray fragments", -1, 0], ["jag", "Ragged outline share", -1, 3], ["dis", "Pixels differing from the others (%)", 0, 2]];
+function metricsTable() { const im = IM[cur]; if (!im.cands[0].m) { $("#metrics").innerHTML = ""; return; }
+  $("#metrics").innerHTML = `<thead><tr><th>Measurement</th>${im.cands.map(c => `<th class="n${c.v === sel ? " selcol" : ""}">#${c.rank} Label ${c.v}</th>`).join("")}</tr></thead><tbody>` +
+    MET.map(([k, name, dir, dp]) => { const vals = im.cands.map(c => c.m[k]), ok = vals.filter(v => v != null && !isNaN(v));
+      const best = dir > 0 ? Math.max(...ok) : dir < 0 ? Math.min(...ok) : null, uniq = ok.filter(v => v === best).length === 1;
+      return `<tr><td>${name}${dir ? ` <span style="color:var(--text-muted)">(${dir > 0 ? "higher" : "lower"} is better)</span>` : ""}</td>` +
+        im.cands.map((c, i) => `<td class="n${dir && uniq && vals[i] === best ? " best" : ""}${c.v === sel ? " selcol" : ""}">${vals[i] == null || isNaN(vals[i]) ? "-" : vals[i].toFixed(dp)}</td>`).join("") + "</tr>"; }).join("") + "</tbody>"; }
+function exportLog() { const rows = [["image_id", "decision", "chosen_label", "chosen_file", "top_pick", "lead_over_second", "review_priority", "decided_at"]];
+  IM.forEach(im => { const d = dec[im.id]; if (!d) return; const c = im.cands.find(x => x.v === d.label) || im.cands[0];
+    rows.push([im.id, d.status, d.status === "flagged" ? "" : d.label, d.status === "flagged" ? "" : c.file, im.cands[0].v, im.margin, im.priority, d.t]); });
+  if (rows.length === 1) { alert("No decisions yet. Use Accept, Use instead or Flag in the explorer first."); return; }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([rows.map(r => r.join(",")).join("\n")], {type: "text/csv"})); a.download = "scoperanker_review_log.csv"; a.click(); }
+let mode = "single", zoom = {z: 1, tx: 0, ty: 0};
+function stackHtml(im, v) { return `<div class="viewer"><div class="stack"><img src="img/${im.id}.jpg" alt="SEM image" draggable="false"><img class="layer lab" src="lab/${im.id}_${v}.png" alt="" draggable="false"><img class="layer dis" src="dis/${im.id}.png" alt="" draggable="false"></div></div>`; }
+function renderViews() {
+  const im = IM[cur];
+  $("#views").innerHTML = mode === "single" ? stackHtml(im, sel)
+    : `<div class="quad">${im.cands.map(c => `<div class="cell${c.v === sel ? " on" : ""}" data-v="${c.v}"><span class="badge">#${c.rank} Label ${c.v} <i>${pct(c.conf)}</i></span>${stackHtml(im, c.v)}</div>`).join("")}</div>`;
+  document.querySelectorAll("#views .cell").forEach(el => el.onclick = () => { if (dragged) return; sel = el.dataset.v; show(cur, true); });
+  layers(); applyZoom();
+}
+function layers() {
+  document.querySelectorAll("#views .lab").forEach(e => e.style.opacity = $("#op").value / 100);
+  document.querySelectorAll("#views .dis").forEach(e => e.style.display = $("#showdis").checked ? "block" : "none");
+}
+function applyZoom() {
+  zoom.z = Math.min(8, Math.max(1, zoom.z));
+  zoom.tx = Math.min(0, Math.max(1 - zoom.z, zoom.tx)); zoom.ty = Math.min(0, Math.max(1 - zoom.z, zoom.ty));
+  const h = $("#viewhost"); h.style.setProperty("--z", zoom.z); h.style.setProperty("--tx", zoom.tx); h.style.setProperty("--ty", zoom.ty);
+  h.classList.toggle("zoomed", zoom.z > 1);
+}
+function zoomAt(px, py, f) { const z2 = Math.min(8, Math.max(1, zoom.z * f)), cx = (px - zoom.tx) / zoom.z, cy = (py - zoom.ty) / zoom.z;
+  zoom.tx = px - cx * z2; zoom.ty = py - cy * z2; zoom.z = z2; applyZoom(); }
+let drag = null, dragged = false;
+function zoomSetup() {
+  const h = $("#viewhost");
+  h.addEventListener("wheel", e => { const v = e.target.closest(".viewer"); if (!v) return; e.preventDefault();
+    const r = v.getBoundingClientRect(); zoomAt((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, e.deltaY < 0 ? 1.25 : 0.8); }, {passive: false});
+  h.addEventListener("pointerdown", e => { const v = e.target.closest(".viewer"); dragged = false; if (!v || zoom.z <= 1) return;
+    const r = v.getBoundingClientRect(); drag = {x: e.clientX, y: e.clientY, w: r.width, h: r.height, tx: zoom.tx, ty: zoom.ty}; });
+  window.addEventListener("pointermove", e => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 4) dragged = true; zoom.tx = drag.tx + dx / drag.w; zoom.ty = drag.ty + dy / drag.h; applyZoom(); });
+  window.addEventListener("pointerup", () => { drag = null; setTimeout(() => dragged = false, 0); });
+  h.addEventListener("dblclick", () => { zoom = {z: 1, tx: 0, ty: 0}; applyZoom(); });
+  $("#zin").onclick = () => zoomAt(.5, .5, 1.5); $("#zout").onclick = () => zoomAt(.5, .5, 1 / 1.5);
+  $("#zreset").onclick = () => { zoom = {z: 1, tx: 0, ty: 0}; applyZoom(); };
+  document.querySelectorAll("#mode button").forEach(b => b.onclick = () => { mode = b.dataset.m;
+    document.querySelectorAll("#mode button").forEach(x => x.classList.toggle("on", x === b)); renderViews(); });
+}
+function explorer() {
+  const batches = [...new Set(IM.map(im => im.batch))].sort();
+  $("#batch").innerHTML = '<option value="">All batches</option>' + batches.map(b => `<option value="${b}">${b.replace("_", " ")}</option>`).join("");
+  $("#legend").innerHTML = M.classes.map(c => `<span><span class="sw" style="background:rgb(${c.rgb})"></span>${c.name}</span>`).join("") + '<span><span class="sw" style="background:rgb(255,64,96)"></span>Disputed pixels (when shown)</span>';
+  if (!M.has_key) $("#keywrap").style.display = "none";
+  ["q", "sort", "batch"].forEach(id => $("#" + id).oninput = buildList);
+  $("#op").oninput = layers; $("#showdis").onchange = layers; $("#showkey").onchange = () => show(cur, true);
+  $("#prev").onclick = () => step(-1); $("#next").onclick = () => step(1);
+  document.addEventListener("keydown", e => {
+    if (!$("#explorer").classList.contains("on") || e.target.tagName === "INPUT" && e.target.type === "text") return;
+    if (e.key === "ArrowRight") step(1); else if (e.key === "ArrowLeft") step(-1);
+    else if ("1234".includes(e.key)) { const c = IM[cur].cands[+e.key - 1]; if (c) { sel = c.v; show(cur, true); } }
+  });
+  zoomSetup(); buildList(); cur = order[0] || 0; show(cur);
+}
+
+/* ---------- review ---------- */
+let rfilter = "all";
+function review() {
+  const rows = [...IM].sort((a, b) => b.priority - a.priority);
+  const close = IM.filter(im => im.margin < 0.15).length, clear = IM.filter(im => im.margin >= 0.4).length;
+  let k = kpi("Close calls", close, "Top two candidates nearly tied: look at these first") + kpi("Clear winners", clear, "First place leads by 40 points or more");
+  if (M.has_key) k += kpi("Wrong picks in first quarter", pct(M.err_flagged), `Against ${pct(M.err_rest)} in the remaining three quarters`);
+  $("#reviewkpis").innerHTML = k;
+  const nd = IM.filter(im => dec[im.id]).length; $("#rprogress").textContent = `${nd} of ${IM.length} reviewed`; $("#export").onclick = exportLog;
+  const fs = [["all", "All", IM.length], ["Close call", "Close calls", close], ["Moderate lead", "Moderate lead", IM.length - close - clear], ["Clear winner", "Clear winners", clear]];
+  $("#rfilters").innerHTML = fs.map(f => `<button class="fchip${f[0] === rfilter ? " on" : ""}" data-f="${f[0]}">${f[1]} (${f[2]})</button>`).join("");
+  document.querySelectorAll("#rfilters .fchip").forEach(b => b.onclick = () => { rfilter = b.dataset.f; review(); });
+  $("#reviewtable").innerHTML = `<thead><tr><th class="n">#</th><th></th><th>Image</th><th>Batch</th><th>Status</th><th>Top pick</th><th>Decision</th><th class="n">Lead over 2nd</th><th class="n">Disputed pixels</th><th class="n">Priority</th></tr></thead><tbody>` +
+    rows.map((im, i) => { const lv = level(im); if (rfilter !== "all" && lv[0] !== rfilter) return "";
+      return `<tr class="click" data-id="${im.id}"><td class="n">${i + 1}</td><td style="width:80px"><img class="thumb" loading="lazy" src="img/${im.id}.jpg" alt=""></td><td><b>${im.id}</b></td><td>${im.batch.replace("_", " ")}</td><td><span class="dot" style="display:inline-block;background:${lv[1]};margin-right:8px"></span>${lv[0]}</td><td>Label ${im.cands[0].v}</td><td>${dec[im.id] ? `<span class="dpill ${dec[im.id].status}">${DLAB[dec[im.id].status]}${dec[im.id].status === "overridden" ? ": " + dec[im.id].label : ""}</span>` : '<span style="color:var(--text-muted)">Not reviewed</span>'}</td><td class="n">${pct(im.margin)}</td><td class="n">${im.disagree.toFixed(2)}%</td><td class="n">${im.priority.toFixed(0)}</td></tr>`; }).join("") + "</tbody>";
+  document.querySelectorAll("#reviewtable tr.click").forEach(tr => tr.onclick = () => {
+    $("#q").value = ""; $("#batch").value = ""; buildList(); go("explorer"); show(byId[tr.dataset.id]); });
+}
+$("#cvnote").innerHTML = M.score_type.startsWith("cross") ? "Scores on this page are <b>cross-validated</b>: each image was scored by a model calibrated on the other batches only." : "Scores on this page come from the model calibrated on the labelled set.";
+const themeBtn = $("#theme");
+function setTheme(t) { document.documentElement.dataset.theme = t; themeBtn.textContent = t === "light" ? "Dark" : "Light"; try { localStorage.setItem("sr-theme", t); } catch (e) {} }
+themeBtn.onclick = () => setTheme(document.documentElement.dataset.theme === "light" ? "dark" : "light");
+let saved = "dark"; try { saved = localStorage.getItem("sr-theme") || "dark"; } catch (e) {}
+setTheme(saved);
+overview(); explorer(); review();
+</script>
+</body>
+</html>

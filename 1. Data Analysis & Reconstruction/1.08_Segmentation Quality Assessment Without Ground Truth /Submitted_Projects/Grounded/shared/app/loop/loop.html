@@ -1,0 +1,475 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The loop</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/style.css">
+<style>
+/* Colours, type and buttons come from the tool's style.css. Here is only what a canvas needs. */
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+#canvas { position: fixed; inset: 0; cursor: grab; touch-action: none; background: var(--page) radial-gradient(#dcdcdc 1px, transparent 1px); }
+#canvas.drag { cursor: grabbing; }
+#world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+#world.fly { will-change: transform; }  /* moved as one picture. Drawn again, and sharp, once it stands still */
+/* On the way in, everything but the tool steps back, so it is clear where we are going */
+.node:not(#tool), #lines { transition: opacity calc(.8s * var(--slow, 1)); }
+.inside .node:not(#tool), .inside #lines, .inside .trip { opacity: .12 !important; }
+#lines { position: absolute; overflow: visible; width: 1px; height: 1px; }
+#lines path { fill: none; stroke: #bdbdbd; stroke-width: 2.5; transition: stroke .3s; }
+#lines path.on { stroke: var(--ink); }
+#lines path.later { stroke-dasharray: 7 7; }
+#lines text { font: var(--medium) 17px var(--font); fill: var(--text); text-anchor: middle; paint-order: stroke; stroke: var(--page); stroke-width: 10px; stroke-linejoin: round; }
+.node { position: absolute; background: var(--paper); border: 1.5px solid var(--line); border-radius: 12px; padding: 14px; }
+.node h2 { font-size: 21px; display: flex; align-items: center; gap: 8px; }
+.node p { font-size: 16px; line-height: 1.4; margin-top: 4px; }
+.node .shot { display: block; width: 100%; aspect-ratio: 3 / 2; margin-top: 10px; border-radius: 6px; background: var(--stage); object-fit: cover; }
+.node.work { border-color: var(--ink); }
+.node .big { display: inline-block; transform-origin: 0 60%; font-size: 38px; line-height: 1.1; font-weight: var(--medium); color: var(--ink); font-variant-numeric: tabular-nums; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, 62px); gap: 6px; margin-top: 10px; }
+.grid img { width: 62px; aspect-ratio: 3 / 2; border-radius: 4px; display: block; object-fit: cover; background: var(--stage); }
+#seg { min-height: 284px; }
+#scope { min-height: 260px; }
+#pile, #accept { min-height: 236px; }
+#tray .grid { grid-template-columns: repeat(6, 1fr); min-height: 64px; }
+#tray button { border: 0; padding: 0; background: none; border-radius: 6px; }
+#tray button img { width: 100%; }
+#tray button:hover { box-shadow: 0 0 0 3px var(--ink); }
+#tool { padding: 0; overflow: hidden; border: 2px solid var(--ink); box-shadow: 0 12px 40px rgb(0 0 0 / .12); }
+#tool iframe { border: 0; transform-origin: 0 0; will-change: transform; display: block; background: var(--page); }
+/* Seen from outside, the tool's own screen is too small to read. So this says in large letters what it does now, until the camera goes in */
+#now { position: absolute; inset: 0; display: grid; grid-template-columns: 296px 1fr; gap: 28px; align-items: center; padding: 0 32px; background: var(--paper); transition: opacity calc(.5s * var(--slow, 1)); }
+#now img { width: 296px; aspect-ratio: 3 / 2; border-radius: 8px; background: var(--fill); object-fit: cover; }
+#now h2 img { width: auto; height: 32px; aspect-ratio: auto; border-radius: 0; background: none; }
+#now b { display: block; margin-top: 12px; font-size: 34px; line-height: 1.15; font-weight: var(--medium); color: var(--ink); }
+#now p { font-size: 19px; min-height: 1.4em; }
+.inside #now { opacity: 0; }
+#enter { position: absolute; inset: 0; border: 0; width: 100%; background: transparent; cursor: zoom-in; display: grid; place-items: center; }
+#enter span { opacity: 0; transition: opacity .15s; background: var(--ink); color: var(--paper); font-size: 18px; font-weight: var(--medium); padding: 10px 18px; border-radius: 8px; }
+#enter:hover span, #enter:focus-visible span { opacity: 1; }
+.inside #enter { display: none; }
+.inside #tool { border-width: 0; border-radius: 0; }
+.trip { position: absolute; left: 0; top: 0; width: 104px; offset-rotate: 0deg; offset-anchor: 50% 50%; pointer-events: none; }
+.trip img { display: block; width: 104px; aspect-ratio: 3 / 2; border-radius: 6px; border: 2px solid var(--ink); background: var(--stage); object-fit: cover; box-shadow: 0 4px 14px rgb(0 0 0 / .25); }
+.trip b { position: absolute; left: 50%; top: calc(100% + 5px); transform: translateX(-50%); white-space: nowrap; background: var(--ink); color: var(--paper); font-size: 14px; font-weight: var(--medium); padding: 2px 9px; border-radius: 6px; }
+.bar { position: fixed; z-index: 2; left: 0; right: 0; top: 0; height: 56px; display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-4); background: var(--paper); border-bottom: 1px solid var(--line); }
+.bar .brand .subtle { font-weight: var(--regular); }
+.bar:has(#out:not([hidden])) .brand { display: none; }  /* inside, the tool's own header has it */
+.bar .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 var(--s-2); }
+/* In a film nobody presses these */
+.film .bar #fit, .film .bar #demo, .film .bar #pause, .film .bar #again, .film .bar #check { display: none; }
+/* The pointer of "Show a check". It presses the real buttons, so nobody has to guess why the screen changes */
+#hand { position: fixed; z-index: 4; left: 0; top: 0; pointer-events: none; transition: opacity calc(.2s * var(--slow, 1)); will-change: transform; }
+#hand svg { display: block; width: 34px; height: 34px; margin: -3px 0 0 -5px; filter: drop-shadow(0 2px 4px rgb(0 0 0 / .4)); transform-origin: 5px 3px; }
+#hand i { position: absolute; left: -24px; top: -24px; width: 48px; height: 48px; border-radius: 50%; border: 4px solid var(--go); opacity: 0; }
+/* What the pointer says has one place: in our own line at the top, so it never lies on anything of the tool. measure() checks that */
+#caption { position: absolute; left: 50%; top: 50%; translate: -50% -50%; white-space: nowrap; background: var(--ink); color: var(--paper); font-size: clamp(15px, 1.25vw, 24px); line-height: 40px; font-weight: var(--medium); padding: 0 20px; border-radius: 8px; }
+#caption:empty { display: none; }
+</style>
+
+<main id="canvas" aria-label="The loop, as a canvas">
+  <div id="world">
+    <svg id="lines" aria-hidden="true"></svg>
+    <section class="node" id="scope"><h2>Microscope</h2><p class="subtle">Replayed</p><img class="shot" alt="" hidden><p class="says">Starting</p></section>
+    <section class="node" id="seg"><h2>Segmentation</h2><p class="subtle">Three models. Replayed</p><img class="shot" alt="" hidden><p class="says">Waiting for an image</p></section>
+    <section class="node" id="tray"><h2><span class="big num">0</span> waiting for a person</h2><div class="grid"></div></section>
+    <section class="node" id="tool"><iframe src="/" title="Grounded, running"></iframe><div id="now"><img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=="><div><h2><img src="/logo.svg" width="166.33" height="32" alt="Grounded"></h2><b>Ready</b><p>Waiting for the first masks</p></div></div><button id="enter" aria-label="Open Grounded"><span>Open</span></button></section>
+    <section class="node" id="accept"><span class="big num">0</span><h2>Accepted</h2><p>The mask is used, and milling goes on.</p><div class="grid"></div></section>
+    <section class="node" id="pile"><span class="big num">0</span><h2>Set aside</h2><p>Another try did not help. Good examples to train on.</p><div class="grid"></div></section>
+  </div>
+</main>
+<div id="hand" hidden><i></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 2l7.5 19 2.6-7.9L21 10.5z" fill="#1f1f1f" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg></div>
+<header class="bar">
+  <button class="btn" id="out" hidden>Back to the loop</button>
+  <span class="brand"><img src="/logo.svg" width="124.75" height="24" alt="Grounded"><span class="subtle">The loop</span></span>
+  <span class="grow small subtle" id="line" role="status"></span>
+  <button class="btn quiet" id="fit">Whole loop</button>
+  <button class="btn" id="demo" hidden>Show a check</button>
+  <button class="btn" id="pause">Pause</button>
+  <button class="btn" id="again">Start again</button>
+  <button class="btn main" id="check" hidden></button>
+  <b id="caption" role="status"></b>
+</header>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s), still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const canvas = $('#canvas'), world = $('#world'), frame = $('iframe');
+const pic = (c, t, what) => `/loop/${c}-${t}-${what}.webp?${ID}`;
+const W = 640;  // how wide the tool is on the canvas. Its page is as wide as the window, so at full zoom it is sharp and fills it
+let ID = '', cam = { x: 0, y: 0, z: 1 }, H = 400, LINES = {}, inside = false, seen = 0, place = new Map(), chains = new Map(), missed = [], state = {};
+
+/* How things move: calmly. Everything starts and stops softly, and nothing bounces. A spring was tried: it starts at nearly full speed and feels rushed */
+let SLOW = 1;  // run.py --slow 4 plays everything at a quarter of the speed, for a recording
+const ms = (t) => t * SLOW;
+const soft = (t) => t * t * t * (t * (6 * t - 15) + 10);  // 0 to 1, at rest at both ends
+const GLIDE = `linear(${Array.from({ length: 41 }, (_, i) => soft(i / 40).toFixed(4)).join()})`, LAND = 'cubic-bezier(.25, .6, .25, 1)';
+const move = (el, frames, secs, easing = GLIDE) => (still || !el ? null : el.animate(frames, { duration: ms(secs * 1000), easing }));
+const land = (el, from = .9) => move(el, [{ scale: from }, { scale: 1 }], .7, LAND);
+// Calls draw(0 to 1) on each frame. The answer is true when it got there, and false when cancelled() said so on the way
+const run = (secs, draw, cancelled) => new Promise((ok) => {
+  if (still) { draw(1); return ok(true); }
+  let began, there = false;
+  const frame = (now) => {
+    if (cancelled()) return there || ok(false);
+    began ??= now;
+    const t = Math.min(1, (now - began) / ms(secs * 1000)), p = soft(t);
+    draw(p);
+    if (p > .99 && !there) { there = true; ok(true); }  // near enough to go on with the next thing, while this one settles
+    if (t < 1) requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+});
+
+/* Where things are */
+function layout() {
+  const w = innerWidth, h = innerHeight - 56;
+  H = Math.min(W * h / w, 900);
+  Object.assign(frame.style, { width: `${w}px`, height: `${w * H / W}px`, transform: `scale(${W / w})` });
+  const m = H / 2, at = { scope: [-720, m - 130, 210], seg: [-365, m - 142, 220], tray: [0, -196, W], tool: [0, 0, W], accept: [W + 150, m - 180, 240], pile: [W + 150, m + 90, 240] };
+  for (const [id, [x, y, w]] of Object.entries(at)) Object.assign($('#' + id).style, { left: `${x}px`, top: `${y}px`, width: `${w}px` });
+  $('#tool').style.height = `${H}px`;
+  const low = Math.max(H, m + 170) + 60, up = Math.min(m - 130, 0) - 70, pileLow = m + 90 + 236;
+  LINES = {
+    image: [`M -510 ${m} H -369`], masks: [`M -145 ${m} H -4`], accept: [`M ${W} ${m - 80} H ${W + 146}`],
+    review: [`M ${W / 2} 24 V -50`],
+    segment: [`M 120 ${H} V ${low - 24} Q 120 ${low} 96 ${low} H -231 Q -255 ${low} -255 ${low - 24} V ${m + 146}`, 'Sent back: redo the masks', -70, low],
+    again: [`M 0 60 H -36 Q -60 60 -60 36 V ${up + 24} Q -60 ${up} -84 ${up} H -591 Q -615 ${up} -615 ${up + 24} V ${m - 136}`, 'Sent back: retake the image', -340, up],
+    pile: [`M ${W} ${m + 150} H ${W + 146}`],
+    later: [`M ${W + 270} ${pileLow} V ${pileLow + 46} Q ${W + 270} ${pileLow + 70} ${W + 246} ${pileLow + 70} H -291 Q -315 ${pileLow + 70} -315 ${pileLow + 46} V ${m + 146}`, 'Not built: the models learn from these', W / 2, pileLow + 70],
+  };
+  $('#lines').innerHTML = '<defs><marker id="tip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M1 1 L8 5 L1 9" style="stroke:#8c8c8c;stroke-width:1.8"/></marker></defs>'
+    + Object.entries(LINES).map(([k, [d]]) => `<path id="l-${k}" d="${d}" class="${k === 'later' ? 'later' : ''}" marker-end="url(#tip)"/>`).join('')
+    + Object.values(LINES).filter((l) => l[1]).map(([, t, x, y]) => `<text x="${x}" y="${y + 6}">${t}</text>`).join('');
+  return { left: -720, right: W + 390, top: Math.min(-196, up - 14), bottom: pileLow + 90 };
+}
+
+/* The camera */
+let box = layout();
+let flight = 0;
+function draw() {
+  world.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})`;
+  canvas.style.backgroundSize = `${28 * cam.z}px ${28 * cam.z}px`;
+  canvas.style.backgroundPosition = `${cam.x}px ${cam.y}px`;
+}
+function show() { flight += 1; world.classList.remove('fly'); draw(); }  // at once, for the hand on the canvas
+// Straight to a view. The zoom grows by the same share each moment, and one point of the canvas stays still: anything else looks like stop and go
+async function fly(to, secs = 2.2) {
+  const me = flight += 1, from = cam, same = Math.abs(to.z / from.z - 1) < .01;
+  world.classList.add('fly');
+  return run(secs, (p) => {
+    const z = from.z * (to.z / from.z) ** p, q = same ? p : (z - from.z) / (to.z - from.z);
+    cam = p === 1 ? to : { z, x: from.x + (to.x - from.x) * q, y: from.y + (to.y - from.y) * q };
+    draw();
+    if (p === 1) world.classList.remove('fly');
+  }, () => me !== flight);
+}
+function whole(smooth = true) {
+  const pad = 28, h = innerHeight - 56, w = box.right - box.left, t = box.bottom - box.top;
+  const z = Math.min((innerWidth - 2 * pad) / w, (h - 2 * pad) / t, 1.6);
+  const to = { z, x: (innerWidth - w * z) / 2 - box.left * z, y: 56 + (h - t * z) / 2 - box.top * z };
+  if (smooth) return fly(to);
+  cam = to; show();
+}
+let going;
+const freeze = (stop) => document.querySelectorAll('.trip').forEach((c) => c.getAnimations().forEach((a) => (stop ? a.pause() : a.play())));
+const wait = (t) => new Promise((ok) => setTimeout(ok, t * SLOW));
+const page = () => frame.contentDocument;
+const rowOf = (id) => page().querySelector(`#list li[data-id="${id}"] a`);
+// One screen of the tool turns into the next, without a blank moment in between. Done when the next one is there, while it still blends
+async function blend(act) {
+  const d = page(), was = d.location.hash, next = async () => { act(); for (let i = 0; i < 40 && d.location.hash === was; i += 1) await new Promise((ok) => setTimeout(ok, 25)); await new Promise((ok) => setTimeout(ok, 60)); };
+  if (still || !d.startViewTransition) return next();  // an older browser changes at once
+  if (!d.getElementById('blend')) d.head.insertAdjacentHTML('beforeend', `<style id="blend">::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation-duration: ${ms(700)}ms; animation-timing-function: ease-in-out; }</style>`);
+  const t = d.startViewTransition(next);
+  t.ready.catch(() => {}); t.finished.catch(() => {});
+  await t.updateCallbackDone;
+}
+const near = () => ({ z: innerWidth / W, x: 0, y: 56 });
+async function enter(id) {
+  const me = going = {};
+  inside = true;
+  document.body.classList.add('inside');
+  freeze(true);
+  buttons(); frame.focus({ preventScroll: true });
+  if (id) { frame.contentWindow.location.hash = `#/case/${id}`; await wait(700); }  // it is there before we arrive
+  if (going !== me) return;  // they went back before it began
+  await fly(near(), SHORT ? 1.8 : 2.6);
+}
+async function leave() {
+  going = null;
+  inside = false;
+  document.body.classList.remove('inside');
+  const late = missed; missed = [];
+  const last = late.findLast((e) => e.kind === 'decision');  // what was decided inside, at once: "Needs a person" would be old by now
+  if (last) { say_(last); late.forEach((e) => { e.told = true; }); }
+  buttons(); if (!acting) $('#enter').focus({ preventScroll: true });
+  await whole();
+  if (inside) { missed = [...late, ...missed]; return; }
+  freeze(false);
+  if (page().querySelector('.case')) { frame.contentWindow.location.hash = '#/'; }
+  late.forEach((e) => happen(e, e.person));  // what the tool did by itself meanwhile is simply there. What the person decided is shown
+}
+
+/* "Show a check": a pointer does one check, on the real tool, and says what it does */
+const hand = $('#hand');
+let acting = false;
+let at = { x: 0, y: 0 }, trip = 0;
+function spot(el) {  // where something is on the screen. Inside the tool: where it will be once the camera has stopped
+  const b = el.getBoundingClientRect();
+  if (el.ownerDocument === document) return { x: b.left + b.width * .6, y: b.top + b.height * .85 };  // under the words, not on them
+  const c = inside ? near() : cam, k = c.z * W / innerWidth;
+  return { x: c.x + (b.left + b.width * (b.width > 200 ? .9 : .5)) * k, y: c.y + (b.top + b.height * .8) * k };
+}
+function put(p) { at = p; hand.style.transform = `translate(${p.x}px, ${p.y}px)`; }
+function glideTo(to) {  // a slight bow, as a hand does, and longer ways take a little longer
+  const me = trip += 1, from = at, dx = to.x - from.x, dy = to.y - from.y, far = Math.hypot(dx, dy);
+  return run(Math.min(1.6, .9 + far / 1500), (p) => { const bow = Math.sin(Math.PI * p) * .07; put({ x: from.x + dx * p + dy * bow, y: from.y + dy * p - dx * bow }); }, () => me !== trip);
+}
+const SHORT = location.hash === '#short', QUIET = location.search === '?quiet', HURRY = (SHORT ? .6 : 1) * (QUIET ? .45 : 1);  // the short film: one look, one image with questions. Quiet: no captions, for somebody who speaks over it
+let about = null, faults = new Set();  // about: is what the caption speaks about still there?
+function say(text, there) {
+  if (QUIET) text = '';
+  const b = $('#caption');
+  b.textContent = text; about = text ? there : null;
+  if (text) move(b, [{ opacity: 0 }, { opacity: 1 }], .35, 'ease-out');
+}
+// Twice a second while a caption is there: it lies on no word and no button, here or in the tool, it fits, and it leaves with what it speaks about
+function measure() {
+  const b = $('#caption'), c = b.getBoundingClientRect(); if (!b.textContent) return;
+  const f = frame.getBoundingClientRect(), k = f.width / innerWidth, bad = (why) => faults.add(`"${b.textContent}" ${why}`);
+  if (c.left < 0 || c.right > innerWidth || c.top < 0) bad('does not fit');
+  if (about && !about()) bad('stays longer than what it speaks about');
+  for (const d of inside ? [document, page()] : [document]) for (const el of d.querySelectorAll('body *')) {
+    if (el === b || hand.contains(el) || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || ![...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim()) && !el.matches('button, input, select')) continue;
+    const r = d.createRange(); r.selectNodeContents(el); const a = (el.matches('button, a, input, select') ? el : r).getBoundingClientRect();
+    const [x, y, z] = d === document ? [0, 0, 1] : [f.left, f.top, k];
+    if (a.width && a.left * z + x < c.right && a.right * z + x > c.left && a.top * z + y < c.bottom && a.bottom * z + y > c.top) bad(`lies on "${(el.textContent || el.id).trim().slice(0, 40)}"`);
+  }
+}
+setInterval(measure, 500);
+async function point(find, text, read = 1500) {  // go there, say why, and give people time to read it
+  const el = find();
+  if (!el || !acting) throw 0;
+  say('');
+  await glideTo(spot(el));
+  say(text, () => el.isConnected && el.getClientRects().length);
+  await wait(read * HURRY);
+  if (!acting) throw 0;
+}
+async function press(el) {
+  move($('svg', hand), [{ scale: 1 }, { scale: .8 }, { scale: 1 }], .45, 'ease-in-out');
+  move($('i', hand), [{ opacity: 1, scale: .2 }, { opacity: 0, scale: 1.5 }], .8, 'ease-out');
+  move(el, [{ scale: 1 }, { scale: .96 }, { scale: 1 }], .45, 'ease-in-out');
+  await wait(320);
+}
+const doc = (s) => () => page().querySelector(s);
+async function seen_(find, secs = 12) {  // the tool needs a moment for its next screen
+  for (let i = 0; i < secs * 20; i += 1) { if (!acting) throw 0; const el = find(); if (el && !el.disabled && el.offsetWidth) return el; await new Promise((ok) => setTimeout(ok, 50)); }
+  throw new Error('The tool did not show what the check waits for.');
+}
+// What the pointer answers for img_0146: what the mask that a person corrected has in its four places. The tool mixes the sides, so we look at what each picture says.
+// The first answer corrects the mask, the others say that it is right there. Of 393,216 pixels, 1,501 are wrong before and 1,040 after
+const RIGHT = ['background', 'platinum', 'lamella', 'platinum'];
+function better() {
+  const says = [...page().querySelectorAll('.pair canvas')].map((x) => x.getAttribute('aria-label').toLowerCase()), n = +doc('[data-pick][aria-current="true"]')().dataset.pick;
+  const side = says.findIndex((x) => x.includes(`: ${RIGHT[n]} inside`));
+  if (side < 0) throw new Error(`No answer for place ${n + 1}: ${says}`);
+  return 'AB'[side];
+}
+async function tap(find, text, read) { await seen_(find); await point(find, text, read); await press(find()); say(''); }  // the caption leaves with the click
+async function demo() {
+  const waits = [...place].filter(([id, p]) => p.to === 'review' && rowOf(id)).map(([id]) => id);
+  const one = waits.find((id) => ['img_0019', 'img_0020', 'img_0115', 'img_0149'].includes(id)) || waits[0];  // its three neighbours show the series
+  if (acting || inside || !one) return;
+  acting = true;
+  const held = !state.paused;  // nothing else moves meanwhile, in the loop or in the tool's list
+  if (held) await post('pause');
+  put({ x: innerWidth * .62, y: innerHeight * .95 });
+  say(''); hand.hidden = false;
+  buttons();
+  try {
+    if (!SHORT) {
+      await whole();
+      await point(() => $('#tray .big'), 'The tool is not sure about these, so they wait for a person.', 2600);
+    }
+    await point(() => $(`#tray [data-case="${one}"]`), SHORT ? 'The tool is not sure about these. A person looks.' : 'The person opens one.', SHORT ? 2600 : 1500);
+    await press();
+    say('');
+    await enter(one);
+    // 1. One look is enough, and the tool offers the same place again
+    if (!SHORT) {
+      await tap(doc('[data-look="error"]'), '', 300);
+      await blend(() => doc('[data-look="error"]')().click());
+      say('Where could the mask be wrong? Darker red: more likely.', doc('[data-look="error"]'));
+      await wait(3600);
+    }
+    await tap(doc('[data-do="accept"]'), 'Nothing here is clearly wrong. The person accepts the mask.', 2200);
+    await blend(() => doc('[data-do="accept"]')().click());
+    if (waits.length > 3) {
+      await seen_(doc('#take')); page().activeElement?.blur();  // no ring of the keyboard in a film
+      await tap(doc('#take'), 'Three more images show the same place. One click for all three.', 3600);
+      await blend(() => doc('#take')().click());
+    }
+    // 2. The next one opens by itself, the worst first. A or B, until no clear place is left
+    await seen_(() => page().querySelector('[data-ab], #again'));
+    if (doc('#again')()) doc('#again')().click();
+    await wait(900);
+    const asks = () => page().querySelector('[data-pick][aria-current="true"]') && page().querySelector('[data-ab]');
+    for (let first = true, more = 0; ; first = false) {
+      if (!asks()) {  // the tool shows the result. If it would like to ask more, its blue button says so
+        if (more += 1, more > 2 || !doc('#again.main')()) break;
+        await tap(doc('#again'), 'These answers fit another mask better. It has places to check too.', 2600);
+        doc('#again')().click();
+        await wait(900);
+        continue;
+      }
+      const side = `[data-ab="${better()}"]`;
+      if (first) await tap(doc(side), 'The next image opens with a question. Which one fits it better?', 4200); else { await glideTo(spot(doc(side)())); await press(doc(side)()); }
+      doc(side)().click();
+      await wait(850);
+    }
+    const done = () => page().querySelector('[data-do="corrected"], [data-do="accept"]');
+    await seen_(done);
+    await tap(done, doc('[data-do="corrected"]')() ? 'The mask now fits the answers. The person accepts it.' : 'The person accepts it.', 2800);
+    await blend(() => done().click());
+    await wait(900 * HURRY);
+    await point(() => $('#out'), SHORT ? '' : 'Back to the loop, to see where they go.', SHORT ? 0 : 1600);
+    await press($('#out'));
+    say('');
+    hand.style.opacity = 0;
+    await leave();
+    document.body.dataset.shown = faults.size ? [...faults].join('; ') : 'yes'; document.body.dataset.took = Math.round(performance.now() / 1000 / SLOW);  // for record.mjs
+  } catch (e) { if (e) { document.body.dataset.shown = e.message; throw e; } } finally { if (held && state.paused) await post('pause'); acting = false; say(''); hand.hidden = true; hand.style.opacity = ''; buttons(); }
+}
+for (const what of ['pointerdown', 'keydown']) addEventListener(what, (e) => { if (acting && e.isTrusted) { acting = false; say(''); hand.hidden = true; } }, true);  // the person takes over
+
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  if (inside) return;
+  if (e.ctrlKey || e.metaKey) zoom(Math.exp(-e.deltaY * .01), e.clientX, e.clientY);
+  else { cam.x -= e.deltaX; cam.y -= e.deltaY; show(); }
+}, { passive: false });
+function zoom(by, x, y) {
+  const z = Math.min(4, Math.max(.2, cam.z * by));
+  cam = { z, x: x - (x - cam.x) * z / cam.z, y: y - (y - cam.y) * z / cam.z };
+  show();
+}
+let moved = 0;
+canvas.addEventListener('pointerdown', (e) => {
+  if (inside || e.button) return;
+  moved = 0;
+  const move = (m) => { moved += Math.abs(m.movementX) + Math.abs(m.movementY); if (moved > 4) { canvas.classList.add('drag'); cam.x += m.movementX; cam.y += m.movementY; show(); } };
+  const up = () => { canvas.classList.remove('drag'); removeEventListener('pointermove', move); };
+  addEventListener('pointermove', move);
+  addEventListener('pointerup', up, { once: true });
+  addEventListener('pointercancel', up, { once: true });
+});
+canvas.addEventListener('click', (e) => { if (moved > 4) { e.stopPropagation(); e.preventDefault(); } moved = 0; }, true);  // a drag is not a click
+addEventListener('resize', () => { box = layout(); if (inside) { cam = { z: innerWidth / W, x: 0, y: 56 }; show(); } else whole(false); });
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && inside) leave();
+  if (inside || e.ctrlKey || e.metaKey) return;
+  if (e.key === '0') whole();
+  if (e.key === '+' || e.key === '=') zoom(1.2, innerWidth / 2, innerHeight / 2);
+  if (e.key === '-') zoom(1 / 1.2, innerWidth / 2, innerHeight / 2);
+});
+
+/* What happens on it */
+async function travel(line, src, label, seconds = 1.5) {
+  if (still) return;
+  const card = document.createElement('div'), path = $(`#l-${line}`);
+  card.className = 'trip';
+  card.innerHTML = `<img alt="" src="${src}">${label ? `<b>${label}</b>` : ''}`;
+  card.style.offsetPath = `path("${LINES[line][0]}")`;
+  world.append(card);
+  path.classList.add('on');
+  card.animate([{ opacity: 0, scale: .85 }, { opacity: 1, scale: 1, offset: .14 }, { opacity: 1, scale: 1, offset: .86 }, { opacity: 0, scale: .88 }], { duration: ms(seconds * 1000), fill: 'both' });
+  await card.animate([{ offsetDistance: '0%' }, { offsetDistance: '100%' }], { duration: ms(seconds * 1000), easing: 'cubic-bezier(.45, 0, .35, 1)', fill: 'both' }).finished.catch(() => {});
+  card.remove();
+  if (![...document.querySelectorAll('.trip')].some((c) => c.style.offsetPath === card.style.offsetPath)) path.classList.remove('on');
+}
+function now(text, c, src) {  // what the tool does
+  $('#now b').textContent = text; $('#now p').textContent = c; $('#now img').src = src;
+  move($('#now b'), [{ opacity: 0 }, { opacity: 1 }], .3, 'ease-out');
+}
+const SAID = { accept: 'Accepted', review: 'Needs a person', masks: 'Sent back', image: 'Sent back', pile: 'Set aside' };
+const say_ = (e) => now(SAID[e.to], e.person ? `${e.case}, by a person` : e.case, pic(e.case, e.try, 'masks'));
+function says(node, text, src) {
+  $(`#${node} .says`).textContent = text;
+  if (src) { const i = $(`#${node} .shot`); i.hidden = false; i.src = src; land(i, .97); }
+}
+// Each image's own events in order, different images at the same time
+function happen(e, move) {
+  const id = ID;
+  chains.set(e.case, (chains.get(e.case) || Promise.resolve()).then(() => (id === ID ? step(e, move) : null)));
+}
+async function step(e, seen) {
+  const { case: c, try: t } = e, image = pic(c, t, 'image'), masks = pic(c, t, 'masks'), go = (...a) => (seen ? travel(...a) : null);
+  if (e.kind === 'trouble') return says('seg', `${c}: ${e.why}`);
+  if (e.kind === 'image') {
+    says('scope', `${c}${e.again ? ', taken again' : ''}`, image);
+    await go('image', image, '', 1.4);
+    if (!seen) return;
+    return says('seg', t > 1 ? `${c}, new image` : `Drawing masks for ${c}`, image);
+  }
+  if (e.kind === 'masks') {
+    says('seg', e.planted ? `${c}: we planted a mistake in this first try` : t > 1 ? `${c}, try ${t}` : `3 masks for ${c}`, masks);
+    await go('masks', masks, t > 1 ? `Try ${t}` : '', 1.5);
+    return now('Judging', t > 1 ? `${c}, try ${t}` : c, masks);
+  }
+  if (!e.told) say_(e);
+  const was = place.get(c);
+  if (was) { place.delete(c); lists(); }
+  if (e.to === 'masks' || e.to === 'image') {
+    const line = e.to === 'masks' ? 'segment' : 'again', node = e.to === 'masks' ? 'seg' : 'scope';
+    await go(line, masks, e.person ? 'A person sent it back' : 'Sent back', 2.6);
+    return says(node, `${c} came back`, e.to === 'masks' ? masks : image);
+  }
+  await go(e.to, masks, e.to === 'accept' && e.person ? (e.corrected ? 'Corrected by a person' : 'Accepted by a person') : '', e.to === 'review' ? 1.1 : 1.6);
+  place.set(c, { to: e.to, src: masks });
+  lists();
+  if (seen) { const id = { review: 'tray', accept: 'accept', pile: 'pile' }[e.to]; land($(`#${id} .big`), 1.15); land($(`#${id} .grid`).lastElementChild, .8); }
+}
+function lists() {
+  for (const [id, to] of [['tray', 'review'], ['accept', 'accept'], ['pile', 'pile']]) {
+    const all = [...place].filter(([, p]) => p.to === to), most = { tray: 6, accept: 6, pile: 3 }[id];
+    $(`#${id} .big`).textContent = all.length;
+    const part = id === 'tray' ? all.slice(0, most) : all.slice(-most);
+    $(`#${id} .grid`).innerHTML = part.map(([c, p]) => (id === 'tray' ? `<button data-case="${c}" aria-label="Open ${c}" title="${c}"><img alt="" src="${p.src}"></button>` : `<img alt="${c}" title="${c}" src="${p.src}">`)).join('');
+  }
+  buttons();
+}
+function buttons() {
+  const n = [...place.values()].filter((p) => p.to === 'review').length;
+  $('#out').hidden = !inside;
+  $('#fit').hidden = $('#pause').hidden = $('#again').hidden = inside || acting;
+  $('#check').hidden = inside || acting || !n;
+  $('#demo').hidden = inside || acting || !n;
+  $('#check').textContent = n === 1 ? 'Check 1 image' : `Check ${n} images`;
+  $('#pause').textContent = state.paused ? 'Go on' : 'Pause';
+  const taken = (state.total || 0) - (state.left || 0);
+  $('#line').textContent = state.gone ? 'The program behind this page has stopped.' : acting ? (inside ? 'The real tool, running' : 'The rest waits') : inside ? 'This is the real tool, running. What you decide goes back into the loop.' : state.paused ? 'Paused' : `${taken} of ${state.total || 24} images. The tool, its judge and its decisions are real. The microscope and the models replay files.`;
+}
+async function poll() {
+  try {
+    const s = await (await fetch(`/loop/state?${seen}`)).json(), first = s.id !== ID;
+    if (first && seen) { seen = 0; ID = ''; place.clear(); chains.clear(); missed = []; document.querySelectorAll('.trip').forEach((c) => c.remove()); says('scope', 'Starting'); says('seg', 'Waiting for an image'); document.querySelectorAll('.shot').forEach((i) => { i.hidden = true; }); lists(); frame.contentWindow.location.hash = '#/'; return; }
+    ID = s.id; state = s; SLOW = s.slow; document.documentElement.style.setProperty('--slow', SLOW);
+    for (const e of s.events) { seen = e.n; if (inside) missed.push(e); else happen(e, !first || s.events.length < 3); }
+  } catch { state.gone = true; }
+  buttons();
+}
+const post = (what) => fetch(`/loop/${what}`, { method: 'POST' }).then(poll);
+$('#enter').onclick = () => enter();
+$('#out').onclick = leave;
+$('#demo').onclick = demo;
+$('#fit').onclick = () => whole();
+$('#pause').onclick = () => post('pause');
+$('#again').onclick = () => post('again');
+$('#check').onclick = () => enter([...place].find(([, p]) => p.to === 'review')[0]);
+$('#tray').onclick = (e) => { const b = e.target.closest('[data-case]'); if (b) enter(b.dataset.case); };
+if (['#show', '#short'].includes(location.hash)) { const t = setInterval(() => { if ([...place.values()].filter((p) => p.to === 'review').length > 4 && place.get('img_0007')?.to === 'accept') { clearInterval(t); setTimeout(demo, ms(1500 * HURRY)); } }, 300); document.body.classList.add('film'); }  // by itself, for a recording, once the four of one place and another one wait
+whole(false); lists();
+(async function go() { await poll(); setTimeout(go, 400); })();
+</script>
+</html>

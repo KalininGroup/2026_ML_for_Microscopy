@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sheffield-younguns: microscope settings read from the image alone</title>
+<meta name="description" content="Team Sheffield-younguns, Machine Learning for Microscopy Hackathon 3, Problem 1.9: analysis against known truth.">
+<link rel="preload" href="fonts/source-sans-3.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top wrap">
+  <span class="team">Sheffield-younguns</span>
+  <nav>
+    <a href="#ctf">Part A</a><a href="#diffraction">Part B</a><a href="#run">Run it</a>
+    <a href="https://github.com/Bezz129/Sheffield-younguns-Challenge1.9">GitHub repository</a>
+  </nav>
+</header>
+
+<main>
+<section class="wrap intro">
+  <h1>Reading microscope settings from the rings in an image</h1>
+  <p>Our entry to Problem 1.9 of the Machine Learning for Microscopy Hackathon 3, 15–17&nbsp;December 2026. Every challenge image was simulated with the TEM-view microscope simulator, and the true answers are held by the organisers.</p>
+</section>
+
+<section class="bench" aria-labelledby="viewer-h">
+  <div class="wrap">
+    <h2 id="viewer-h">Check our answers against the images</h2>
+    <p>Pick any of the 92 challenge cases. The orange rings are drawn from our submitted numbers, so where they follow the pattern in the data, the answer fits.</p>
+    <div class="controls">
+      <div class="seg" role="group" aria-label="Challenge part">
+        <button type="button" data-part="ctf" aria-pressed="true">Images (Part A)</button>
+        <button type="button" data-part="diff" aria-pressed="false">Diffraction (Part B)</button>
+      </div>
+      <button type="button" id="prev">Previous</button>
+      <label class="sr" for="case">Case</label><select id="case"></select>
+      <button type="button" id="next">Next</button>
+      <label class="check"><input type="checkbox" id="rings" checked> Show rings</label>
+    </div>
+    <div class="views">
+      <figure id="imgfig"><img id="img" alt="" width="224" height="224"><figcaption>The simulated image</figcaption></figure>
+      <figure><canvas id="cv" width="672" height="672" role="img"></canvas><figcaption id="cvcap"></figcaption></figure>
+      <dl id="readout" aria-live="polite"></dl>
+    </div>
+  </div>
+</section>
+
+<section class="wrap" id="ctf">
+  <h2>Part A: defocus and astigmatism</h2>
+  <p>From 60 images of gold nanoparticles on amorphous carbon, at four electron doses, we had to measure the defocus, two-fold astigmatism and astigmatism angle. Because the real answers are hidden, we built 200 test images of our own with the same simulator and scored each method on them with the organisers’ scorer.</p>
+
+  <table class="scores">
+    <caption>Mean score on our 200-image test set, out of 100</caption>
+    <thead><tr><th scope="col">Method</th><th scope="col"><span class="sr">Position on an 80 to 100 scale</span><span class="axis" aria-hidden="true"><i>80</i><i>90</i><i>100</i></span></th><th scope="col">Score</th><th scope="col">Cases below 50</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">TEM-view reference fitter</th><td><span class="track" style="--v:88.4"></span></td><td>88.4</td><td>7</td></tr>
+      <tr><th scope="row">CNN trained on a laptop</th><td><span class="track" style="--v:91.3"></span></td><td>91.3</td><td>1</td></tr>
+      <tr><th scope="row">HPC CNN, then physics fit</th><td><span class="track" style="--v:96.1"></span></td><td>96.1</td><td>0</td></tr>
+      <tr class="ours"><th scope="row">HPC CNN (submitted)</th><td><span class="track" style="--v:99.4"></span></td><td>99.4</td><td>0</td></tr>
+    </tbody>
+  </table>
+
+  <div class="cols">
+    <div>
+      <h3>Why the reference fitter loses points</h3>
+      <ul>
+        <li>Its model leaves out amplitude contrast, which biases defocus by about −1.1&nbsp;nm.</li>
+        <li>It overestimates small astigmatism.</li>
+        <li>It locks onto the wrong ring in 7 cases with large astigmatism.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>What we submitted</h3>
+      <p>A ResNet-18 that reads the full-resolution power spectrum, trained on 12.8 million images generated on the GPU as it went. It scores 99.1–99.6 at every dose, including 50 electrons per pixel. Median errors are 0.13&nbsp;nm in defocus and 0.09&nbsp;nm in astigmatism, against tolerances of 5&nbsp;nm and 3&nbsp;nm.</p>
+      <p>Refining its answers with a classical fit made them worse, so we left that step out.</p>
+    </div>
+  </div>
+  <p>We also improved the classical approach: a physics-based fitter with the missing phase offset and a global search scores 95.8 on its own benchmark, where the reference scores 88.1.</p>
+</section>
+
+<section class="wrap" id="diffraction">
+  <h2>Part B: which crystal, and how big is its unit cell</h2>
+  <p>For 32 electron diffraction patterns we had to name the specimen (gold, silicon or SrTiO<sub>3</sub>) and measure its lattice parameter.</p>
+  <ol>
+    <li><b>Fit the spots.</b> Find the beam centre and the spots, index them for each candidate crystal, and keep the one that explains the most.</li>
+    <li><b>Test against known truth.</b> Simulate patterns at other temperatures and with a wrong camera length to see where the fit fails.</li>
+    <li><b>Check against templates.</b> Compare each pattern with simulated patterns of all three crystals at the same camera length.</li>
+  </ol>
+  <div class="scroll">
+  <table>
+    <caption>Scores on our simulated tests (share of specimens identified)</caption>
+    <thead><tr><th scope="col">Test</th><th scope="col">Patterns</th><th scope="col">Spot fit</th><th scope="col">With template check</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Room temperature</th><td>60</td><td>85.9 (87%)</td><td>99.3 (100%)</td></tr>
+      <tr><th scope="row">90–1200&nbsp;K</th><td>48</td><td>91.1 (92%)</td><td>98.2 (100%)</td></tr>
+      <tr><th scope="row">Camera length off by ±1%</th><td>30</td><td>50.5 (90%)</td><td>55.6 (100%)</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>The last row stays low because a 1% camera-length error moves the lattice parameter by about 0.04&nbsp;Å, twice the 0.02&nbsp;Å tolerance. A real microscope would need a calibration standard.</p>
+</section>
+
+<section class="wrap" id="next-steps">
+  <h2>Beyond the challenge</h2>
+  <p>A second network, not part of our submission, was trained for many uncorrected microscopes (60–300&nbsp;kV, Cs 0.5–3&nbsp;mm). On gold on carbon across random microscopes it scores 87.8, where the challenge-only model scores 0.9. It is still weak on other specimens and at very low dose.</p>
+  <p><a href="https://github.com/Bezz129/Sheffield-younguns-Challenge1.9/tree/main/Part_A/Future_work_general_CNN">Read about the general model</a></p>
+</section>
+
+<section class="wrap" id="run">
+  <h2>Run it yourself</h2>
+  <p>Reproducing the Part A answers needs only a laptop.</p>
+<pre><code>git clone https://github.com/Bezz129/Sheffield-younguns-Challenge1.9.git
+cd Sheffield-younguns-Challenge1.9
+pip install numpy scipy pandas matplotlib torch jupyter
+cd Part_A
+python predict_part_a.py</code></pre>
+  <p>Rebuilding the simulated tests also needs Node.js and the simulator; the <a href="https://github.com/Bezz129/Sheffield-younguns-Challenge1.9#installation">README explains the setup</a>. All 92 answers are in <a href="https://github.com/Bezz129/Sheffield-younguns-Challenge1.9/blob/main/predictions.csv">predictions.csv</a>.</p>
+</section>
+</main>
+
+<footer class="wrap">
+  <p><b>Team:</b> Tamanna Mishra, Mridul Shrestha, Joseph Baylay, Nathan Berry and Joshua Berry, University of Sheffield.</p>
+  <p>Code released under the <a href="https://github.com/Bezz129/Sheffield-younguns-Challenge1.9/blob/main/LICENSE">MIT License</a>.</p>
+</footer>
+<script src="data.js"></script>
+<script src="viewer.js"></script>
+</body>
+</html>

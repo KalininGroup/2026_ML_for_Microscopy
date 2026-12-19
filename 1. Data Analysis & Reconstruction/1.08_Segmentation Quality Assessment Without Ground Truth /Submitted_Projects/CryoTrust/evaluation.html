@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>CryoTrust · Offline evaluation</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6fb;color:#162942;font:15px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header{background:#11243f;color:white;padding:17px max(5vw,calc(50% - 575px));display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+header b{font-size:21px;letter-spacing:-.7px}
+header span{color:#cddcf2}header strong{margin-left:auto;color:#ffdaa4;font-size:12px;letter-spacing:1px}
+main{width:min(90%,1150px);margin:32px auto}
+h1,h2,p{margin:0}h1{font-size:clamp(26px,4vw,36px);letter-spacing:-1px}h2{font-size:19px;letter-spacing:-.4px}
+p,small,footer{color:#4d607b}small{display:block;font-size:13px}
+section{background:white;padding:22px;margin:18px 0;border:1px solid #dce3ee;border-radius:14px;min-width:0}
+.controls,.stats,.row{display:flex;align-items:end;gap:15px;flex-wrap:wrap}
+.controls{margin:22px 0}.controls label{flex:1;min-width:180px;font-size:13px;font-weight:600}
+button,select{border:1px solid #cbd6e7;border-radius:8px;font:inherit;background:white;color:#153253;padding:10px 12px;width:100%;cursor:pointer}
+select{margin-top:4px;max-width:100%}
+button{background:#2357bf;color:white;font-weight:600;width:auto;font-size:14px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);margin:15px 0}
+.stats div{padding:15px;background:#f2f6fd;border-radius:10px;align-self:stretch}
+.stats b{font-size:26px;display:block;line-height:1.4}
+.stats div:first-child{background:#183361;color:white}.stats div:first-child small{color:#e2edff}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;text-align:right;white-space:nowrap;font-size:14px}
+th,td{padding:9px 11px;border-bottom:1px solid #e6ebf3}th{font-size:12px;color:#465c79;background:#f2f5fa}
+td:first-child,th:first-child{text-align:left}
+tr.current{background:#eef4ff;color:#164fc3;font-weight:650}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.grid section{margin:0}section p{font-size:14px;margin:8px 0 14px}
+#chart svg{display:block;min-width:680px;width:100%}
+#rankBar{display:flex;overflow:hidden;border-radius:6px;height:15px;margin:15px 0}
+#rankBar i{display:block}
+#distribution{display:flex;justify-content:space-between;flex-wrap:wrap;gap:9px;font-size:14px}
+#distribution span{border-left:5px solid;padding-left:8px}
+.explain{font-size:13px}footer{margin:18px 0;font-size:12px;overflow-wrap:anywhere}
+@media(max-width:850px){.grid{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}section{padding:15px}header strong{margin-left:0}.controls label{min-width:190px}.stats div{padding:10px}.stats b{font-size:21px}}
+@media print{button{display:none}section{break-inside:avoid}.scroll{overflow:visible}body{background:white}main{width:100%}}
+#pairBar{display:flex;border-radius:5px;overflow:hidden;height:14px;margin-bottom:16px}
+#components label,#logo label,#paired label{font-size:13px;font-weight:600;display:block;max-width:320px}
+#matrix td{font-weight:600}
+#pairStats b{font-size:23px}
+#pairStats div:nth-child(2){border-bottom:4px solid #3978d3}
+#pairStats div:nth-child(3){border-bottom:4px solid #cc7828}
+#pairStats div:nth-child(4){border-bottom:4px solid #a39abb}
+.depthTools{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.depthTools h2{margin-right:auto}
+.depthTools label{display:grid;font-weight:600;font-size:13px}
+.depthLabels,#depthPlot button{display:grid;width:100%;grid-template-columns:21% 1fr 1fr;align-items:center;gap:18px;padding:9px 12px;text-align:left;font-size:13px}
+.depthLabels{color:#475977;font-weight:650}
+#depthPlot button{border:1px solid transparent;color:#213957;background:white;overflow-wrap:anywhere;break-inside:avoid}
+#depthPlot button:hover{border-color:#90afe0}
+#depthPlot button[aria-pressed=true]{background:#f1f6fe;border-color:#92b4e6}
+#depthPlot button>span:not(:first-child){display:flex;align-items:center;gap:10px}
+#depthPlot i{display:block;background:#e4ebf4;border-radius:3px;height:11px;flex:1}
+#depthPlot i i{background:#225fbc}
+#depthPlot span:last-child>i>i{background:#0a7d76}
+#depthPlot span span{width:117px;text-align:right;white-space:nowrap}
+.depthLabels span:not(:first-child):before{content:'';display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:7px;background:#225fbc}
+.depthLabels span:last-child:before{background:#0a7d76}
+@media(max-width:870px){
+ #depthPlot button>span:not(:first-child){display:block}
+ #depthPlot span span{font-size:12px}
+ .depthLabels,#depthPlot button{gap:10px;padding:8px 6px}
+ .depthTools h2{width:100%}
+}
+@media(max-width:560px){
+ .depthLabels,#depthPlot button{grid-template-columns:1fr 1fr}
+ .depthLabels span:first-child{display:none}
+ #depthPlot button>span:first-child{grid-column:1/-1}
+ .depthTools label{flex:1 1 150px}
+}
+#classifier{border-top:4px solid #08766f}
+#classifier .depthTools{justify-content:space-between}
+.sourceTag{font-size:11px;font-weight:750;letter-spacing:1.35px;color:#076f68;text-transform:uppercase}
+#sourceTitle,#rankingTitle{font-size:24px;letter-spacing:-.7px}
+#rankingTitle{margin-top:30px}
+#classifier h3{margin:0;font-size:16px;letter-spacing:-.25px}
+#sourceStats,#qualityStats{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:20px}
+#qualityStats div:first-child{background:#214572}
+#qualityStats div{font-weight:600}
+#qualityStats small{font-weight:450}
+#qualityPanel{border-top:4px solid #315b94}
+#qualityPanel .sourceTag{color:#315b94}
+#rankLine{margin:5px 0 15px}
+#rankLine strong{color:#075e5b}
+#sourceFold{width:auto}
+#classifier .depthTools label{max-width:100%}
+#sourceStats div{font-weight:600}
+#sourceStats small{font-weight:450}
+#sourceStats div:first-child{background:#075e5b}
+#sourceStats div:first-child small{color:#d9f6ee}
+.sourceGrid{display:grid;grid-template-columns:1.16fr 1fr;gap:32px}
+.sourceGrid>div{min-width:0}
+#sourceMatrix{border-collapse:separate;border-spacing:4px;table-layout:fixed}
+#sourceMatrix td,#sourceMatrix th{padding:0;border:0;text-align:center}
+#sourceMatrix th{background:transparent;padding:4px 0}
+#sourceMatrix tbody th{text-align:left;color:#183454}
+#sourceMatrix button{color:#633612;width:100%;font-size:17px;font-weight:700;line-height:1.3;border:0;padding:8px 0}
+#sourceMatrix button.hit{color:white}
+#sourceMatrix button span{font-size:12px;display:block;font-weight:500}
+#sourceMatrix button[aria-pressed=true]{box-shadow:inset 0 0 0 2px #193d71,inset 0 0 0 4px white}
+#sourceMatrix button:hover,#sourceMatrix button:focus-visible{outline:2px solid #2456bd}
+.sourceLegend{display:flex;justify-content:center;gap:18px;margin-top:9px;font-size:12px;color:#465c79}
+.sourceLegend span:before{content:'';display:inline-block;width:10px;height:10px;background:#08766f;border-radius:2px;margin-right:6px}
+.sourceLegend span+span:before{background:#efa763}
+#cellDetail{padding:16px;background:#f2f6fd;border-radius:10px;margin:0 0 18px}
+#cellDetail p{margin:5px 0 0}
+#errorBars{margin:10px 0}
+#errorBars>div{display:grid;grid-template-columns:68px 1fr 34px;align-items:center;gap:10px;font-size:13px;padding:3px 0}
+#errorBars b{text-align:right}
+#errorBars i{display:block;height:10px;border-radius:3px;background:#edf1f6}
+#errorBars i i{background:#d78739}
+#errorBars>div:first-child i i{background:#08766f}
+.sourceNote{margin-top:18px;padding-top:14px;border-top:1px solid #e0e7f1}
+.sourceNote a{color:#164fab}
+@media(max-width:850px){
+ .sourceGrid{grid-template-columns:1fr;gap:20px}
+ #sourceStats,#qualityStats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;font-size:13px}
+}
+@media(max-width:610px){
+ #sourceStats small,#qualityStats small{font-size:12px}
+ .stats div{padding:10px}
+ .stats b{font-size:22px}
+ #sourceMatrix{border-spacing:3px}
+ #sourceMatrix th{font-size:11px}
+ #sourceMatrix button{font-size:15px}
+ #sourceMatrix button span{font-size:11px}
+ #sourceTitle{font-size:21px}
+}
+@media print{
+ #sourceMatrix button{display:block;print-color-adjust:exact}
+ #classifier{print-color-adjust:exact}
+}
+</style>
+<header><b>CryoTrust</b><span>Discovery in Focus &nbsp; / &nbsp; Dataset 3</span><strong>OFFLINE EVALUATION</strong></header>
+<main>
+<h1>Which mask should a reviewer inspect first?</h1>
+<p>Dataset 3 · 169 two-dimensional FIB-SEM images. These development results need validation on independent acquisitions.</p>
+<section id="classifier" hidden aria-labelledby="sourceTitle">
+  <div class="depthTools">
+    <div>
+      <div class="sourceTag">Four candidates · Chelsea Zhao</div>
+      <h2 id="sourceTitle">Identify the proofread mask</h2>
+    </div>
+    <label>Grouped cross-validation
+      <select id="sourceFold"><option value="20">20 folds</option><option value="10">10 folds</option></select>
+    </label>
+  </div>
+  <p>The selector compares local SEM evidence at disputed boundaries to pick the proofread mask. Ridge scores then assign the other three sources.</p>
+  <div id="sourceStats" class="stats" aria-live="polite"></div>
+  <div class="sourceGrid">
+    <div>
+      <h3>Source confusion matrix</h3>
+      <p class="explain" id="sourceGuide">Rows show actual sources. Columns show predictions. Select a cell to inspect its share of the row.</p>
+      <table id="sourceMatrix" aria-label="Source confusion matrix" aria-describedby="sourceGuide">
+        <thead><tr><th scope="col">Actual ↓</th><th scope="col">Human</th><th scope="col">M1</th><th scope="col">M2</th><th scope="col">M3</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="sourceLegend"><span>Correct source</span><span>Misidentified</span></div>
+    </div>
+    <div>
+      <div id="cellDetail" aria-live="polite"></div>
+      <h3>Where did the proofread mask rank?</h3>
+      <p id="rankLine"></p>
+      <h3>Incorrect assignments per frame</h3>
+      <div id="errorBars"></div>
+      <small>Zero errors means all four sources were correct. A swap always affects at least two assignments.</small>
+    </div>
+  </div>
+  <div class="sourceNote">
+    <small id="sourceContext"></small>
+    <small>Grouped replay on 67 similarity groups. We reconstructed the folds from group IDs and bit depths. The original fold file was unavailable.
+      <a id="selectorLink" target="_blank" rel="noopener noreferrer">Selector study ↗</a>
+    </small>
+  </div>
+</section>
+<section id="qualityPanel" hidden aria-labelledby="qualityTitle">
+  <div class="sourceTag">Three model candidates · 10 grouped folds</div>
+  <h2 id="qualityTitle">Choose the closest match to the human reference</h2>
+  <p>The selector estimates mean intersection over union (mIoU) for each model mask. The proofread mask is excluded from the candidate set.</p>
+  <div id="qualityStats" class="stats"></div>
+  <small id="qualityContext"></small>
+</section>
+<h2 id="rankingTitle" hidden>Blind mask ranking</h2>
+<div class="controls">
+<label>Image group<select id="cohort"></select></label>
+<label>Comparison metric<select id="metric">
+<option value="accuracy">Unique top one</option><option value="guaranteed_top2">Guaranteed top two</option>
+<option value="mrr">Mean reciprocal rank</option><option value="tie_rate">First-place ties</option>
+</select></label>
+<label>Inspect method<select id="method"></select></label>
+<button id="download">Export chart ↓</button>
+</div>
+<section>
+<div class="scroll" id="chart"></div>
+<div class="scroll"><table id="methods">
+<thead><tr><th>Method</th><th>Unique first</th><th>95% interval</th><th>Guaranteed top two</th><th>MRR</th><th>First-place ties</th></tr></thead>
+<tbody></tbody></table></div>
+<p class="explain">A unique win requires the reference alone in first place. Guaranteed top two includes a tie only if the entire tied group fits. MRR averages reciprocal rank over uniform tie breaks. Wilson intervals describe strict wins assuming independent images. Related specimens can narrow them artificially.</p>
+</section>
+<section id="depthComparison" hidden aria-labelledby="depthTitle">
+<div class="depthTools">
+  <h2 id="depthTitle">Performance by bit depth</h2>
+  <label>Partition<select id="depthScope"></select></label>
+  <label>Measure<select id="depthMetric"><option value="hits">Unique first</option><option value="top2">Guaranteed top two</option><option value="ties">First-place ties</option></select></label>
+</div>
+<p id="depthContext" aria-live="polite"></p>
+<div class="depthLabels"><span>Method</span><span>8-bit</span><span>16-bit</span></div>
+<div id="depthPlot"></div>
+<p class="explain">Each bar runs from 0 to 100%. Select a method to inspect it across the report. This panel has its own partition and measure controls.</p>
+</section>
+<section id="logo" hidden>
+<h2>Leave-one-group-out validation</h2>
+<p>Each similarity group takes one turn as the test set. All methods use frozen scores. No weights are fitted or selected in these folds.</p>
+<label>Bit depth for this table<select id="logoBits"></select></label>
+<p id="foldCount" aria-live="polite"></p>
+<div class="scroll"><table id="logoTable">
+<thead><tr><th>Method</th><th>First by image</th><th>First by group</th><th>Top two by group</th><th>Ties by group</th><th>MRR by group</th></tr></thead>
+<tbody></tbody></table></div>
+<p class="explain">By image counts each image once. By group averages the within-group rates equally, including singletons. The table spans both original partitions and uses its own depth filter. Earlier research used these images, so this is a retrospective check.</p>
+</section>
+<section id="components" hidden>
+<h2>What changes the 50/40/10 ranking?</h2>
+<p>For 16-bit images, check the leading mask against the SEM. Results vary by group, and the validation subset is small. Bit depth alone cannot explain the differences.</p>
+<label>Images for this table<select id="componentCohort"></select></label>
+<div class="scroll"><table id="componentTable">
+<thead><tr><th>Scoring terms</th><th>Unique first</th><th>Top two</th><th>Tied leads</th><th>Lead changes</th><th>Gains</th><th>Losses</th></tr></thead>
+<tbody></tbody></table></div>
+<p class="explain">Each row uses the same images. A lead change includes a change in the set of tied leaders. Gains and losses count unique first places gained or lost against the original formula. Each term uses the range across four masks, so even a small raw difference can matter. These retrospective checks leave the deployed weights and validation split unchanged.</p>
+</section>
+<section id="paired">
+<label>Compare the inspected method with<select id="alternative"></select></label>
+<h2 id="pairTitle"></h2>
+<p id="pairText"></p>
+<div id="pairStats" class="stats"></div>
+<div id="pairBar" aria-hidden="true"></div>
+<div class="scroll"><table id="matrix"><thead><tr><th>Baseline ↓ / Alternative →</th><th>Unique win</th><th>Wrong pick</th><th>Tied lead</th></tr></thead><tbody></tbody></table></div>
+<p class="explain">A gain moves from a wrong pick or tie to a unique win. A loss reverses that change. Counts use the same images in both methods. Tied leads are separate from wrong picks. These descriptive comparisons cannot explain the cause of a change.</p>
+</section>
+<section>
+<h2 id="detailTitle"></h2>
+<div id="stats" class="stats"></div>
+<p id="budget"></p><h2>Where the reference ranked</h2>
+<div id="rankBar"></div><div id="distribution"></div>
+<p>Fractional counts split credit equally across positions in a tied group. Review follows the frozen priority queue within the selected group. A non-win is a wrong unique pick or any first-place tie.</p>
+</section>
+<div class="grid">
+<section><h2>Acquisition groups</h2><p>All batches and bit depths for this method. Groups overlap.</p>
+<div class="scroll"><table id="groups"><thead><tr><th>Group</th><th>N</th><th>Unique first</th><th>Top two</th><th>Ties</th></tr></thead><tbody></tbody></table></div></section>
+<section><h2>Does a wider gap help?</h2><p id="gapText"></p>
+<div class="scroll"><table id="gaps"><thead><tr><th>Gap</th><th>N</th><th>Unique misses</th><th>Ties</th><th>Non-wins</th></tr></thead><tbody></tbody></table></div>
+<p>The gap is the absolute difference between the first two scores. Its units depend on the method. Even a large gap can accompany a wrong pick.</p></section>
+</div>
+<p id="protocol"></p>
+<footer id="foot"></footer>
+</main>
+<script type="application/json" id="data">__RESULTS__</script>
+<script>
+'use strict';
+const data=JSON.parse(document.getElementById('data').textContent);
+const find=id=>document.getElementById(id);
+const choice=data.trials.find(row=>row.selected && row.split==='validation');
+find('protocol').textContent=(data.tie_policy ?
+  'Rank bounds use each method’s tolerance relative to the reference. ' :
+  'Historical snapshot. Tolerances, where recorded, apply only to the lead. ')+
+  (choice ? 'Retrospective similarity split. Development selected '+choice.rule+
+   ' from six formulas. Validation recovered '+choice.hits+'/'+choice.n+' first and '+
+   choice.top2+'/'+choice.n+' in the top two. Earlier feature development used the full dataset.' : '');
+const metric=find('metric'), cohort=find('cohort'), method=find('method');
+const percent=x=>(100*x).toFixed(1)+'%';
+function setupClassifier({frames, folds, revision, quality}){
+  const picker=find('sourceFold'), body=find('sourceMatrix').tBodies[0];
+  const names=['Human','M1','M2','M3'];
+  const rate=(n,total)=>(100*n/total).toFixed(2)+'%';
+  const item=(tag,text)=>{
+    const node=document.createElement(tag);
+    if(text!==undefined) node.textContent=text;
+    return node;
+  };
+  function card(parent,title,value,detail){
+    const box=item('div',title);
+    box.append(item('b',value),item('small',detail));
+    parent.append(box);
+  }
+  let selected=[3,0];
+  function inspect(row,col){
+    selected=[row,col];
+    const {matrix,proofread}=folds[picker.value];
+    const count=matrix[row][col], misses=frames-proofread;
+    for(const button of body.querySelectorAll('button')) button.setAttribute('aria-pressed','false');
+    body.rows[row].cells[col+1].firstChild.setAttribute('aria-pressed','true');
+    const text=count+' of '+frames+' '+names[row]+' masks ('+rate(count,frames)+') were classified as '+names[col]+'.';
+    const note=row===col ? (frames-count)+' were assigned to other sources.'
+      : col===0 ? 'This accounts for '+count+' of '+misses+' missed proofread masks.'
+      : 'In the reverse direction, '+matrix[col][row]+' '+names[col]+' masks were assigned to '+names[row]+'.';
+    find('cellDetail').replaceChildren(item('h3',names[row]+' → '+names[col]),item('p',text+' '+note));
+  }
+  function draw(){
+    const {matrix,errors,proofread,exact,correct,top2,ranks}=folds[picker.value];
+    const stats=find('sourceStats');
+    stats.replaceChildren();
+    for(const [title,value,total,unit] of [
+      ['Proofread first',proofread,frames,'frames'],
+      ['Proofread in top two',top2,frames,'frames'],
+      ['All four sources correct',exact,frames,'frames'],
+      ['Individual sources correct',correct,4*frames,'masks']
+    ]){
+      card(stats,title,rate(value,total),value+' / '+total+' '+unit);
+    }
+    find('rankLine').replaceChildren(item('strong',ranks[0]+' first · '+ranks[1]+' second'),
+      ' · '+ranks[2]+' third · '+ranks[3]+' fourth');
+    body.replaceChildren();
+    matrix.forEach((counts,row)=>{
+      const tr=body.insertRow(), label=item('th',names[row]);
+      label.scope='row';
+      tr.append(label);
+      counts.forEach((count,col)=>{
+        const button=item('button',count);
+        button.append(item('span',percent(count/frames)));
+        button.setAttribute('aria-label','Actual '+names[row]+', predicted '+names[col]+', '+count+' of '+frames);
+        if(row===col){
+          button.className='hit';
+          button.style.background='hsl(175 80% '+(55-39*count/frames)+'%)';
+        }else{
+          button.style.background='hsl(30 90% '+(97-125*count/frames)+'%)';
+        }
+        button.onclick=()=>inspect(row,col);
+        tr.insertCell().append(button);
+      });
+    });
+    inspect(...selected);
+    const bars=find('errorBars');
+    bars.replaceChildren();
+    errors.forEach((n,i)=>{
+      const row=item('div'), track=item('i'), fill=item('i');
+      fill.style.width=(100*n/frames)+'%';
+      track.append(fill);
+      row.append(item('span',i+(i===1?' error':' errors')),track,item('b',n));
+      bars.append(row);
+    });
+    find('sourceContext').textContent=picker.value+'-fold result · M1 and M3 were confused in '+
+      (matrix[1][3]+matrix[3][1])+' mask assignments across both directions. Source identity alone cannot establish segmentation quality.';
+  }
+  const panel=find('qualityStats');
+  for(const [title,n] of [['Best mask selected',quality.best],['Within 1 percentage point',quality.within_one_point],
+                        ['Full order correct',quality.ordered]]){
+    card(panel,title,rate(n,frames),n+' / '+frames+' frames');
+  }
+  card(panel,'Mean selected mIoU',rate(quality.mean_iou,1),'Best available · '+rate(quality.oracle_iou,1));
+  find('qualityContext').textContent='This comparison stays on 10 folds. The best available mIoU uses the reference in hindsight.';
+  find('qualityPanel').hidden=false;
+  find('selectorLink').href='https://github.com/rulangyuezhao-cmd/microscopy-hackathon-3-1.8/blob/'+revision+'/PROOFREAD-RANKING.md';
+  picker.onchange=draw;
+  draw();
+  find('classifier').hidden=false;
+  find('rankingTitle').hidden=false;
+}
+if(data.classifier) setupClassifier(data.classifier);
+
+const label=r=>r.group==='all'?'All images':r.group==='bits'?r.value+'-bit':r.value.replace('_',' ');
+const id=r=>r.group+':'+r.value;
+const rowName=r=>data.methods[r.method];
+const groups=new Map(data.metrics.filter(r=>r.group!=='gap').map(r=>[id(r),label(r)]));
+for(const [key,name] of groups) cohort.add(new Option(name,key));
+for(const [key,name] of Object.entries(data.methods)) method.add(new Option(name,key));
+if(data.methods.contrast) method.value='contrast';
+find('foot').textContent='Frozen run '+data.run+'  /  Experiment '+data.experiment+'  /  Berger and Darrow · Dataset 3 v1 · zenodo.org/records/24786597 · CC BY 4.0';
+function table(name,rows,values){
+  const body=find(name).tBodies[0];
+  body.replaceChildren();
+  for(const r of rows){
+    const tr=body.insertRow();
+    const selected = name==='componentTable' ? r.variant==='full'
+      : name==='methods' || name==='logoTable' ? r.method===method.value : id(r)===cohort.value;
+    if(selected) tr.className='current';
+    for(const v of values(r)) tr.insertCell().textContent=v;
+  }
+}
+if(data.components.length){
+  const picker=find('componentCohort');
+  const names={full:'Original 50/40/10',boundary:'Boundary Blend alone',vacuum:'Vacuum uniformity alone',
+    peer:'Peer Dice alone',without_boundary:'Without Boundary Blend',without_vacuum:'Without vacuum',
+    without_peer:'Without peer Dice'};
+  for(const [key,name] of groups){
+    if(data.components.some(r=>id(r)===key)) picker.add(new Option(name,key));
+  }
+  picker.value='bits:16';
+  picker.onchange=()=>{
+    const rows=data.components.filter(r=>id(r)===picker.value);
+    table('componentTable',rows,r=>[names[r.variant],r.hits+' / '+r.n,r.top2,r.ties,r.changed,r.gains,r.losses]);
+  };
+  find('components').hidden=false;
+  picker.onchange();
+}
+const logoBits=find('logoBits');
+function renderFolds(){
+  const rows=data.logo.filter(r=>r.bits===logoBits.value);
+  if(!rows.length) return;
+  find('foldCount').textContent=rows[0].n+' images across '+rows[0].groups+' similarity groups';
+  table('logoTable',rows.sort((a,b)=>b.macro_accuracy-a.macro_accuracy),r=>[
+    rowName(r),r.hits+' / '+r.n+' · '+percent(r.accuracy),percent(r.macro_accuracy),
+    percent(r.macro_guaranteed_top2),percent(r.macro_tie_rate),r.macro_mrr.toFixed(3)]);
+}
+if(data.logo.length){
+  for(const bits of new Set(data.logo.map(r=>r.bits))){
+    logoBits.add(new Option(bits==='all'?'All images':bits+'-bit',bits));
+  }
+  find('logo').hidden=false;
+  logoBits.onchange=renderFolds;
+  method.addEventListener('change',renderFolds);
+  renderFolds();
+}
+function chart(rows){
+  const ns='http://www.w3.org/2000/svg', svg=document.createElementNS(ns,'svg');
+  const h=132+rows.length*41;
+  svg.setAttribute('viewBox','0 0 1040 '+h);
+  svg.setAttribute('font-family','Arial, sans-serif');
+  function add(tag,attrs,text){
+    const node=document.createElementNS(ns,tag);
+    for (const [k,v] of Object.entries(attrs)) node.setAttribute(k,v);
+    if(text!==undefined) node.textContent=text;
+    svg.append(node);
+  }
+  add('rect',{x:0,y:0,width:1040,height:h,fill:'#ffffff'});
+  add('text',{id:'chartTitle',x:6,y:26,'font-size':22,'font-weight':700,fill:'#152b49'},
+      metric.selectedOptions[0].text+'   /   '+groups.get(cohort.value)+'   ·   n = '+rows[0].n);
+  const key=metric.value, base={accuracy:.25,guaranteed_top2:.5,mrr:25/48}[key];
+  const x=255,w=675;
+  for(let i=0;i<=4;i++){
+    const pos=x+i*w/4;
+    add('line',{x1:pos,x2:pos,y1:65,y2:h-42,stroke:'#dce4ef'});
+    add('text',{x:pos,y:54,'text-anchor':'middle',fill:'#526781','font-size':13},key==='mrr'?(i/4).toFixed(2):i*25+'%');
+  }
+  rows.forEach((r,i)=>{
+    const y=87+i*41, active=r.method===method.value;
+    const name=rowName(r);
+    add('text',{x:6,y:y+5,'font-size':16,'font-weight':active?700:400,fill:'#1b314e'},name.length>26?name.slice(0,25)+'…':name);
+    add('rect',{x,y:y-10,width:w*r[key],height:20,rx:4,fill:active?'#2056be':'#9cb8e8'});
+    add('text',{x:1026,y:y+6,'font-size':16,'font-weight':700,'text-anchor':'end',fill:'#163259'},
+      key==='mrr'?r[key].toFixed(3):percent(r[key]));
+  });
+  if(base) add('line',{x1:x+w*base,x2:x+w*base,y1:65,y2:h-39,stroke:'#b15a1e','stroke-width':2,'stroke-dasharray':'5 4'});
+  add('text',{x:6,y:h-13,'font-size':14,fill:'#4d607b'},(base?'Dashed line = random ordering of four masks   /   ':'')+'Released data   ·   CryoTrust   ·   '+data.experiment);
+  find('chart').replaceChildren(svg);
+}
+const alternative=find('alternative');
+alternative.onchange=render;
+function paired(){
+  const options=data.pairs.filter(x=>x.baseline===method.value && id(x)===cohort.value);
+  find('paired').hidden=!options.length;
+  if(!options.length) return;
+  const prev=alternative.value || 'score';
+  alternative.replaceChildren();
+  for(const x of options) alternative.add(new Option(data.methods[x.alternative],x.alternative));
+  if(options.some(x=>x.alternative===prev)) alternative.value=prev;
+  const pair=options.find(x=>x.alternative===alternative.value);
+  find('pairTitle').textContent=data.methods[pair.baseline]+' → '+data.methods[pair.alternative];
+  find('pairText').textContent=label(pair)+' · '+pair.n+' paired images · Net change of '+(pair.net>0?'+':'')+pair.net+' unique wins';
+  const rest=pair.n-pair.gains-pair.losses-pair.hit_hit;
+  const cards=find('pairStats'), bar=find('pairBar');
+  cards.replaceChildren();
+  bar.replaceChildren();
+  for(const [name,n,color] of [['Both win',pair.hit_hit,'#183361'],['Gains',pair.gains,'#3978d3'],['Losses',pair.losses,'#cc7828'],['Neither wins',rest,'#a39abb']]){
+    const div=document.createElement('div'), count=document.createElement('b'), title=document.createElement('small');
+    title.textContent=name;
+    count.textContent=n;
+    div.append(title,count);
+    cards.append(div);
+    const block=document.createElement('span');
+    block.style.background=color;
+    block.style.width=100*n/pair.n+'%';
+    bar.append(block);
+  }
+  const body=find('matrix').tBodies[0];
+  body.replaceChildren();
+  const states={hit:'Unique win',miss:'Wrong pick',tie:'Tied lead'};
+  for(const [before,name] of Object.entries(states)){
+    const tr=body.insertRow(), th=document.createElement('th');
+    th.scope='row';
+    th.textContent=name;
+    tr.append(th);
+    for(const after of Object.keys(states)) tr.insertCell().textContent=pair[before+'_'+after];
+  }
+}
+// Read aggregate counts only. The image group control on the main plot
+// must never silently mix the full release and the two split partitions.
+const depthScope = find('depthScope'), depthMetric = find('depthMetric');
+function byDepth(scope,bits) {
+  const key = scope==='all' ? 'bits:'+bits : 'split_bits:'+scope+' '+bits+'-bit';
+  return data.metrics.filter(r=>id(r)===key);
+}
+for (const [key,name] of [['all','All images'],['validation','Validation'],['development','Development']]) {
+  if ([8,16].every(b=>byDepth(key,b).length)) depthScope.add(new Option(name,key));
+}
+function renderDepth(){
+  if (!depthScope.options.length) return;
+  const left=byDepth(depthScope.value,8), right=byDepth(depthScope.value,16);
+  const count=depthMetric.value;
+  const plot=find('depthPlot');
+  plot.replaceChildren();
+  for(const a of left){
+    const b=right.find(r=>r.method===a.method);
+    if(!b || !a.n || !b.n) continue;
+    const line=document.createElement('button');
+    line.type='button';
+    line.dataset.method=a.method;
+    line.setAttribute('aria-pressed',a.method===method.value);
+    const name=document.createElement('span');
+    name.textContent=rowName(a);
+    line.append(name);
+    for(const [bits,r] of [[8,a],[16,b]]){
+      const cell=document.createElement('span');
+      const track=document.createElement('i');
+      const bar=document.createElement('i');
+      const rate=r[count]/r.n;
+      bar.style.width=percent(rate);
+      track.append(bar);
+      const value=document.createElement('span');
+      value.textContent=r[count]+'/'+r.n+' · '+percent(rate);
+      cell.setAttribute('aria-label',bits+'-bit '+value.textContent);
+      cell.append(track,value);
+      line.append(cell);
+    }
+    line.onclick=()=>{
+      method.value=a.method;
+      method.dispatchEvent(new Event('change'));
+      find('depthPlot').querySelector('[aria-pressed=true]').focus({preventScroll:true});
+    };
+    plot.append(line);
+  }
+  find('depthComparison').hidden=!plot.childElementCount;
+  find('depthContext').textContent=depthScope.selectedOptions[0].text+' · '+left[0].n+' 8-bit and '+
+    right[0].n+' 16-bit images. '+(right[0].n<10?'Small 16-bit sample. ':'')+
+    'The groups contain different images. Bit depth alone cannot explain a change in performance.';
+}
+depthScope.onchange=depthMetric.onchange=renderDepth;
+function render(){
+  renderDepth();
+  paired();
+  const rows=data.metrics.filter(r=>id(r)===cohort.value).sort((a,b)=>b[metric.value]-a[metric.value]);
+  chart(rows);
+  const r=rows.find(x=>x.method===method.value);
+  const others=data.metrics.filter(x=>x.method===method.value);
+  const gapRows=others.filter(x=>x.group==='gap');
+  table('methods',rows,x=>[rowName(x),x.hits+' / '+x.n+' · '+percent(x.accuracy),percent(x.ci_low)+' – '+percent(x.ci_high),x.top2+' / '+x.n,x.mrr.toFixed(3),x.ties+' · '+percent(x.tie_rate)]);
+  table('groups',others.filter(x=>['batch','bits','split','split_bits'].includes(x.group)),x=>[label(x),x.n,percent(x.accuracy),percent(x.guaranteed_top2),x.ties]);
+  table('gaps',gapRows,x=>[x.value,x.n,x.n-x.hits-x.ties,x.ties,percent(1-x.accuracy)]);
+  find('gapText').textContent='All images for this method. Among unique leaders, smaller gaps are at or below the lower median ('+gapRows[0].cutoff.toPrecision(4)+').';
+  find('detailTitle').textContent=rowName(r)+'  ·  '+label(r);
+  find('budget').textContent='The first '+r.reviewed+' reviews include '+r.misses_reviewed+' wrong unique picks and '+r.ties_reviewed+' first-place ties. The budget rounds up to whole images.';
+  find('stats').replaceChildren();
+  const stats=[['Review budget',r.reviewed+' / '+r.n],['Non-wins in queue prefix',r.flagged+' / '+(r.n-r.hits)],['Share captured',r.capture===null?'—':percent(r.capture)],['Random review would find',r.random_capture.toFixed(1)]];
+  for(const [title,value] of stats){
+    const card=document.createElement('div');
+    const small=document.createElement('small'),number=document.createElement('b');
+    small.textContent=title;number.textContent=value;card.append(small,number);find('stats').append(card);
+  }
+  find('rankBar').replaceChildren();find('distribution').replaceChildren();
+  ['#2357bf','#739bdd','#c99550','#8966ae'].forEach((color,i)=>{
+    const count=r['rank'+(i+1)], bar=document.createElement('i'), item=document.createElement('span');
+    bar.style.width=(100*count/r.n)+'%';bar.style.background=color;
+    item.style.borderColor=color;item.textContent='Rank '+(i+1)+' · '+count.toFixed(1);
+    find('rankBar').append(bar);find('distribution').append(item);
+  });
+}
+for(const el of [cohort,metric,method]) el.onchange=render;
+find('download').onclick=()=>{
+  const xml=new XMLSerializer().serializeToString(find('chart').firstChild);
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([xml],{type:'image/svg+xml'}));
+  link.download='cryotrust-'+metric.value+'-'+cohort.value.replace(':','-')+'.svg';
+  link.click();setTimeout(()=>URL.revokeObjectURL(link.href),2000);
+};
+render();
+</script></html>

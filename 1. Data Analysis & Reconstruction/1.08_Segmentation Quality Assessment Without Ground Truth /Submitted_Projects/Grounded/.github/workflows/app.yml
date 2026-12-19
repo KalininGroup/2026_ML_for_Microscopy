@@ -1,0 +1,55 @@
+name: The app on Windows and Linux
+on:
+  workflow_dispatch:  # by hand only: gh workflow run app.yml
+permissions:
+  contents: read
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+jobs:
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        python: ["3.11", "3.14"]
+    name: ${{ matrix.os }}, Python ${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+      FLOWS_LIMIT: 400
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: shared
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+          prune-cache: false
+          cache-suffix: ${{ matrix.python }}
+          cache-dependency-glob: shared/app/pyproject.toml
+      - name: Install it as a user does
+        run: |
+          time uvx --from ./shared/app grounded --help
+          env -u UV_PYTHON UV_PYTHON_PREFERENCE=only-managed UV_PYTHON_INSTALL_DIR=$RUNNER_TEMP/none uvx --from ./shared/app python -VV  # what a computer without Python gets
+      - name: Our own checks
+        run: uv run shared/app/test_app.py
+      - name: In a real browser
+        if: "!cancelled()"
+        run: uv run shared/app/test_browser.py ${{ runner.os == 'Windows' && 'msedge' || 'chrome' }} shots
+      - name: The first minutes and a folder, as a person does it
+        if: "!cancelled()"
+        run: uv run shared/app/test_flows_folder.py ${{ runner.os == 'Windows' && 'msedge' || 'chrome' }}
+      - name: Checking images and taking the results, as a person does it
+        if: "!cancelled()"
+        run: uv run shared/app/test_flows_checking.py ${{ runner.os == 'Windows' && 'msedge' || 'chrome' }}
+      - uses: actions/upload-artifact@v7
+        if: "!cancelled()"
+        with:
+          name: shots-${{ matrix.os }}-${{ matrix.python }}
+          path: shots
+          retention-days: 3

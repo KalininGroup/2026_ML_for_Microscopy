@@ -1,0 +1,58 @@
+# 1.08 — Segmentation Quality Assessment Without Ground Truth
+
+[Challenge description and dataset](../1.08_README.md)
+
+## Submitted projects
+
+The original repositories, videos, and write-ups may include later changes.
+
+| Project | Team | Original repository | Presentation | Write-up |
+| :--- | :--- | :--- | :--- | :--- |
+| [**FAITH: Assessing Truthiness Without Ground Truth**](./FAITH/)<br>📁 [`FAITH`](./FAITH/) | Sarah Mikula | [GitHub release](https://github.com/sarahm-ship-it/Faith/releases/tag/v0.1.0) | [Video](https://youtu.be/2NwEcLDWgG4) | [Document](https://drive.google.com/file/d/1RNWqTiWiSnoyKLC89Z6jx5l_e7IVRMVA/view?usp=sharing) |
+| [**Segmentation Quality Assessment Without Ground Truth**](./Lamiaceae/)<br>📁 [`Lamiaceae`](./Lamiaceae/) | Mozhgan Omidi | [GitHub](https://github.com/mozhganomd/Lamiaceae-Challenge-1.8) | [Video](https://youtu.be/y434FazdpZ8) | [Document](https://drive.google.com/file/d/1QP6mubGiUyRJCf7JL2IsR_7_3AhJ1F9Z/view?usp=drive_link) |
+| [**SegQ**](./SegQ/)<br>📁 [`SegQ`](./SegQ/) | Dominik Trebo, Christoffer Trebo, Jakob Lesny, Elias Lehner, Stefan Geyer | [GitHub](https://github.com/eliaslehner/SegQ) | [Video](https://youtu.be/WdfbLGbdpHY) | [Document](https://drive.google.com/file/d/1AF3sGRdVed7Nz1E2hYJE3nHRnXLtqwrp/view?usp=sharing) |
+| [**TU Wien Team 5**](./TU_Wien_Team_5/)<br>📁 [`TU_Wien_Team_5`](./TU_Wien_Team_5/) | Tobias Pellkvist, Aman Bhardwaj, Yash Thakre | [GitHub](https://github.com/amanfc7/Machine-Learning-Hackathon) | [Video](https://youtu.be/_RC2bXBJ6Rs) | [Document](https://docs.google.com/document/d/1zGrhfOtshuJRFHFHj1vHOEidu7VGQ0eXuoDdFkLuwV8) |
+| [**Grounded**](./Grounded/)<br>📁 [`Grounded`](./Grounded/) | William Talbott, Yoel Gal, Frederick Levy, Giorgia Riley | [GitHub](https://github.com/will700/mic-hackathon/tree/submission) | [Video](https://www.youtube.com/watch?v=qPiZsD8Tyc8) | [Document](https://drive.google.com/drive/folders/16wQhCWcLGzXOBj0T_FpxcrRwqZooLdZW?usp=drive_link) |
+| [**EPFL ungrounded**](./EPFL_Ungrounded/)<br>📁 [`EPFL_Ungrounded`](./EPFL_Ungrounded/) | Maxence Calamand, Samuel Dubois | [GitHub](https://github.com/CalamandMaxence/Hackathon_for_Microscopy_3/commit/0803b0f) | [Video](https://drive.google.com/file/d/1OZrwa6FoEs9ZsYFYhE7u4fK8cS5mg6Of/view?usp=drive_link) | [Document](https://drive.google.com/drive/u/4/folders/1oA_LRWBxmVql5-DP1L1_OULbfJ66ztJv) |
+| [**Segmentation Quality Assessment Without Ground Truth (Michele Darrow, Mark Basham, Angus Kirkland, Rosalind Franklin Institute)**](./Segmentation_Quality/)<br>📁 [`Segmentation_Quality`](./Segmentation_Quality/) | Asif Hossain, Shafin Mahmud, Debora Ferrari, Peter Chundama Daka | [GitHub](https://github.com/shafinnahian/microscopy-segmentation-quality-without-ground-truth) | [Video](https://youtu.be/KKxuNpep3aM) | [Document](https://drive.google.com/file/d/1PUNwUqeBfJEUgg2EYqhS5LYZfRVekLLd/view?usp=drive_link) |
+| [**A self-supervised critic for segmentation quality assessment**](./Segmentation_Critic/)<br>📁 [`Segmentation_Critic`](./Segmentation_Critic/) | Liam Burrows | [GitHub](https://github.com/liamburrows/segmentation_critic) | [Video](https://www.youtube.com/watch?v=UQB58U58G_g) | [Document](https://github.com/liamburrows/segmentation_critic/blob/main/summary.pdf) |
+| [**Ranking candidate segmentations without ground truth**](./Candidate_Ranking/)<br>📁 [`Candidate_Ranking`](./Candidate_Ranking/) | Bryan Percy Saldivar Espinoza | [GitHub](https://github.com/bsaldivaremc2/microscopy_hackaton_3/tree/main/1.8_segmentation_qa#readme) | [Video](https://youtu.be/qFokcvvmbuI) | [Document](https://github.com/bsaldivaremc2/microscopy_hackaton_3/blob/main/docs/summaries/1.8_segmentation_qa.pdf) |
+| [**RAISE-Graph: Reference-Free Segmentation Ranking and 3D Review**](./RAISE_Graph/)<br>📁 [`RAISE_Graph`](./RAISE_Graph/) | Natasha Machate | [GitHub](https://github.com/KitCatasha/RAISE-Graph) | [Video](https://drive.google.com/file/d/1G2g5so9JD2ofrM6zU-WRAx24buLpQS5Q/view?usp=drive_link) | [Document](https://docs.google.com/document/d/1qUY8vIEtPceJ68qpj3M7plpF0GaeinYpdNCNewtee54/edit?usp=sharing) |
+| [**MaskQC: Ranking Microscopy Segmentations Without Ground Truth**](./MaskQC/)<br>📁 [`MaskQC`](./MaskQC/) | Han Li, Zifeng Wu, Zechen Rui, Selina He, Tiantian Yu, Minghao Ye, Chloe Chen | [GitHub](https://github.com/hanl36-ux/MaskQC/tree/75fb521e75969ed8a36b2b76d4db3b02a5a573c2) | [Video](https://youtu.be/14BXwUtLW5k) | [Document](https://github.com/hanl36-ux/MaskQC/releases/download/v1.0/MaskQC_summary.pdf) |
+| [**ScopeRanker: Ranking Microscopy Segmentations Without Ground Truth**](./ScopeRanker/)<br>📁 [`ScopeRanker`](./ScopeRanker/) | Prashanth N | [GitHub](https://github.com/Prashanth-9108/scopeRanker) | [Video](https://youtu.be/hVN_K-mzXxM) | [Document](https://drive.google.com/file/d/1Ndn_wY3lbACa5W1cw2AdHXF21skVI1Xe/view?usp=drive_link) |
+| [**BudgetScope: Accuracy per Measurement, Accuracy per Human Fix**](./BudgetScope/)<br>📁 [`BudgetScope`](./BudgetScope/) | Hiroto Yokoyama | [GitHub](https://github.com/ykxlly/budgetscope-microscopy/commit/8a053bbf6b6f3af1ed89a6a0dd0e6bb0b83e9fdc) | [Video](https://drive.google.com/file/d/1_3TYq_3ATghmA9iaoJi6dAI6UAhAKnPm/view?usp=sharing) | [Document](https://drive.google.com/file/d/1YS2WEaFR2Im81T_kwcoQ2kv3lzu4sYj6/view?usp=sharing) |
+| [**SegTrust - Segmentation Quality Assessment Without Ground Truth**](./SegTrust/)<br>📁 [`SegTrust`](./SegTrust/) | Anuj Todkar, Devan Thakor, Umayr Kaleem | [GitHub](https://github.com/anuj0311/SegTrust-Inference) | [Video](https://youtu.be/erAXBsGQv-I) | [Document](https://drive.google.com/file/d/1g1jmMzbCNOWC3T9dId0SDWXm6EIKfCw3/view) |
+| [**MaskTrust AI: Trustworthy Microscopy Segmentation Without Ground Truth at Inference**](./MaskTrust_AI/)<br>📁 [`MaskTrust_AI`](./MaskTrust_AI/) | Anurag Singh | [GitHub](https://github.com/anurasingh0909-coder/MaskTrust-AI/tree/main/MaskTrust_AI_Submission_Clean) | [Video](https://youtu.be/CRWIR-IPNCM?si=ShtKRiREFNj1rI3i) | [Document](https://github.com/anurasingh0909-coder/MaskTrust-AI/blob/main/MaskTrust_AI_Project_Summary.pdf) |
+| [**Segmentation Quality Assessment Without Ground Truth**](./Segmentation_Quality_Assessment/)<br>📁 [`Segmentation_Quality_Assessment`](./Segmentation_Quality_Assessment/) | Dmytro Fedorenko, Ekaterina Sedykh | [GitHub](https://github.com/Dimonitr/mic-2026-1_8-segmentation-quality) | [Video](https://youtu.be/Mg7DU0hpFCM) | [Document](https://docs.google.com/document/d/1N_Qs9h0YFrBszknRl9dfUIm5J57hw5attwgwITyU4kk/edit?usp=sharing) |
+| [**Ranking segmentation masks from disputed pixels**](./Disputed_Pixels/)<br>📁 [`Disputed_Pixels`](./Disputed_Pixels/) | Fabijan Pitlović, Lovro Blagić, Frane Andrić | [GitHub](https://github.com/pitfa19/mic-hackathon-3/tree/main/tasks/1.8) | [Video](https://drive.google.com/file/d/1d97l3i7wpzJ5W112_jBMt8LAj4ApZyQy/view) | [Document](https://drive.google.com/file/d/1txF2GLtFU4HDDGZcVTvy6B_f3YuSwp8Q/view) |
+| [**Trust without truth: label-free segmentation quality assessment for cryo-FIB lamella SEM images**](./Trust_Without_Truth/)<br>📁 [`Trust_Without_Truth`](./Trust_Without_Truth/) | wajiha saleem | [Drive upload](https://drive.google.com/file/d/1ZnyjwRX9yz1inYSp5NGmAmpAotQt1yLk/view?usp=sharing) | [Video](https://drive.google.com/file/d/12oij0gy9NB2Rvhcr-pCe55ay34GZSSWj/view?usp=drive_link) | [Document](https://docs.google.com/document/d/17aFXYQ4sBdSDSqEA_tV4i3epR_PXM1Kt/edit?usp=drive_link&ouid=101552294260573952454&rtpof=true&sd=true) |
+| [**CryoTrust: Ranking segmentation masks**](./CryoTrust/)<br>📁 [`CryoTrust`](./CryoTrust/) | Chelsea Zhao, Lilia Kukovska, Adesh Deshmukh, Nuh Enes Sakallı, Aashritha Narala, Bryson Hedrick | [Drive upload](https://drive.google.com/file/d/1vorFXjEsVgzgmmxOrsmXdBdhT_dtsT1k/view) | [Video](https://youtu.be/b0zEadqPU94) | [Document](https://drive.google.com/file/d/1AZD5dacYFQgKoU_88qE5iGxTb4LBN5Uk/view) |
+| [**No-reference segmentation quality scoring: what transfers from synthetic degradations to real FIB-SEM candidates, and what does not**](./FIB_SEM_Quality/)<br>📁 [`FIB_SEM_Quality`](./FIB_SEM_Quality/) | Joshua Liu | — | — | [Document](./FIB_SEM_Quality/SUMMARY.pdf) |
+
+<details>
+<summary>Source commits and timestamps</summary>
+
+| Project folder | Commit or source | Date and time (EST) |
+| :--- | :--- | ---: |
+| [`FAITH`](./FAITH/) | [GitHub release](https://github.com/sarahm-ship-it/Faith/releases/tag/v0.1.0) | 2026-12-17 08:47:50 |
+| [`Lamiaceae`](./Lamiaceae/) | [`a472bde`](https://github.com/mozhganomd/lamiaceae-challenge-1.8/commit/a472bdec744d6f450c5840438427d3d5e6925c1a) | 2026-12-17 12:53:08 |
+| [`SegQ`](./SegQ/) | [`3409c1c`](https://github.com/eliaslehner/segq/commit/3409c1c14573cf32094c267a0e2de90257946174) | 2026-12-17 15:25:25 |
+| [`TU_Wien_Team_5`](./TU_Wien_Team_5/) | [`e5cd89c`](https://github.com/amanfc7/machine-learning-hackathon/commit/e5cd89cd59a550d25ea002348c8144ac9e86913b) | 2026-12-17 10:06:42 |
+| [`Grounded`](./Grounded/) | [`f47ac20`](https://github.com/will700/mic-hackathon/commit/f47ac20ec29aaa304ea10f5d4fc46b8371443c94) | 2026-12-17 17:34:05 |
+| [`EPFL_Ungrounded`](./EPFL_Ungrounded/) | [`fc3808c`](https://github.com/calamandmaxence/hackathon_for_microscopy_3/commit/fc3808c5837dab763b5ba3c2fb45953723e1c723) | 2026-12-17 17:55:24 |
+| [`Segmentation_Quality`](./Segmentation_Quality/) | [`a5b1cee`](https://github.com/shafinnahian/microscopy-segmentation-quality-without-ground-truth/commit/a5b1ceed53b00d53f08e1e2a750390df60dbbfa7) | 2026-12-17 17:52:56 |
+| [`Segmentation_Critic`](./Segmentation_Critic/) | [`1697474`](https://github.com/liamburrows/segmentation_critic/commit/16974740e8b4c7377e6fc486654d66c087446cc4) | 2026-12-17 19:59:30 |
+| [`Candidate_Ranking`](./Candidate_Ranking/) | [`868c590`](https://github.com/bsaldivaremc2/microscopy_hackaton_3/commit/868c590ea5db48d66bf0acee896257ff7244ce7b) | 2026-12-17 20:32:39 |
+| [`RAISE_Graph`](./RAISE_Graph/) | [`cd168b7`](https://github.com/kitcatasha/raise-graph/commit/cd168b70275b49051e3818adee1acd35bd1c6fce) | 2026-12-17 18:33:30 |
+| [`MaskQC`](./MaskQC/) | [`75fb521`](https://github.com/hanl36-ux/maskqc/commit/75fb521e75969ed8a36b2b76d4db3b02a5a573c2) | 2026-12-17 20:05:37 |
+| [`ScopeRanker`](./ScopeRanker/) | [`1023728`](https://github.com/prashanth-9108/scoperanker/commit/1023728b82540eb370e08e6e98e3aabb1e022721) | 2026-12-17 05:15:28 |
+| [`BudgetScope`](./BudgetScope/) | [`8a053bb`](https://github.com/ykxlly/budgetscope-microscopy/commit/8a053bbf6b6f3af1ed89a6a0dd0e6bb0b83e9fdc) | 2026-12-17 21:58:52 |
+| [`SegTrust`](./SegTrust/) | [`160983a`](https://github.com/anuj0311/segtrust-inference/commit/160983a0e71bf0bbf25c65901716fd9fee6f91b1) | 2026-12-17 22:56:36 |
+| [`MaskTrust_AI`](./MaskTrust_AI/) | [`d4878cc`](https://github.com/anurasingh0909-coder/masktrust-ai/commit/d4878cc162ad21099039fbb5c4ffa1e77809dabe) | 2026-12-17 23:14:58 |
+| [`Segmentation_Quality_Assessment`](./Segmentation_Quality_Assessment/) | [`e45aa71`](https://github.com/Dimonitr/mic-2026-1_8-segmentation-quality/commit/e45aa71229b37dcc7453f96602878ba5f3448743) | 2026-12-17 23:50:43 |
+| [`Disputed_Pixels`](./Disputed_Pixels/) | [`b0a3f99`](https://github.com/pitfa19/mic-hackathon-3/commit/b0a3f995b576a373c136e5145ffc255071352433) | 2026-12-17 23:58:48 |
+| [`Trust_Without_Truth`](./Trust_Without_Truth/) | [Drive upload](https://drive.google.com/file/d/1ZnyjwRX9yz1inYSp5NGmAmpAotQt1yLk/view?usp=sharing) | 2026-12-17 23:49:42 |
+| [`CryoTrust`](./CryoTrust/) | [Drive upload](https://drive.google.com/file/d/1vorFXjEsVgzgmmxOrsmXdBdhT_dtsT1k/view) | 2026-12-17 15:51:18 |
+| [`FIB_SEM_Quality`](./FIB_SEM_Quality/) | Submitted ZIP | — |
+
+</details>

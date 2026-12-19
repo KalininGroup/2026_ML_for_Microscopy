@@ -1,0 +1,218 @@
+== 1. planted truth: generate synthetic data with known degradations ==
+wrote data/planted/labels_mono.csv rows=90
+wrote data/planted/truth_mono.csv rows=90
+wrote data/planted/labels_recov.csv rows=160
+wrote data/planted/truth_recov.csv rows=160
+wrote data/planted/labels_recovhard.csv rows=160
+wrote data/planted/truth_recovhard.csv rows=160
+wrote data/planted/labels_corrupt.csv rows=6
+wrote data/planted/truth_corrupt.csv rows=6
+== 2. control battery P1-P5 through the production entry point ==
+<project>/src/run_battery.py:210: ConstantInputWarning: An input array is constant; the correlation coefficient is not defined.
+  out[fam] = float(spearmanr(lv, q).statistic)
+P1 monotonicity, Spearman rho of Q against degradation level:
+  confuse   rho=-0.971 n= 15 PASS
+  dilate    rho=-0.982 n= 15 PASS
+  erode     rho=-0.960 n= 15 PASS
+  false     rho=-0.956 n= 15 PASS
+  jitter    rho=-0.982 n= 15 PASS
+  shift     rho=-0.982 n= 15 PASS
+P2 recovery, planted 4-candidate trials, easy tier (model degradation levels 2-4):
+  n=40 images: top-1 40/40 = 1.000 (chance 0.250); pairwise 120/120 = 1.000 (chance 0.500); mean rank 1.00 of 4 (chance 2.50); Spearman Q vs Dice rho=+0.957 n=120
+  gate P2 top-1 >= 0.75: PASS
+P2b harder tier, reported not gated (levels 1-2, models only slightly worse than proofread):
+  n=40 images: top-1 22/40 = 0.550 (chance 0.250); pairwise 100/120 = 0.833 (chance 0.500); mean rank 1.50 of 4 (chance 2.50); Spearman Q vs Dice rho=+0.830 n=120
+P3 corruption catching, clean twin in the same run:
+  clean_twin             expect=pass    got=scored silently PASS
+  empty                  expect=caught  got=caught: degenerate_single_class PASS
+  constant               expect=caught  got=caught: degenerate_single_class PASS
+  noise                  expect=caught  got=caught: noise_mask PASS
+  wrong_shape            expect=caught  got=caught: MaskRejected: shape_mismatch image(384, 384) mask(192, 192) PASS
+  nonfinite_image        expect=caught  got=caught: MaskRejected: nonfinite_image PASS
+P4 nulls: duplicate candidate |dQ|=0.00e+00 (tol 1e-09) PASS; slot permutation leaves Q multiset unchanged over n=40 rows PASS
+P5 fail-ability, the same criteria applied to deliberately broken scorers:
+  constant score  top1=0.250 P1 fires=True P2 fires=True
+  sign-flipped    top1=0.000 P1 fires=True P2 fires=True
+
+BATTERY VERDICT: PASS (0 failed control(s) of 5 groups)
+== 3. comparator self-test, then a planted mismatch that must fail ==
+wrote results/planted_recov_key.csv rows=40
+wrote results/planted_recovhard_key.csv rows=40
+reference Dice computed for 120 model candidates
+[selftest] method Q: top-1 40.0/40 = 1.000 (chance 0.250); pairwise 120.0/120 = 1.000 (chance 0.500); mean rank 1.00 of 4
+[selftest] Spearman Q vs Dice-to-proofread rho=+0.960 n=120
+    baseline cons                               top-1 0.900
+    baseline bge                                top-1 1.000
+    baseline cnr                                top-1 0.950
+    baseline rca                                top-1 0.875
+    baseline shp                                top-1 0.350
+    baseline key_derived_always_best_slot       top-1 0.300
+    baseline chance                             top-1 0.250
+wrote results/selftest_eval.json
+[selftest_shuffled] method Q: top-1 14.0/40 = 0.350 (chance 0.250); pairwise 66.0/120 = 0.550 (chance 0.500); mean rank 2.35 of 4
+    baseline cons                               top-1 0.325
+    baseline bge                                top-1 0.350
+    baseline cnr                                top-1 0.350
+    baseline rca                                top-1 0.300
+    baseline shp                                top-1 0.150
+    baseline key_derived_always_best_slot       top-1 0.300
+    baseline chance                             top-1 0.250
+wrote results/selftest_shuffled_eval.json
+reference Dice computed for 120 model candidates
+[selftesthard] method Q: top-1 22.0/40 = 0.550 (chance 0.250); pairwise 100.0/120 = 0.833 (chance 0.500); mean rank 1.50 of 4
+[selftesthard] Spearman Q vs Dice-to-proofread rho=+0.865 n=120
+    baseline cons                               top-1 0.675
+    baseline bge                                top-1 0.625
+    baseline cnr                                top-1 0.425
+    baseline rca                                top-1 0.450
+    baseline shp                                top-1 0.350
+    baseline key_derived_always_best_slot       top-1 0.300
+    baseline chance                             top-1 0.250
+wrote results/selftesthard_eval.json
+== 3b. review-triage check against planted truth ==
+triage, n=40 images:
+  Spearman Q of best candidate vs its true Dice rho=+0.694
+  Spearman mean Q vs image mean true Dice rho=+0.955
+  reviewing the lowest-scoring 10 of 40 images catches 8/10 = 0.800 of the genuinely worst 10 (random would catch 0.250)
+wrote results/triage_easy.json
+triage, n=40 images:
+  Spearman Q of best candidate vs its true Dice rho=+0.392
+  Spearman mean Q vs image mean true Dice rho=+0.884
+  reviewing the lowest-scoring 10 of 40 images catches 7/10 = 0.700 of the genuinely worst 10 (random would catch 0.250)
+wrote results/triage_hard.json
+== 3b2. component ablation against planted truth ==
+score    top-1  pairwise   rho vs true Dice
+Q          1.0       1.0             0.9572   n=40 images, 120 model candidates
+bge        1.0       1.0             0.9105   n=40 images, 120 model candidates
+cnr       0.95    0.9833             0.9539   n=40 images, 120 model candidates
+rca      0.875    0.9583             0.8531   n=40 images, 120 model candidates
+shp       0.35      0.75             0.0446   n=40 images, 120 model candidates
+cons       0.9    0.9667             0.7824   n=40 images, 120 model candidates
+wrote results/component_table_easy.csv
+score    top-1  pairwise   rho vs true Dice
+Q         0.55    0.8333             0.8302   n=40 images, 120 model candidates
+bge      0.625      0.85              0.779   n=40 images, 120 model candidates
+cnr      0.425    0.7583             0.8576   n=40 images, 120 model candidates
+rca       0.45    0.7583             0.6246   n=40 images, 120 model candidates
+shp       0.35     0.725             0.5426   n=40 images, 120 model candidates
+cons     0.675    0.8417             0.7936   n=40 images, 120 model candidates
+wrote results/component_table_hard.csv
+component   within-image sd  between-image sd   ratio   n=40 images
+bge                  0.1612            0.0876    1.84
+cnr                  0.0576            0.0290    1.99
+rca                  0.0758            0.0515    1.47
+shp                  0.0250            0.0130    1.92
+cons                 0.0165            0.0237    0.70
+Q                    0.0748            0.0388    1.93
+wrote results/planted_component_spread.json
+== 3c. independent re-draw: the whole synthetic set from another seed ==
+wrote data/planted_seed2/labels_mono.csv rows=90
+wrote data/planted_seed2/truth_mono.csv rows=90
+wrote data/planted_seed2/labels_recov.csv rows=160
+wrote data/planted_seed2/truth_recov.csv rows=160
+wrote data/planted_seed2/labels_recovhard.csv rows=160
+wrote data/planted_seed2/truth_recovhard.csv rows=160
+wrote data/planted_seed2/labels_corrupt.csv rows=6
+wrote data/planted_seed2/truth_corrupt.csv rows=6
+<project>/src/run_battery.py:210: ConstantInputWarning: An input array is constant; the correlation coefficient is not defined.
+  out[fam] = float(spearmanr(lv, q).statistic)
+P1 monotonicity, Spearman rho of Q against degradation level:
+  confuse   rho=-0.971 n= 15 PASS
+  dilate    rho=-0.971 n= 15 PASS
+  erode     rho=-0.960 n= 15 PASS
+  false     rho=-0.971 n= 15 PASS
+  jitter    rho=-0.971 n= 15 PASS
+  shift     rho=-0.982 n= 15 PASS
+P2 recovery, planted 4-candidate trials, easy tier (model degradation levels 2-4):
+  n=40 images: top-1 40/40 = 1.000 (chance 0.250); pairwise 120/120 = 1.000 (chance 0.500); mean rank 1.00 of 4 (chance 2.50); Spearman Q vs Dice rho=+0.957 n=120
+  gate P2 top-1 >= 0.75: PASS
+P2b harder tier, reported not gated (levels 1-2, models only slightly worse than proofread):
+  n=40 images: top-1 24/40 = 0.600 (chance 0.250); pairwise 102/120 = 0.850 (chance 0.500); mean rank 1.45 of 4 (chance 2.50); Spearman Q vs Dice rho=+0.781 n=120
+P3 corruption catching, clean twin in the same run:
+  clean_twin             expect=pass    got=scored silently PASS
+  empty                  expect=caught  got=caught: degenerate_single_class PASS
+  constant               expect=caught  got=caught: degenerate_single_class PASS
+  noise                  expect=caught  got=caught: noise_mask PASS
+  wrong_shape            expect=caught  got=caught: MaskRejected: shape_mismatch image(384, 384) mask(192, 192) PASS
+  nonfinite_image        expect=caught  got=caught: MaskRejected: nonfinite_image PASS
+P4 nulls: duplicate candidate |dQ|=0.00e+00 (tol 1e-09) PASS; slot permutation leaves Q multiset unchanged over n=40 rows PASS
+P5 fail-ability, the same criteria applied to deliberately broken scorers:
+  constant score  top1=0.275 P1 fires=True P2 fires=True
+  sign-flipped    top1=0.000 P1 fires=True P2 fires=True
+
+BATTERY VERDICT: PASS (0 failed control(s) of 5 groups)
+triage, n=40 images:
+  Spearman Q of best candidate vs its true Dice rho=+0.602
+  Spearman mean Q vs image mean true Dice rho=+0.837
+  reviewing the lowest-scoring 10 of 40 images catches 9/10 = 0.900 of the genuinely worst 10 (random would catch 0.250)
+wrote results/seed2/triage_easy.json
+triage, n=40 images:
+  Spearman Q of best candidate vs its true Dice rho=+0.549
+  Spearman mean Q vs image mean true Dice rho=+0.895
+  reviewing the lowest-scoring 10 of 40 images catches 8/10 = 0.800 of the genuinely worst 10 (random would catch 0.250)
+wrote results/seed2/triage_hard.json
+== 4. suspicion maps for the figure ==
+DONE images=8 candidates_scored=32 flagged=0 errors=0 elapsed=15.9s -> results/_maps_scores.csv
+== 5. real FIB-SEM release at <project>/data/real ==
+
+images inspected: 10
+  four per-slot image copies identical: 10/10
+  (image shape, mask shape): {((1024, 1536), (1024, 1536)): 40}
+  (image dtype, mask dtype): {('uint8', 'uint8'): 40}
+  mask label values seen: {(0, 1, 2, 4): 31, (0, 1, 2, 3, 4): 9}
+  mask file-size spread within an image: median 144 bytes. File size, TIFF tags and compression are NOT inputs to the score.
+shard 2/3: 56 images
+shard 1/3: 56 images
+shard 0/3: 57 images
+[10/57] 136.4s (13.64s per image)
+[10/56] 137.1s (13.71s per image)
+[10/56] 138.0s (13.80s per image)
+[20/56] 305.6s (15.28s per image)
+[20/57] 309.1s (15.46s per image)
+[20/56] 311.0s (15.55s per image)
+[30/56] 519.1s (17.30s per image)
+[30/56] 525.0s (17.50s per image)
+[30/57] 528.9s (17.63s per image)
+[40/56] 763.7s (19.09s per image)
+[40/56] 763.8s (19.09s per image)
+[40/57] 788.2s (19.70s per image)
+[50/56] 966.0s (19.32s per image)
+[50/56] 969.9s (19.40s per image)
+[50/57] 994.7s (19.89s per image)
+DONE images=56 candidates_scored=224 flagged=0 errors=0 elapsed=1101.4s -> results/real_scores_shard1.csv
+DONE images=56 candidates_scored=224 flagged=0 errors=0 elapsed=1105.3s -> results/real_scores_shard2.csv
+DONE images=57 candidates_scored=228 flagged=0 errors=0 elapsed=1155.9s -> results/real_scores_shard0.csv
+results/real_scores_shard0.csv: 228 rows
+results/real_scores_shard1.csv: 224 rows
+results/real_scores_shard2.csv: 224 rows
+wrote results/real_scores.csv: 676 rows, 169 images, 4.00 candidates per image
+DONE images=4 candidates_scored=16 flagged=0 errors=0 elapsed=97.5s -> results/real_maps_scores.csv
+== 5b. key-free diagnostic: within-image against between-image spread ==
+component   within-image sd  between-image sd   ratio   n=169 images
+bge                  0.0400            0.1294    0.31
+cnr                  0.0021            0.1460    0.01
+rca                  0.0062            0.0586    0.11
+shp                  0.0294            0.0383    0.77
+cons                 0.0102            0.0725    0.14
+Q                    0.0174            0.0694    0.25
+wrote results/real_component_spread.json
+== 6. held-out oracle, read once, after the freeze ==
+Traceback (most recent call last):
+  File "<project>/src/evaluate_key.py", line 261, in <module>
+    raise SystemExit(main())
+                     ^^^^^^
+  File "<project>/src/evaluate_key.py", line 190, in main
+    krows = list(csv.DictReader(open(a.key)))
+                                ^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: '<project>/data/real/key.csv'
+
+--- NOTE added at packaging time ---
+This log ends in a FileNotFoundError because the final stage, evaluate_key.py,
+was run from a different working directory than the one this log was captured
+in; data/real/key.csv was present but not at the relative path the stage
+received. The stage was then re-run successfully and produced
+results/real_eval.json, which every real-data number in README.md and
+SUMMARY.md is read from. The traceback above is a path error at invocation,
+not a failure of the analysis. results/real_candidate_agreement.json was
+computed after this log was captured, by the same dice_to_proofread function
+in src/evaluate_key.py.

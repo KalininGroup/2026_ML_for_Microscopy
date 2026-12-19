@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SegTrust V3.6 · Expert mask review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f4;font:15px/1.45 system-ui,sans-serif;color:#17393e;font-variant-numeric:tabular-nums}main{max-width:1290px;margin:auto;padding:20px 26px 45px}
+header,nav,.row,.tools,.legend,.top{display:flex;flex-wrap:wrap;align-items:center;gap:10px}header{padding-bottom:13px;border-bottom:1px solid #c5d5d2}header b{font-size:13px;letter-spacing:.13em}nav,.right{margin-left:auto}a{color:#00685f;text-underline-offset:3px}
+h1,h2,p{margin:0}h1{font-size:clamp(24px,3vw,34px);letter-spacing:-.035em;line-height:1.2;margin-bottom:4px}h2{font-size:18px;letter-spacing:-.02em}.top{margin:20px 0}.top p,p{color:#49646a}.top b{background:#e0efec;padding:9px 14px;border-radius:9px;color:#005f58;font-size:15px}
+select,button{font:inherit;font-size:14px;font-weight:550;color:#193f42;background:white;border:1px solid #bfd2cf;border-radius:8px;padding:8px 11px;cursor:pointer;max-width:100%}button:hover,button[aria-pressed=true]{background:#00665f;color:white;border-color:#00665f}button:focus-visible,select:focus-visible{outline:3px solid #e69c39;outline-offset:2px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:16px;margin:15px 0}section,aside{border-radius:14px;background:white;border:1px solid #d5e3e0;padding:16px;min-width:0}aside{padding:18px}aside p,.small,.legend{font-size:13px;line-height:1.5}.small{color:#49646a}aside p{margin:5px 0 9px}.tools{gap:6px;margin-bottom:12px}.tools button{font-size:13px;padding:7px 11px}
+canvas{width:100%;height:auto;aspect-ratio:1.5;background:#172c31;display:block;border-radius:7px;cursor:crosshair;image-rendering:pixelated;touch-action:manipulation}
+.legend{margin:9px 0;gap:12px}.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px;box-shadow:0 0 0 1px #0002;vertical-align:-1px}
+.option{display:grid;grid-template-columns:27px 1fr auto;align-items:center;text-align:left;width:100%;padding:11px 12px;gap:9px;margin-top:8px}.option span:first-child{display:grid;place-content:center;border:1px solid #a5c2bb;border-radius:50%;font-size:13px;width:27px;height:27px}.option b{display:block}.option small{font-size:11.5px;font-weight:500}
+
+hr{border:0;border-top:1px solid #d7e3e2;margin:16px 0}.focus{padding:10px 0;border-top:1px solid #d8e6e4;font-size:14px}.focus b{display:block}#hubs{margin-top:8px}
+#zoom{margin-left:auto}#pixel{font-size:13px;margin-top:9px}#diffLabel{font-size:13px;color:#385a60;margin-bottom:9px}footer{font-size:13px;color:#4e686a}body [hidden]{display:none!important}
+@media(max-width:870px){main{padding:13px}.layout{grid-template-columns:1fr}section,aside{padding:12px}nav,.right{margin-left:0}#zoom{margin-left:0}.option{margin-top:6px;padding:8px}.top{margin:12px 0}.tools{gap:5px}.legend{gap:8px}#ranks{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}.option{display:block}.option span:first-child{display:none}.option small{font-size:11px}.option span:last-child{display:block;font-size:12px;margin-top:3px}.option span:last-child:before{content:'Score '}.option small{display:block}}
+@media(max-width:540px){#ranks{grid-template-columns:repeat(2,minmax(0,1fr))}.option{overflow-wrap:anywhere}}
+</style></head>
+<body><main>
+<header><b>SEGTRUST &nbsp; / &nbsp; V3.6</b><span class="small">Four candidates · one expert</span>
+</header>
+<div class="top"><div><h1>Which mask was proofread?</h1><p>Inspect the leading candidates against the SEM at native resolution.</p></div><b class="right" id="metric"></b></div>
+<div class="layout">
+<section>
+<div class="tools" id="modes"><button data-mode="image">SEM</button><button data-mode="overlay">Overlay</button><button data-mode="mask">Mask</button><button data-mode="diff">Differences</button>
+<div class="row" id="zoom"><button data-z="1">Fit</button><button data-z="2">2×</button><button data-z="4">4×</button><button data-z="8">8×</button></div></div>
+<div id="diffLabel"></div>
+<canvas id="main" width="1536" height="1024" aria-label="SEM with candidate label or difference overlay"></canvas>
+<div id="legend" class="legend"></div>
+<p id="pixel">Point to compare the four labels. Click a point to zoom in.</p>
+</section>
+<aside>
+<h2>Candidate ranking</h2><p>Select a mask to inspect it. Higher scores indicate a stronger preference. Scores are not probabilities.</p>
+<div id="ranks"></div>
+
+<hr>
+<h2>Where to inspect</h2><p>The densest disagreements between the four candidates appear first.</p><div id="hubs" class="row"></div><hr>
+<div class="focus" id="focus"></div>
+<p>Differences highlight where candidates disagree. A warning here does not establish which label is correct.</p>
+</aside></div>
+<footer id="foot">This ranking assumes one proofread candidate. For three machine masks, run the review command.</footer>
+</main>
+<script>
+const r=/*PANEL*/, $=id=>document.getElementById(id), num=x=>x.toLocaleString('en-US');
+const labels=['Background','GIS','Lamella','Crack or hole','Vacuum'],colors=[[37,53,75],[237,171,52],[38,203,192],[251,68,104],[103,128,246]],w=1536,h=1024;
+let raw,active=r.pick,mode='overlay',cx=768,cy=512,z=1,left=0,topY=0;
+const view=$('main').getContext('2d'),back=document.createElement('canvas');back.width=w;back.height=h;
+const ctx=back.getContext('2d',{willReadFrequently:true});
+function load(){
+ $('metric').textContent='First choice · Mask '+r.slots[r.pick];
+ $('hubs').innerHTML=r.centers.map((v,k)=>'<button data-hub="'+k+'">Area '+(k+1)+'</button>').join('')||'<span>No disagreements</span>';
+ $('ranks').innerHTML=r.order.map((m,k)=>'<button class="option" data-pick="'+m+'"><span>'+(k+1)+'</span><span><b>Mask '+r.slots[m]+'</b><small>'+(k?num(r.diff[m])+' differences':'First choice')+'</small></span><span>'+r.scores[m].toFixed(3)+'</span></button>').join('');
+ $('pixel').textContent='Loading native pixels…';view.clearRect(0,0,w,h);
+ const im=new Image();
+ im.onerror=()=>{$('pixel').textContent='Could not decode the embedded scan.'};
+ im.onload=()=>{
+ ctx.drawImage(im,0,0);raw=ctx.getImageData(0,0,w,h).data;
+ $('pixel').textContent='Point to compare the four labels. Click a point to zoom in.';draw()};
+ im.src=r.data;
+};
+function label(i,k){let v=raw[i+1+(k>>1)];return k%2?v%5:Math.floor(v/5)}
+function draw(){
+ if(!raw)return;
+ let out=ctx.createImageData(w,h),a=out.data;
+ const other=active==r.pick?r.order[1]:r.pick;
+ let added=0;
+ for(let i=0;i<raw.length;i+=4){
+ const gray=raw[i],v=label(i,active);
+ let alpha=mode=='mask'?1:mode=='overlay'?(v ? .48 : 0):0;
+ let rgb=colors[v];
+ if(mode=='diff'&&v!=label(i,other)){alpha=.96;added++}
+ for(let j=0;j<3;j++)a[i+j]=(1-alpha)*gray+alpha*rgb[j];
+ a[i+3]=255;
+ }
+ ctx.putImageData(out,0,0);
+ $('legend').innerHTML=mode=='image'?'SEM intensity':labels.map((name,j)=>'<span><i style="background:rgb('+colors[j].join(',')+')"></i>'+name+'</span>').join('');
+ $('diffLabel').textContent=mode=='diff'?('Mask '+r.slots[active]+' vs '+r.slots[other]+' · '+num(added)+' pixels differ · color shows the selected mask’s class'):(mode=='image'?'Raw SEM, normalized for display':'Mask '+r.slots[active]+' · '+(mode=='mask'?'labels only':'labels over the SEM'));
+ $('focus').innerHTML='<b>Top two · '+r.slots[r.pick]+' and '+r.slots[r.order[1]]+'</b>'+num(r.diff[r.order[1]])+' pixels differ';
+ document.querySelectorAll('[data-pick]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.pick==active));
+ document.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode==mode));
+ zoom();
+}
+function zoom(){
+ if(!raw)return;
+ left=Math.max(0,Math.min(w-w/z,Math.round(cx-w/(2*z))));
+ topY=Math.max(0,Math.min(h-h/z,Math.round(cy-h/(2*z))));
+ view.imageSmoothingEnabled=false;view.drawImage(back,left,topY,w/z,h/z,0,0,w,h);
+ document.querySelectorAll('[data-z]').forEach(b=>b.setAttribute('aria-pressed',z==+b.dataset.z));
+}
+function pos(e){
+ const b=$('main').getBoundingClientRect();
+ return [Math.min(w-1,Math.max(0,Math.floor(left+(e.clientX-b.left)*w/(z*b.width)))),Math.min(h-1,Math.max(0,Math.floor(topY+(e.clientY-b.top)*h/(z*b.height))))];
+}
+$('main').onpointermove=e=>{if(!raw)return;let [x,y]=pos(e);$('pixel').textContent='('+x+', '+y+') · '+[0,1,2,3].map(k=>r.slots[k]+' '+labels[label(4*(w*y+x),k)]).join('  ·  ')};
+$('main').onclick=e=>{[cx,cy]=pos(e);z=Math.min(8,z*2);zoom()};
+$('modes').onclick=e=>{let a=e.target.dataset;if(a.mode){mode=a.mode;draw()}if(a.z){z=+a.z;zoom()}};
+$('ranks').onclick=e=>{let a=e.target.closest('button');if(a){active=+a.dataset.pick;if(mode=='image')mode='overlay';draw()}};
+$('hubs').onclick=e=>{let a=e.target.dataset;if(a.hub!==undefined){[cx,cy]=r.centers[+a.hub];z=8;mode='diff';draw()}};
+load();
+</script></body></html>

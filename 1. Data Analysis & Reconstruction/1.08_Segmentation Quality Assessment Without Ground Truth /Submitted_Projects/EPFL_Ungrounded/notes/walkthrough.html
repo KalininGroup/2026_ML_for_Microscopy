@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What we actually built</title>
+<meta name="claude:search" content="An illustrated walkthrough of a segmentation quality-scoring project for microscopy: the three datasets, the rules, the hand-made image checks, the damage test, and how a small gradient-boosted model is trained on deliberately broken copies instead of ground truth. Pathway-style diagrams with feedback loops show the training loop and the research loop. Reads like a lab explainer poster that sits next to a pipeline data-flow map.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--ink:light-dark(#1a1817,#f3e9e4);--soft:light-dark(#6b5f5a,#b7a9a2);--card:light-dark(#fff4f0,#261d19);--teal:light-dark(#0d7680,#4fb3bb);--claret:light-dark(#990f3d,#e8648f);--amber:light-dark(#9a5b00,#e0a64a);--line:light-dark(#d9bdb4,#4a3a33);--g0:light-dark(#2a2422,#0b0807);--g1:light-dark(#cfc4bf,#4b413c);--g2:light-dark(#8e837e,#7c706a);--g3:light-dark(#fbf7f5,#ece4e0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Libre Franklin",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-inline:max(5vw,16px)}
+.alt{background:var(--card)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;font-weight:800;margin:0 0 14px;max-width:24ch}
+h2{font-size:clamp(24px,3vw,32px);line-height:1.1;font-weight:800;margin:0 0 10px;max-width:34ch}
+h3{font-size:19px;line-height:1.25;margin:22px 0 6px}
+p{max-width:70ch;margin:0 0 12px}
+.lede{font-size:18px}
+.soft{color:var(--soft)}
+nav.scroll{display:flex;gap:8px 18px;white-space:nowrap;font-size:14px;margin-top:18px;padding-bottom:4px}
+nav a{color:var(--ink)}
+.scroll{overflow-x:auto}
+figure{margin:18px 0 0}
+figcaption{font-size:14px;color:var(--soft);margin-top:8px;max-width:80ch}
+.dg{display:block;width:100%;height:auto}
+.wide{min-width:760px}
+.dg text{font-family:"Libre Franklin",system-ui,sans-serif;font-size:13px;fill:var(--ink)}
+.dg .s{fill:var(--soft)}
+.dg .h{font-weight:700}
+.dg .ct{fill:var(--claret)}
+.dg .tt{fill:var(--teal)}
+.dg .lt2{fill:var(--g3)}
+.dg .b{fill:var(--card);stroke:var(--line);stroke-width:1.5}
+.alt .dg .b{fill:var(--bg)}
+.dg .bt{fill:var(--card);stroke:var(--teal);stroke-width:2}
+.alt .dg .bt{fill:var(--bg)}
+.dg .ba{fill:var(--card);stroke:var(--amber);stroke-width:2}
+.dg .bc{fill:none;stroke:var(--claret);stroke-width:2;stroke-dasharray:6 4}
+.dg .ln{stroke:var(--ink);stroke-width:1.6;fill:none}
+.dg .lc{stroke:var(--claret);stroke-width:2;fill:none}
+.dg .ld{stroke:var(--claret);stroke-width:2;fill:none;stroke-dasharray:3 4}
+.dg .lte{stroke:var(--teal);stroke-width:2;fill:none}
+.dg .fi{fill:var(--ink)}.dg .fc{fill:var(--claret)}.dg .ftl{fill:var(--teal)}
+.dg .tc{stroke:var(--claret);stroke-width:2.5}
+.dg .g0{fill:var(--g0)}.dg .g1{fill:var(--g1)}.dg .g2{fill:var(--g2)}.dg .g3{fill:var(--g3)}
+.dg .w0{stroke:var(--g0);fill:none}
+.trio{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:22px;margin-top:18px}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:22px;margin-top:18px}
+.panel{background:var(--card);border-radius:8px;padding:16px 18px}
+.alt .panel{background:var(--bg)}
+.panel h3{margin-top:4px}
+.panel ul{margin:8px 0 0;padding-left:18px;font-size:15px}
+.panel li{margin-bottom:4px}
+.who{font-size:13px;font-weight:600;color:var(--teal);margin:0}
+.who.s{color:var(--amber)}
+.rules{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:22px;margin-top:16px}
+.rules div{border-top:3px solid var(--claret);padding-top:10px}
+.rules b{display:block;font-size:20px;line-height:1.2;margin-bottom:6px}
+.rules p{font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px;margin-top:10px}
+th,td{text-align:left;padding:7px 10px 7px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--soft);font-weight:600}
+td:first-child{white-space:nowrap}
+code{font-size:.92em;overflow-wrap:anywhere}
+.bars{display:grid;gap:8px;margin-top:12px;max-width:900px}
+.br{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr) 130px;gap:10px;align-items:center;font-size:14px}
+.trk{height:22px;position:relative;border-left:1px solid var(--line)}
+.trk i{position:absolute;left:0;height:9px;border-radius:0 4px 4px 0}
+.trk i.a{top:1px;background:var(--teal)}.trk i.b{top:12px;background:var(--amber)}
+.trk i.one{top:6px;height:10px;background:var(--teal)}
+.fail{color:var(--claret);font-weight:700}
+.trk .m{position:absolute;top:-3px;bottom:-3px;border-left:2px dashed var(--soft)}
+.br span:last-child{font-variant-numeric:tabular-nums}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;margin-top:10px}
+.legend i{display:inline-block;width:18px;height:9px;border-radius:2px;margin-right:6px;vertical-align:middle}
+.big{display:flex;flex-wrap:wrap;gap:12px 40px;margin:14px 0 4px}
+.big div{font-size:15px;max-width:22ch}.big b{display:block;font-size:44px;line-height:1.05;font-weight:800}
+.big .a b{color:var(--teal)}.big .c b{color:var(--claret)}
+.steps{margin:10px 0 0;padding-left:20px}
+.steps li{margin-bottom:6px}
+.qs{padding-left:20px}
+.qs li{margin-bottom:10px;max-width:80ch}
+.foot{font-size:14px;color:var(--soft)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--soft)}.stack td:empty{display:none}.br{grid-template-columns:minmax(0,1fr) 120px}.br .trk{grid-column:1/-1;grid-row:2}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<section class="band" id="top">
+<div class="wrap">
+<h1>What we actually built: a reviewer that never sees the answer sheet</h1>
+<p class="lede">For every image we have several candidate segmentations, and we have to say which one is best without the ground truth. Our answer has two steps. First, a set of checks turns one image and one label into numbers that a correct label should score well on. Then those numbers are weighed into one score. sam weighs them equally. max trains the weights on copies of our own labels that we broke on purpose, because there is no ground truth to train on.</p>
+<figure class="scroll">
+<svg class="dg wide" viewBox="0 0 1000 360" role="img" aria-label="One label and its image go through several checks, the numbers are combined into one score, and the score ranks the label inside its volume. The ground truth and the other labels of the same image are blocked from the score; the ground truth is only used once at the end to check the result.">
+<defs>
+<marker id="h_a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="fi"/></marker>
+<marker id="h_c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="fc"/></marker>
+<marker id="h_t" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="9" markerHeight="9" orient="auto"><path d="M5,0V10" class="tc"/></marker>
+</defs>
+<text x="75" y="30" text-anchor="middle" class="s">input</text>
+<text x="305" y="30" text-anchor="middle" class="s">checks (features)</text>
+<text x="555" y="30" text-anchor="middle" class="s">combine</text>
+<text x="880" y="30" text-anchor="middle" class="s">output</text>
+<rect x="20" y="50" width="110" height="84" rx="6" class="g1"/>
+<circle cx="50" cy="80" r="14" class="w0" stroke-width="4"/><circle cx="95" cy="72" r="12" class="w0" stroke-width="4"/><circle cx="80" cy="112" r="13" class="w0" stroke-width="4"/>
+<text x="75" y="152" text-anchor="middle">the image</text>
+<rect x="20" y="170" width="110" height="84" rx="6" class="b"/>
+<circle cx="50" cy="200" r="14" class="lte" stroke-width="3"/><circle cx="95" cy="192" r="12" class="lte" stroke-width="3"/><path d="M68,236 a13,13 0 0 1 24,-8" class="lte" stroke-width="3"/>
+<text x="75" y="272" text-anchor="middle">one label</text>
+<path d="M130,92H170V212H130M170,152H198" class="ln" marker-end="url(#h_a)"/>
+<g>
+<rect x="205" y="62" width="200" height="36" rx="18" class="b"/><text x="305" y="85" text-anchor="middle">boundary on an image edge?</text>
+<rect x="205" y="108" width="200" height="36" rx="18" class="b"/><text x="305" y="131" text-anchor="middle">label on dark membrane?</text>
+<rect x="205" y="154" width="200" height="36" rx="18" class="b"/><text x="305" y="177" text-anchor="middle">layers in the right order?</text>
+<rect x="205" y="200" width="200" height="36" rx="18" class="b"/><text x="305" y="223" text-anchor="middle">specks, holes, fragments?</text>
+</g>
+<text x="305" y="256" text-anchor="middle" class="s">8 to 66 numbers per label</text>
+<path d="M405,80L428,150M405,126L428,150M405,172L428,150M405,218L428,150" class="ln"/>
+<path d="M428,150H456" class="ln" marker-end="url(#h_a)"/>
+<rect x="460" y="70" width="190" height="152" rx="8" class="bt"/>
+<rect x="475" y="96" width="160" height="44" rx="5" class="b"/><text x="555" y="115" text-anchor="middle">equal weights</text><text x="555" y="131" text-anchor="middle" class="s">sam, 3D</text>
+<text x="555" y="157" text-anchor="middle" class="s">or</text>
+<rect x="475" y="166" width="160" height="44" rx="5" class="b"/><text x="555" y="185" text-anchor="middle">weights learned from</text><text x="555" y="201" text-anchor="middle">broken copies (max)</text>
+<path d="M650,146H696" class="ln" marker-end="url(#h_a)"/>
+<circle cx="733" cy="146" r="32" class="bt"/><text x="733" y="151" text-anchor="middle" class="h">0.93</text><text x="733" y="196" text-anchor="middle" class="s">one score</text>
+<path d="M765,146H796" class="ln" marker-end="url(#h_a)"/>
+<rect x="800" y="96" width="185" height="100" rx="8" class="b"/>
+<text x="892" y="124" text-anchor="middle">rank inside its volume</text><text x="892" y="141" text-anchor="middle" class="s">cryo-ET, placenta</text>
+<text x="892" y="166" text-anchor="middle">pick the best of 4</text><text x="892" y="183" text-anchor="middle" class="s">FIB-SEM</text>
+<rect x="205" y="290" width="200" height="54" rx="8" class="bc"/>
+<text x="305" y="312" text-anchor="middle" class="ct">the other labels of this image</text><text x="305" y="331" text-anchor="middle" class="ct">never compared: no voting</text>
+<path d="M305,290V266" class="lc" marker-end="url(#h_t)"/>
+<rect x="460" y="290" width="190" height="54" rx="8" class="bc"/>
+<text x="555" y="312" text-anchor="middle" class="ct">ground truth, key.csv</text><text x="555" y="331" text-anchor="middle" class="ct">never sets a weight</text>
+<path d="M555,290V230" class="lc" marker-end="url(#h_t)"/>
+<path d="M650,317H892V204" class="ld" marker-end="url(#h_c)"/>
+<text x="770" y="309" text-anchor="middle" class="ct">checked once, at the very end</text>
+</svg>
+<figcaption>One label's path. A pointed arrow means "feeds into"; a flat bar means "is blocked from", as in a pathway diagram. Nothing from the ground truth or from the other labels of the same image reaches the score.</figcaption>
+</figure>
+<nav class="scroll" aria-label="Sections"><a href="#data">The three datasets</a><a href="#rules">The three rules</a><a href="#features">Step 1: checks</a><a href="#damage">Step 2: damage test</a><a href="#combine">Step 3: one score</a><a href="#fit">What the model is fitted on</a><a href="#loops">The loops we ran</a><a href="#results">What came out</a><a href="#who">Who did what</a><a href="#questions">Questions to settle</a></nav>
+</div>
+</section>
+
+<section class="band alt" id="data">
+<div class="wrap">
+<h2>The same question, asked of three very different images</h2>
+<p>Each dataset gives an image, several predicted labels for it, and ground truth for only a few images. The job is always to order the labels from best to worst, using the image and each label on its own.</p>
+<div class="trio">
+<div class="panel">
+<svg class="dg" viewBox="0 0 260 170" role="img" aria-label="FIB-SEM lamella layout: a dark vacuum window, bridged by a grey lamella with a bright GIS strip under it, background on both sides, a crack in the lamella.">
+<rect width="260" height="170" rx="6" class="g1"/>
+<rect x="80" y="0" width="100" height="170" class="g0"/>
+<rect x="80" y="62" width="100" height="34" class="g2"/>
+<rect x="80" y="96" width="100" height="8" class="g3"/>
+<path d="M112,68l10,7l-6,8l12,6" stroke="var(--g0)" stroke-width="3" fill="none"/>
+<text x="130" y="32" text-anchor="middle" class="lt2">vacuum</text>
+<text x="130" y="140" text-anchor="middle" class="lt2">vacuum</text>
+<path d="M180,100L196,116" class="ln"/><text x="199" y="128">GIS</text>
+<path d="M128,80L196,66" class="ln"/><text x="199" y="62">crack</text>
+<text x="40" y="84" text-anchor="middle">lamella</text><path d="M66,80H92" class="ln"/>
+<text x="40" y="160" text-anchor="middle" class="s">background</text>
+</svg>
+<h3>FIB-SEM lamellae, 2D</h3>
+<ul>
+<li>169 images, 4 labels each (slots A to D). One label was proofread by a person, three come from models 1 to 3.</li>
+<li>Five classes: background, GIS (the platinum layer), lamella, cracks, vacuum.</li>
+<li>The four labels differ on about 0.5% of pixels, mostly thin lines on class boundaries and crack blobs.</li>
+<li>Goal: pick the proofread label (chance is 25%). This is the only part scored on a hidden set: 169 new images.</li>
+</ul>
+</div>
+<div class="panel">
+<svg class="dg" viewBox="0 0 260 170" role="img" aria-label="Cryo-ET slice: vesicles appear as dark rings; the label is a ring drawn on the dark wall.">
+<rect width="260" height="170" rx="6" class="g1"/>
+<circle cx="60" cy="58" r="24" class="w0" stroke-width="6"/><circle cx="60" cy="58" r="24" class="lte" stroke-width="2.5"/>
+<circle cx="130" cy="100" r="22" class="w0" stroke-width="6"/><circle cx="130" cy="100" r="22" class="lte" stroke-width="2.5" stroke-dasharray="95 43"/>
+<circle cx="205" cy="55" r="21" class="w0" stroke-width="6"/>
+<circle cx="205" cy="128" r="20" class="w0" stroke-width="6"/><circle cx="205" cy="128" r="20" class="lte" stroke-width="2.5"/>
+<text x="16" y="114">dark wall</text><path d="M52,104L60,84" class="ln"/>
+<text x="16" y="150" class="tt">label = a ring</text><path d="M80,142L110,116" class="lte"/>
+</svg>
+<h3>Cryo-ET synaptic vesicles, 3D</h3>
+<ul>
+<li>47 tomograms, 8 predictions each (376). Only 5 tomograms have ground truth.</li>
+<li>A vesicle is a hollow ring, about 29 voxels (46 nm) across. Its wall is a dark line 4 to 5 voxels thick.</li>
+<li>The ground truth is itself a model output, filtered by roundness and size, so it misses some real vesicles.</li>
+<li>Goal: rank the 8 predictions inside each tomogram.</li>
+</ul>
+</div>
+<div class="panel">
+<svg class="dg" viewBox="0 0 260 170" role="img" aria-label="Placenta slice: grey villous tissue shapes on a lighter background; the label outlines the tissue, one outline is shifted off its edge.">
+<rect width="260" height="170" rx="6" class="g3"/>
+<path d="M20,40c20,-30 70,-20 75,10s-20,50 -45,45s-45,-25 -30,-55z" class="g2"/>
+<path d="M120,110c10,-40 70,-50 95,-20s5,65 -40,60s-60,0 -55,-40z" class="g2"/>
+<path d="M150,30c15,-15 45,-10 45,8s-25,25 -40,18s-15,-14 -5,-26z" class="g2"/>
+<path d="M20,40c20,-30 70,-20 75,10s-20,50 -45,45s-45,-25 -30,-55z" class="lte" stroke-width="2.5"/>
+<path d="M120,110c10,-40 70,-50 95,-20s5,65 -40,60s-60,0 -55,-40z" class="lte" stroke-width="2.5"/>
+<path d="M162,38c15,-15 45,-10 45,8s-25,25 -40,18s-15,-14 -5,-26z" class="lte" stroke-width="2.5" stroke-dasharray="5 3"/>
+<text x="16" y="128">villous tissue</text><path d="M50,116L50,90" class="ln"/>
+<text x="254" y="66" text-anchor="end" class="s">label off its edge</text>
+</svg>
+<h3>Placenta tissue, 3D</h3>
+<ul>
+<li>20 volumes of 512 x 512 x 512 voxels (537 MB each), 10 predictions each (200). Only 2 volumes have ground truth.</li>
+<li>Label 1 is villous tissue. Label 0 is the space between villi, preparation artefacts and non-tissue.</li>
+<li>Several predictions show blocky patch artefacts. The ground truth has some too.</li>
+<li>Goal: rank the 10 predictions inside each volume.</li>
+</ul>
+</div>
+</div>
+<p class="soft" style="margin-top:16px">The organisers confirmed that every 3D prediction is a worse version of the ground truth, made by synthetic damage or by a retrained model, and that they keep 90% of the 3D ground truth to judge us.</p>
+</div>
+</section>
+
+<section class="band" id="rules">
+<div class="wrap">
+<h2>Three rules shaped everything else</h2>
+<p>Most of the odd-looking choices in the repo follow from these. They are why there is no usual "train on the truth" step anywhere.</p>
+<div class="rules">
+<div><b>No ground truth and no key.csv in any weight or choice</b><p>With 5 cryo-ET and 2 placenta truth volumes, tuning on them fits how those few were damaged. On FIB-SEM the key teaches the wrong thing: sam's random forest trained on it picked the proofread label 82% of the time, but class areas alone gave 74%. It was recognising the three models, not judging quality. With one model hidden from training it fell to 52-75% (chance 33% there). So truth and key are run once, at the end, and nothing is tuned after.</p></div>
+<div><b>No agreement between predictions</b><p>Voting the labels together rebuilds the truth very well (Dice 0.95-0.99), but the organisers called it "at odds with the purpose": a lab has a few models of mixed quality and needs a measure for each. It also fails where it is scored: on FIB-SEM, "agrees most with the other three" picks the proofread label 28-36% of the time in our tests, against 25% by chance.</p></div>
+<div><b>One image and one label at a time, then frozen</b><p>The contract is <code>score(image, label) -&gt; float</code>. A score may not depend on which other labels happen to be in the set. Once fitted, the model is frozen, so it runs unchanged on the 169 hidden FIB-SEM images.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="features">
+<div class="wrap">
+<h2>Step 1: checks that read the image under the label</h2>
+<p>A feature is one question that a correct label should answer well, measured with the image. Each one needs a reason in the image ("a vesicle wall is dark") rather than a correlation found in the data. By convention, higher is always better, and a feature that does not apply gives NaN.</p>
+
+<div class="pair">
+<figure class="panel" style="margin:0">
+<svg class="dg" viewBox="0 0 520 210" role="img" aria-label="Edge score: the grey level changes steeply where a correct boundary sits and is flat eight voxels away, so their ratio is well above one.">
+<defs><marker id="e_a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="fi"/></marker></defs>
+<text x="40" y="22" class="s">grey level along a line that crosses the label boundary</text>
+<path d="M40,170H500" class="ln"/>
+<path d="M40,55H190C225,55 245,145 285,145H500" stroke="var(--g2)" stroke-width="4" fill="none"/>
+<text x="90" y="48">tissue</text><text x="500" y="137" text-anchor="end">space between villi</text>
+<path d="M238,40V170" class="lte" stroke-width="3"/>
+<text x="232" y="190" text-anchor="end" class="tt">label boundary</text>
+<path d="M372,40V170" class="lte" stroke-dasharray="5 4"/>
+<text x="400" y="190" text-anchor="middle" class="tt">same boundary, moved 8 voxels</text>
+<path d="M252,70L252,128" class="ln" marker-start="url(#e_a)" marker-end="url(#e_a)"/><text x="260" y="103">steep</text>
+<text x="380" y="160" class="s">flat</text>
+</svg>
+<figcaption><b>edge</b> = how steep the grey level is on the label's boundary, divided by how steep it is on the same boundary moved 8 voxels. A ratio well above 1 means the label sits on a real edge. sam built it for placenta (T004); max reused it in 2D for each pair of FIB-SEM classes (check 6).</figcaption>
+</figure>
+<figure class="panel" style="margin:0">
+<svg class="dg" viewBox="0 0 520 210" role="img" aria-label="Cryo-ET features drawn on vesicles: a cut arc lowers completeness, a thin label lowers thickness, voxels off the wall lower precision, and a ring with no label lowers vesicle recall.">
+<rect width="520" height="210" rx="6" class="g1"/>
+<circle cx="140" cy="110" r="55" class="w0" stroke-width="10"/>
+<circle cx="140" cy="110" r="55" class="lte" stroke-width="4" stroke-dasharray="260 86"/>
+<circle cx="122" cy="122" r="7" class="ftl"/>
+<circle cx="380" cy="105" r="45" class="w0" stroke-width="9"/>
+<text x="196" y="46">cut arc: completeness</text><path d="M194,50L182,68" class="ln"/>
+<text x="10" y="22">label thinner than the wall: thickness</text><path d="M70,28L100,70" class="ln"/>
+<text x="140" y="196" text-anchor="middle">voxels off the wall: precision</text><path d="M124,132L134,180" class="ln"/>
+<text x="380" y="180" text-anchor="middle">ring with no label: vesicle_recall</text>
+</svg>
+<figcaption>The four cryo-ET features. <b>precision</b> (T006) asks how much of the label lies on dark wall. <b>completeness</b>, <b>thickness</b> and <b>vesicle_recall</b> (T008) fit a circle to each labelled object in each slice, then check the wall along it. vesicle_recall searches the image for rings with a ring template, without looking at the label, then asks how many of them carry a label.</figcaption>
+</figure>
+</div>
+
+<h3>Every feature, by dataset</h3>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>dataset</th><th>feature</th><th>the question it asks</th><th>made in</th></tr></thead>
+<tbody>
+<tr><td>cryo-ET</td><td><code>precision</code></td><td>Is the label on dark wall? The only feature that sees added voxels and merged vesicles that fail the circle fit.</td><td>sam, T006</td></tr>
+<tr><td>cryo-ET</td><td><code>completeness</code>, <code>thickness</code></td><td>Along each fitted circle, is the dark wall labelled all the way round, and across its full width?</td><td>sam, T008</td></tr>
+<tr><td>cryo-ET</td><td><code>vesicle_recall</code></td><td>Of the strong rings the image shows, how many have a label?</td><td>sam, T008</td></tr>
+<tr><td>placenta</td><td><code>edge</code></td><td>Does the boundary sit on an image edge? This is sam's whole placenta score.</td><td>sam, T004</td></tr>
+<tr><td>placenta</td><td><code>texture_ratio</code></td><td>Is the tissue more textured than the background? Only a warning: it failed the damage test (next step).</td><td>sam, T004</td></tr>
+<tr><td>FIB-SEM</td><td>checks 1 to 4</td><td>From the label alone, is the layout possible? 1: no crack touches background. 2: no crack outside the lamella. 3: no stray pieces of lamella, GIS or vacuum. 4: reading each column, the classes come in the order vacuum, lamella, GIS, vacuum.</td><td>max, T011</td></tr>
+<tr><td>FIB-SEM</td><td>checks 5 and 6</td><td>With the image: 5: does each class look like itself (grey level and texture), or would a pixel fit another class better? 6: do class boundaries sit on edges (the edge score above)?</td><td>max, T011</td></tr>
+<tr><td>all three</td><td>structure counts</td><td>How many pieces, tiny fragments and holes? They catch speckle noise but do not rank alone, so they act as flags.</td><td>max, T009</td></tr>
+<tr><td>all three</td><td><code>ctx_</code> columns</td><td>Not quality: size, contrast, noise, pixel size, bit depth. They describe the case, so the model can learn that a check matters more on small objects or noisy images.</td><td>max, T011, T015</td></tr>
+</tbody>
+</table>
+</div>
+<p class="soft" style="margin-top:12px">Per label: FIB-SEM 66 quality features and 30 context columns, cryo-ET 11 and 5, placenta 8 and 6. FIB-SEM checks also give a map of the pixels they flag. These are the error maps (676 of them) and the ranked review list (19,153 regions).</p>
+</div>
+</section>
+
+<section class="band" id="damage">
+<div class="wrap">
+<h2>Step 2: the damage test, a feature must drop when we break the label</h2>
+<p>This is how a feature is judged without the truth. Take any prediction, break it in a known way (grow it, shrink it, cut a patch, add a blob, sprinkle speckle, slide it sideways), and recompute the feature. A good feature drops. One that stays put is blind to that error, and one that rises is dangerous. The pass rule was fixed before the run: it must drop in at least 80% of the broken copies.</p>
+<h3>Placenta, strong damage, share of copies where the feature dropped (T004, 36 predictions)</h3>
+<p class="soft" style="margin:6px 0 0;font-size:15px">Two features, so two bars per damage: edge on top, texture ratio below. The numbers on the right read edge / texture.</p>
+<div class="legend"><span><i style="background:var(--teal)"></i>edge</span><span><i style="background:var(--amber)"></i>texture ratio</span><span><i style="border-left:2px dashed var(--soft);width:2px;height:14px"></i>80% pass line</span><span><b class="fail">fail</b>&nbsp;under 80%: the feature misses this damage too often</span></div>
+<div class="bars" id="dmg"></div>
+<p style="margin-top:14px">The edge feature passes all six damages. Texture fails three, and when the mask is too large it moves the wrong way, rising by 38% (median). Averaging the two would have rewarded masks that are too large, so sam made <code>edge</code> the placenta score and kept texture as a warning. The cryo-ET features passed the same kind of test in T010, and every FIB-SEM damage lowers at least one FIB-SEM feature (T011).</p>
+</div>
+</section>
+
+<section class="band alt" id="combine">
+<div class="wrap">
+<h2>Step 3: many numbers into one score, two ways side by side</h2>
+<div class="pair">
+<div class="panel">
+<p class="who s">sam, T010, 3D</p>
+<h3>Equal weights: nothing is fitted</h3>
+<ol class="steps">
+<li>Take the kept features of one prediction (cryo-ET: precision, completeness, thickness, vesicle recall; placenta: edge alone).</li>
+<li>Multiply them and take the n-th root (the geometric mean). A feature near 0 drags the whole score down.</li>
+<li>That number is the score. No training, so no way to overfit.</li>
+</ol>
+<p style="margin-top:10px;font-size:15px">sam also tried weights learned from 840 broken copies (precision 0.43, completeness 0.23, thickness 0.20, recall 0.14). On the 5 truth tomograms they ranked worse than equal weights: rank correlation with Dice 0.37 against 0.67. The weights were stable, but only as good as the damage we invented. Our own copies start from predictions that are already damaged, so adding voxels can repair them while the fit counts it as an error.</p>
+</div>
+<div class="panel">
+<p class="who">max, T013, all three datasets</p>
+<h3>Learned weights: a small model trained on broken copies</h3>
+<ol class="steps">
+<li>For every prediction, make copies: some broken (target 0), some only with a changed image (target 1). The original counts as target 1.</li>
+<li>Train a classifier to tell "untouched" from "broken" using the features and context columns.</li>
+<li>The score is the model's probability of "untouched". The model is frozen and scores one row at a time.</li>
+</ol>
+<p style="margin-top:10px;font-size:15px">Why bother: weights can change with the case (texture may matter for small objects only), and features can act together. On FIB-SEM a plain mean does not work, because the features there are penalties at or below 0. Its equal-weight baseline is <code>EqualRank</code> instead: the mean percentile of each feature among our predictions.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="fit">
+<div class="wrap">
+<h2>What the model is fitted on: training data we make ourselves</h2>
+<p>In usual supervised learning, X is the features and y is the truth. We have no y, so we manufacture one. We take each of our predictions as "as good as it gets" and break copies of it in known ways. The model learns what breaking does to the features. That is the whole trick, and also its weak point: the model can only learn the kinds of breakage we thought of.</p>
+<figure class="scroll">
+<svg class="dg wide" viewBox="0 0 1000 300" role="img" aria-label="One original prediction fans out into four kinds of copies: label damaged, label shifted, label on another image (all target 0), and image changed with the label kept (target 1). Each copy becomes one row of features, context columns and a target.">
+<defs><marker id="f_a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="fi"/></marker></defs>
+<rect x="20" y="108" width="130" height="84" rx="6" class="bt"/>
+<circle cx="60" cy="140" r="15" class="lte" stroke-width="3"/><circle cx="108" cy="160" r="13" class="lte" stroke-width="3"/>
+<text x="85" y="212" text-anchor="middle">original prediction</text><text x="85" y="230" text-anchor="middle" class="tt">target 1</text>
+<path d="M150,150C190,150 190,42 226,42M150,150C190,150 190,110 226,110M150,150C190,150 190,178 226,178M150,150C190,150 190,246 226,246" class="ln" marker-end="url(#f_a)"/>
+<g>
+<rect x="230" y="14" width="330" height="56" rx="6" class="b"/><text x="246" y="37" class="h">label damaged</text><text x="246" y="57" class="s">grow, shrink, remove, blob, speckle, swap class, merge</text>
+<rect x="230" y="82" width="330" height="56" rx="6" class="b"/><text x="246" y="105" class="h">label shifted or turned</text><text x="246" y="125" class="s">a few pixels off the image it belongs to</text>
+<rect x="230" y="150" width="330" height="56" rx="6" class="b"/><text x="246" y="173" class="h">label put on another image</text><text x="246" y="193" class="s">well formed, but not this image's label</text>
+<rect x="230" y="218" width="330" height="56" rx="6" class="b"/><text x="246" y="241" class="h">image changed, label kept</text><text x="246" y="261" class="s">noise, blur, contrast, slow drift: not an error</text>
+</g>
+<g><circle cx="584" cy="42" r="15" class="fc"/><text x="584" y="47" text-anchor="middle" class="lt2 h">0</text>
+<circle cx="584" cy="110" r="15" class="fc"/><text x="584" y="115" text-anchor="middle" class="lt2 h">0</text>
+<circle cx="584" cy="178" r="15" class="fc"/><text x="584" y="183" text-anchor="middle" class="lt2 h">0</text>
+<circle cx="584" cy="246" r="15" class="ftl"/><text x="584" y="251" text-anchor="middle" class="lt2 h">1</text></g>
+<path d="M604,150H636" class="ln" marker-end="url(#f_a)"/>
+<text x="815" y="30" text-anchor="middle" class="s">one row per copy</text>
+<g id="rows"></g>
+<text x="815" y="290" text-anchor="middle" class="s">"X" is the feature columns, "y" is the target</text>
+</svg>
+<figcaption>The four kinds of copy. The changed-image copies keep target 1 on purpose: they teach the model to ignore changes that are not errors. A well-formed label put on the wrong image is the hardest test, because nothing in it was damaged, so only checks that read the image can catch it.</figcaption>
+</figure>
+
+<div class="big">
+<div class="a"><b>17,159</b>FIB-SEM rows from 676 labels, in 74 look-alike groups</div>
+<div class="a"><b>19,082</b>cryo-ET rows from 376 predictions, in 47 tomograms</div>
+<div class="a"><b>7,656</b>placenta rows from 200 predictions, in 20 volumes</div>
+</div>
+<p class="soft">Per FIB-SEM label: 16 damaged labels and 4 shifted ones, plus, per image, 4 changed images and 12 labels from other images. Mostly mild damage, 3 in 4, because real model errors are mild. Making the copies took 33 min (placenta), 1.7 h (FIB-SEM) and 3.7 h (cryo-ET).</p>
+
+<div class="pair" style="margin-top:26px">
+<figure class="panel" style="margin:0">
+<svg class="dg" viewBox="0 0 520 370" role="img" aria-label="The training loop of gradient boosting: start with a score for every row, measure how wrong each row is, fit a tree two questions deep to those errors, add a small step of that tree to the score, and repeat 200 times.">
+<defs><marker id="b_a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="fi"/></marker></defs>
+<rect x="170" y="32" width="180" height="54" rx="8" class="bt"/><text x="260" y="55" text-anchor="middle" class="h">score of every row</text><text x="260" y="74" text-anchor="middle" class="s">starts at the average</text>
+<rect x="320" y="158" width="190" height="54" rx="8" class="b"/><text x="415" y="181" text-anchor="middle" class="h">how wrong is each row?</text><text x="415" y="200" text-anchor="middle" class="s">gradient of the log loss</text>
+<rect x="170" y="284" width="180" height="54" rx="8" class="b"/><text x="260" y="307" text-anchor="middle" class="h">fit one small tree</text><text x="260" y="326" text-anchor="middle" class="s">2 questions deep, to the errors</text>
+<rect x="10" y="158" width="190" height="54" rx="8" class="b"/><text x="105" y="181" text-anchor="middle" class="h">add 0.05 x that tree</text><text x="105" y="200" text-anchor="middle" class="s">a small step, like a learning rate</text>
+<path d="M350,59Q415,59 415,154" class="ln" marker-end="url(#b_a)"/>
+<path d="M415,212Q415,311 354,311" class="ln" marker-end="url(#b_a)"/>
+<path d="M170,311Q105,311 105,216" class="ln" marker-end="url(#b_a)"/>
+<path d="M105,158Q105,59 166,59" class="ln" marker-end="url(#b_a)"/>
+<text x="260" y="180" text-anchor="middle" class="h">repeat</text><text x="260" y="198" text-anchor="middle" class="h">200 times</text>
+</svg>
+<figcaption>The inner loop: gradient boosting, the model inside <code>combine.py</code> (scikit-learn <code>HistGradientBoostingClassifier</code>). It is gradient descent, but each step adds a tiny decision tree instead of nudging a weight. Settings: depth 2, at most 6 leaves, learning rate 0.05, 200 trees, at least 20 rows per leaf, classes balanced. They were picked, not tuned.</figcaption>
+</figure>
+<div class="panel">
+<h3>Two guard rails inside the model</h3>
+<p><b>Monotone on quality features.</b> The model is forbidden to lower the score when a quality feature gets better (<code>monotonic_cst=+1</code>). So it can learn how much a check matters, but never that a worse value is good. The <code>ctx_</code> columns have no such rule: they only decide which checks matter where.</p>
+<p><b>Shallow trees.</b> A deep model would learn the fingerprints our damage functions leave, for example "a crack blob always lands in vacuum", instead of the quality of the label. Two questions per tree keep it coarse.</p>
+<p><b>What the score means.</b> It is the probability that this label looks like one of our untouched predictions rather than a copy we broke. It is not "probability of being correct". Our predictions are themselves imperfect, so the score ranks labels by how much they look broken.</p>
+</div>
+</div>
+
+<h3>Train, validation and test, mapped onto what we did</h3>
+<figure class="scroll">
+<svg class="dg wide" viewBox="0 0 1000 260" role="img" aria-label="Validation: whole groups are held out, with every copy staying in its original's group; one damage kind can be held out to test unseen errors; the ground truth is a test run once at the end and has not been run for the combiner; the final model is fitted on all copies and frozen.">
+<defs><marker id="v_a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="fi"/></marker></defs>
+<text x="20" y="24" class="h">held-out groups (validation)</text>
+<text x="20" y="42" class="s">a group is a tomogram, a placenta volume, or a set of near-identical FIB-SEM images</text>
+<g id="grp"></g>
+<text x="20" y="138" class="h">leave one damage out (the honest exam)</text>
+<text x="20" y="156" class="s">train without one kind, test on that kind only</text>
+<g id="kinds"></g>
+<text x="20" y="232" class="h">freeze</text>
+<text x="80" y="232">refit on all copies, then score each label alone</text>
+<path d="M410,228H460" class="ln" marker-end="url(#v_a)"/>
+<text x="468" y="232">the 169 hidden FIB-SEM images, the 3D rankings</text>
+<rect x="760" y="60" width="220" height="110" rx="8" class="bc"/>
+<text x="870" y="88" text-anchor="middle" class="ct h">test: truth and key.csv</text>
+<text x="870" y="110" text-anchor="middle" class="ct">run once, at the end</text>
+<text x="870" y="130" text-anchor="middle" class="ct">nothing tuned after it</text>
+<text x="870" y="152" text-anchor="middle" class="ct">not yet run for the combiner</text>
+</svg>
+<figcaption>What matters is the number of independent groups, not rows: 17,159 copies of 74 groups carry the information of about 74 cases. So every copy stays in the same fold as its original, and whole groups are held out (teal = train, amber = held out). The leave-one-damage-out check is the one that shows whether the model learned "quality" or just "our damages".</figcaption>
+</figure>
+</div>
+</section>
+
+<section class="band alt" id="loops">
+<div class="wrap">
+<h2>The outer loop: how features got in, got demoted, or were dropped</h2>
+<p>The project ran as a feedback loop rather than a straight line. Each failed test fed back into which features are kept and where. These are the real cases from the task files.</p>
+<figure class="scroll">
+<svg class="dg wide" viewBox="0 0 1000 400" role="img" aria-label="Research loop: a reason in the image gives a feature; the damage test either passes it into the score or blocks it to warning, context or dropped; the score is checked on held-out copies; weak spots found there feed back into new reasons.">
+<defs>
+<marker id="o_a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="fi"/></marker>
+<marker id="o_g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" class="ftl"/></marker>
+<marker id="o_t" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="9" markerHeight="9" orient="auto"><path d="M5,0V10" class="tc"/></marker>
+</defs>
+<rect x="20" y="50" width="180" height="56" rx="8" class="b"/><text x="110" y="74" text-anchor="middle" class="h">a reason in the image</text><text x="110" y="93" text-anchor="middle" class="s">"a wall is dark"</text>
+<rect x="250" y="50" width="160" height="56" rx="8" class="b"/><text x="330" y="74" text-anchor="middle" class="h">a feature</text><text x="330" y="93" text-anchor="middle" class="s">higher is better</text>
+<rect x="460" y="50" width="170" height="56" rx="8" class="b"/><text x="545" y="74" text-anchor="middle" class="h">damage test</text><text x="545" y="93" text-anchor="middle" class="s">does it drop?</text>
+<rect x="720" y="50" width="200" height="56" rx="8" class="bt"/><text x="820" y="74" text-anchor="middle" class="h">into the score</text><text x="820" y="93" text-anchor="middle" class="s">equal weights or combiner</text>
+<rect x="720" y="270" width="200" height="56" rx="8" class="b"/><text x="820" y="294" text-anchor="middle" class="h">checks on held-out copies</text><text x="820" y="313" text-anchor="middle" class="s">and truth, once, at the end</text>
+<rect x="20" y="270" width="180" height="56" rx="8" class="ba"/><text x="110" y="294" text-anchor="middle" class="h">a weak spot</text><text x="110" y="313" text-anchor="middle" class="s">an error nobody sees</text>
+<rect x="460" y="176" width="170" height="50" rx="8" class="bc"/><text x="545" y="197" text-anchor="middle" class="ct h">warning, context</text><text x="545" y="215" text-anchor="middle" class="ct">or dropped</text>
+<path d="M200,78H246" class="ln" marker-end="url(#o_a)"/>
+<path d="M410,78H456" class="ln" marker-end="url(#o_a)"/>
+<path d="M630,78H716" class="lte" marker-end="url(#o_g)"/><text x="673" y="70" text-anchor="middle" class="tt h">+ drops</text>
+<path d="M545,106V172" class="lc" marker-end="url(#o_t)"/><text x="553" y="146" class="ct h">- blind, or rises</text>
+<path d="M820,106V266" class="ln" marker-end="url(#o_a)"/>
+<path d="M720,298H204" class="ln" marker-end="url(#o_a)"/>
+<path d="M110,270V110" class="ln" marker-end="url(#o_a)"/>
+<text x="452" y="186" text-anchor="end" class="ct">texture ratio rises on too-large masks: warning</text>
+<text x="452" y="204" text-anchor="end" class="ct">FIB-SEM lamella holes: moved to context</text>
+<text x="452" y="222" text-anchor="end" class="ct">vesicle shell model: dropped, 3 features kept</text>
+<text x="230" y="346">cryo-ET: merged and removed vesicles score like originals (0.52)</text>
+<text x="230" y="366">FIB-SEM: deleted cracks never caught (0.51); placenta: grown masks</text>
+<text x="230" y="386">slip through because frag_share rises when tissue is added</text>
+<text x="118" y="252" class="s">feeds back</text>
+</svg>
+<figcaption>The research loop, in pathway notation: "+" pushes the feature on, the flat bar stops it. The weak spots along the bottom are open, with no feature that sees them yet. The inner loop (boosting) sits inside the "into the score" box.</figcaption>
+</figure>
+</div>
+</section>
+
+<section class="band" id="results">
+<div class="wrap">
+<h2>What came out: the combiner catches the damage it has seen, much less the damage it has not</h2>
+<p>All numbers here come from held-out copies, not from the truth or the key. The measure is the share of broken copies that score below their own original: 0.5 is a coin flip, 1 means every broken copy scores lower. It says "this score notices breakage like ours", which is not yet "this score picks the proofread label".</p>
+<h3>Original above its broken copies, held-out groups</h3>
+<div class="legend"><span><i style="background:var(--teal)"></i>combiner</span><span><i style="background:var(--amber)"></i>equal ranks (no fitting)</span><span><i style="border-left:2px dashed var(--soft);width:2px;height:14px"></i>0.5 = coin flip</span></div>
+<div class="bars" id="r1"></div>
+<h3>Label damages: seen in training, then held out of training</h3>
+<div class="legend"><span><i style="background:var(--teal)"></i>damage kinds seen in training</span><span><i style="background:var(--amber)"></i>all label damage kinds held out</span></div>
+<div class="bars" id="r2"></div>
+<p style="margin-top:14px">The drop from teal to amber is the main risk named in the design: the model partly learns our damage functions rather than quality. Placenta holds up best (0.84 to 0.81). FIB-SEM falls the furthest. Held out one at a time, its worst cases reach chance: background inside the lamella 0.91 to 0.50, vacuum blob in the bulk 0.94 to 0.57.</p>
+
+<div class="pair" style="margin-top:20px">
+<div class="panel">
+<h3>Blind spots, even when seen in training</h3>
+<ul>
+<li>Cryo-ET: merged vesicles and removed vesicles score like originals (0.52). Dice hides these errors too (T003).</li>
+<li>FIB-SEM: deleted cracks are never caught (0.51). No check notices a missing crack.</li>
+<li>Placenta: a mask grown too large is the weak spot (0.67 seen, 0.53 held out). <code>frag_share</code> rises when tissue is added, and the monotone rule counts that as better.</li>
+<li>FIB-SEM: blurred copies score higher than their originals (by 0.23). Every blurred copy had target 1, so blur became a tell. This is a trace of our copies, probably harmless on real images.</li>
+</ul>
+</div>
+<div class="panel">
+<h3>What the scores rest on, and the FIB-SEM picks</h3>
+<ul>
+<li>FIB-SEM: <code>crack_outside_share</code> first (check 2), then edge checks between background and vacuum, and between lamella and GIS.</li>
+<li>Cryo-ET: <code>thickness</code>, then <code>precision</code>, then fragment share.</li>
+<li>Placenta: <code>edge</code>, then two context columns (image contrast, number of objects), then fragment share.</li>
+<li>FIB-SEM picks: A 44, B 48, C 34, D 43 of 169. In 89 images the best two labels are within 0.01 of each other. These are the first images to send to a person.</li>
+<li>The only truth numbers so far are sam's, for 3D equal weights: mean rank correlation with Dice 0.67 on cryo-ET, top pick right in 1 of 5 tomograms.</li>
+</ul>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band alt" id="who">
+<div class="wrap">
+<h2>Who did what</h2>
+<div class="pair">
+<div class="panel">
+<p class="who">max</p>
+<table>
+<tbody>
+<tr><td>T001, T003</td><td>First look at all three datasets. Design space: Dice hides missed and merged vesicles, so cryo-ET is also judged by vesicles (object F1).</td></tr>
+<tr><td>T007</td><td>Skeleton: load one volume at a time, feature table, <code>evaluate.py</code> for the final check.</td></tr>
+<tr><td>T009</td><td>Structure counts: pieces, fragments, holes. Flags, not a ranking.</td></tr>
+<tr><td>T011</td><td>FIB-SEM: loader, checks 1 to 6, the feature table, error maps and the review list.</td></tr>
+<tr><td>T015</td><td>The broken copies for all three datasets, and the table of which feature reacts to which change.</td></tr>
+<tr><td>T013</td><td>The combiner, its checks, the frozen models, scores, and FIB-SEM picks. Still open.</td></tr>
+</tbody>
+</table>
+</div>
+<div class="panel">
+<p class="who s">sam</p>
+<table>
+<tbody>
+<tr><td>early</td><td>Literature (vesicle size, lamella layout), consensus tests, and the 82% forest that showed the key teaches the three models rather than quality.</td></tr>
+<tr><td>T004</td><td>Placenta edge score, texture ratio, and the damage test that demoted texture to a warning.</td></tr>
+<tr><td>T006</td><td>Cryo-ET <code>precision</code>: normalising the image slice by slice, and the wall profile.</td></tr>
+<tr><td>T008</td><td>Vesicle circle fit: <code>completeness</code>, <code>thickness</code>, <code>vesicle_recall</code>. The full 3D shell model was dropped.</td></tr>
+<tr><td>T010</td><td>3D score as an equal-weight geometric mean, after learned weights lost on the truth check. Still open.</td></tr>
+</tbody>
+</table>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="questions">
+<div class="wrap">
+<h2>Questions to settle together before anything is reported</h2>
+<ol class="qs">
+<li><b>Combiner or equal weights, per dataset?</b> The combiner beats equal ranks on held-out copies everywhere (0.94-0.98 against 0.66-0.86). But sam's learned weights already lost to equal weights on the cryo-ET truth, and unseen damage drops FIB-SEM to 0.63.</li>
+<li><b>Fix the known gaps or name them?</b> Move placenta <code>frag_share</code> to context, add a feature for merged vesicles and one for missing cracks, or state them as limits in the write-up.</li>
+<li><b>Model size.</b> Depth 2 gives coarse scores and many near-ties. Try depth 3, judged only on held-out copies?</li>
+<li><b>Is the damage mix realistic?</b> It is the hidden prior of the whole method. Real model errors are mild, and mild speckle still flips 2% of a placenta volume.</li>
+<li><b>The key run.</b> When, and which numbers do we write down before we see it? Suggested: pick accuracy with its spread over look-alike groups, against chance (25%), agreement (28-36%), equal ranks, and sam's 82% as a reference only.</li>
+<li><b>Two deliverables with no task yet.</b> 3D error maps, and a review strategy: which image first (low best score, or best two nearly tied), then which region within it.</li>
+</ol>
+<p class="foot">Built from tasks/T001-T023, tasks/PLAN.md, notes/max_combining_draft.md, notes/max_T013_review.md, notes/sam.md, docs/ORGANISER_ANSWERS.md and the frozen models in results/max/combiner (release results-2026-12-17). Neither the truth nor the key has been run for the combiner. Companion page: notes/t013_dataflow.html.</p>
+</div>
+</section>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const dmg=[["tissue patches missing",100,94],["tissue patches added",97,81],["boundary moved in 6 voxels",100,100],["boundary moved out 6 voxels",86,3],["speckle",100,50],["mask shifted 12 voxels",94,67]];
+document.getElementById("dmg").innerHTML=dmg.map(([n,e,t])=>`<div class="br"><span>${esc(n)}</span><span class="trk"><i class="a" style="width:${e}%"></i><i class="b" style="width:${t}%"></i><span class="m" style="left:80%"></span></span><span>${e}%${e<80?' <b class="fail">fail</b>':''} / ${t}%${t<80?' <b class="fail">fail</b>':''}</span></div>`).join("");
+const r1=[["FIB-SEM",.98,.86],["cryo-ET",.96,.66],["placenta",.94,.67]];
+document.getElementById("r1").innerHTML=r1.map(([n,a,b])=>`<div class="br"><span>${n}</span><span class="trk"><i class="a" style="width:${a*100}%"></i><i class="b" style="width:${b*100}%"></i><span class="m" style="left:50%"></span></span><span>${a.toFixed(2)} / ${b.toFixed(2)}</span></div>`).join("");
+const r2=[["FIB-SEM",.90,.63],["cryo-ET",.82,.67],["placenta",.84,.81]];
+document.getElementById("r2").innerHTML=r2.map(([n,a,b])=>`<div class="br"><span>${n}</span><span class="trk"><i class="a" style="width:${a*100}%"></i><i class="b" style="width:${b*100}%"></i><span class="m" style="left:50%"></span></span><span>${a.toFixed(2)} &rarr; ${b.toFixed(2)}</span></div>`).join("");
+const NS="http://www.w3.org/2000/svg";
+const R=(g,a)=>{const e=document.createElementNS(NS,"rect");for(const k in a)e.setAttribute(k,a[k]);g.appendChild(e);return e};
+const T=(g,x,y,s,a={})=>{const e=document.createElementNS(NS,"text");e.setAttribute("x",x);e.setAttribute("y",y);for(const k in a)e.setAttribute(k,a[k]);e.textContent=s;g.appendChild(e)};
+const rows=document.getElementById("rows");
+const cols=[["features",640,190],["ctx_",834,100],["y",938,50]];
+cols.forEach(([n,x,w])=>{R(rows,{x,y:40,width:w-4,height:24,rx:3,class:"b"});T(rows,x+(w-4)/2,57,n,{"text-anchor":"middle",class:"h"})});
+const ys=[1,0,0,0,0,1,0,0];
+ys.forEach((y,i)=>{const top=70+i*24;cols.forEach(([n,x,w],j)=>{R(rows,{x,y:top,width:w-4,height:20,rx:3,class:j==2?(y?"bt":"bc"):"b"});if(j<2){for(let k=0;k<(j?2:4);k++)R(rows,{x:x+8+k*(j?44:44),y:top+8,width:j?34:36,height:4,rx:2,class:"g1"})}else T(rows,x+(w-4)/2,top+15,String(y),{"text-anchor":"middle",class:y?"tt h":"ct h"})})});
+const grp=document.getElementById("grp");
+for(let i=0;i<10;i++){const x=20+i*70,held=i==6||i==7;R(grp,{x,y:54,width:60,height:52,rx:5,class:held?"ba":"bt"});for(let k=0;k<4;k++)R(grp,{x:x+8,y:62+k*10,width:44,height:5,rx:2,class:"g1"})}
+T(grp,20,122,"train on these",{class:"tt"});T(grp,440,122,"check on these",{class:"s"});
+const kinds=document.getElementById("kinds");
+["grow","shrink","blob","speckle","shift","wrong image","merge"].forEach((k,i)=>{const x=20+i*100,held=k=="speckle";R(kinds,{x,y:168,width:90,height:30,rx:15,class:held?"ba":"bt"});T(kinds,x+45,188,k,{"text-anchor":"middle"})});
+}
+</script>
+</body>
+</html>

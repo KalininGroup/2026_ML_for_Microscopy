@@ -1,0 +1,33 @@
+# The tool in a container that is always on. How to: the page "On a lab computer" in the docs.
+# You do not need to change this file. Your settings go in a file called .env beside it: start from example.env.
+name: grounded
+
+services:
+  grounded:
+    image: grounded  # not published yet, so it is built here from the source
+    build:
+      context: ../..
+      dockerfile: app/server/Dockerfile
+    user: ${GROUNDED_USER:-1000:1000}
+    environment:
+      GROUNDED_OBJECT: ${GROUNDED_OBJECT:?Say in the file .env what is in the images}
+      GROUNDED_NUMBERS: ${GROUNDED_NUMBERS:-}
+      GROUNDED_MODE: ${GROUNDED_MODE:-}
+      GROUNDED_WORKERS: ${GROUNDED_WORKERS:-}
+      GROUNDED_NOTIFY: ${GROUNDED_NOTIFY:-}
+      GROUNDED_WEBHOOK_SECRET: ${GROUNDED_WEBHOOK_SECRET:-}
+      GROUNDED_PASSWORD: ${GROUNDED_PASSWORD:-}
+      GROUNDED_LISTEN: ${GROUNDED_PASSWORD:+0.0.0.0:8400}  # inside the container. Without a password this address is closed
+    ports:
+      - 127.0.0.1:${GROUNDED_PORT:-8321}:8321  # the page. It has no sign-in, so keep the 127.0.0.1
+      - ${GROUNDED_LISTEN:-0.0.0.0:8400}:8400  # only for cases, with the password. Nothing answers there until there is one
+    extra_hosts: ["host.docker.internal:host-gateway"]  # this computer, as seen from the container, for GROUNDED_NOTIFY
+    volumes:
+      - type: bind  # everything there is to keep: images, masks, results
+        source: ${GROUNDED_DATA:-./data}
+        target: /data
+        bind: {create_host_path: false}  # or Docker makes it as root, and the tool cannot write in it
+    init: true
+    stop_grace_period: 30s
+    mem_limit: ${GROUNDED_MEMORY:-4g}  # if a case needs more, that case goes to a person and the tool stays up
+    restart: unless-stopped

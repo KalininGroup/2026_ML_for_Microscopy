@@ -1,0 +1,85 @@
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=1.7cm,top=1.5cm,bottom=1.6cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,graphicx,booktabs,xcolor,enumitem,caption}
+\usepackage[hidelinks]{hyperref}
+\definecolor{accent}{HTML}{A31515}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\setlist{nosep,leftmargin=1.2em}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\section}[1]{\par\medskip{\large\bfseries\color{accent}#1}\par\smallskip}
+\newcommand{\todo}[1]{\colorbox{yellow}{\textbf{#1}}}
+\pagestyle{plain}
+\begin{document}
+{\LARGE\bfseries Reading defocus, astigmatism and crystal from one TEM image}\par\smallskip
+{\small Challenge 1.9 (Roberto dos Reis, Northwestern University) \quad Team: UCMerced-Team \quad Code: \href{https://github.com/teolima99/UCMerced-Team-microscopy-hackathon-3/tree/main/challenges/c1_09_tem_analysis}{GitHub folder}}\par
+\medskip
+\textbf{In one sentence:} can a program read the settings of the microscope from one image, and the crystal from one diffraction pattern? On new simulated cases with known answers we score 99.1 of 100 for defocus and astigmatism (TEM-view's own routine: 84.4) and 90.7 to 95.4 for the crystal. \textbf{For gold at a camera length of 1500--2000\,mm our lattice parameter is not reliable} (within 0.02\,\AA{} in 10 of 32 test images; the crystal is right in 27).
+
+\section{The problem}
+The challenge gives no microscope: all data are simulated with the organisers' program TEM-view, which also scores the answers. \textbf{Part A.} \emph{Defocus} (how far the lens is from focus) and two-fold \emph{astigmatism} (focus that differs with direction) decide whether an atom looks dark or bright. They leave dark rings in the \emph{power spectrum} of the image (the strength of each spatial frequency): the zeros of the \emph{contrast transfer function}. Astigmatism turns the circles into ellipses. \textbf{Part B.} A diffraction pattern with a known scale must be recognised as gold, silicon or SrTiO$_3$, with its \emph{lattice parameter} (the size of the crystal's repeating cell). The challenge has 92 cases (60 for part A, 32 for part B); our answer file has all 92 in the kit's format. Nothing was submitted.
+
+\section{What we did}
+\begin{itemize}
+\item \textbf{Rings.} We fit the whole power spectrum at once with the known formula for the rings, times a smooth envelope, plus a smooth background, up to 0.54\,1/\AA. Of several starting points, the solution with the highest likelihood is kept. A small constant phase ($-0.1$\,rad, standing for amplitude contrast) removes most of a defocus bias of 1\,nm; it was set on 40 development cases.
+\item \textbf{Spots.} Each spot is measured together with the one opposite to it, so the centre does not matter. For each of the three crystals the lattice parameter is fitted to the spots; the crystal whose allowed reflections place the spots best wins. The search is limited to $\pm$4\,\% of the handbook value.
+\end{itemize}
+
+\section{Results}
+Score of the organisers, 0 to 100 (higher is better), falling with the error over 5\,nm (defocus), 3\,nm (astigmatism), 10 degrees (axis); in part B half is for the crystal, half for being within 0.02\,\AA. All test cases were made after the method was frozen.
+
+\begin{center}\footnotesize\setlength{\tabcolsep}{5pt}\vspace{-4pt}
+\begin{tabular}{lcccc}
+\toprule
+Part A, new cases & Cases & Ours, second version & Ours, first version & TEM-view's routine\\
+\midrule
+Astigmatism 0 to 40\,nm, as in the challenge & 120 & \textbf{99.1} & 95.5 & 84.4\\
+Astigmatism 0 to 6\,nm, the difficult ones & 60 & \textbf{93.8} & 50.3 & 80.9\\
+\bottomrule
+\end{tabular}\vspace{-4pt}
+\end{center}
+On the 120 cases the gain over the routine is 15 points (95\,\% interval 11 to 19). Median defocus error over the 180: ours $-0.14$\,nm, the routine's $-1.10$\,nm. By dose (50, 200, 1000 electrons per pixel, no noise) ours scores 98.9 to 99.4; by defocus from $-150$ to $-20$\,nm, 98.8 to 99.3. Near focus ($-50$ to $-20$\,nm) the routine falls to 68.7. In these ranges neither dose nor focus makes ours fail; very small astigmatism does.
+
+\begin{center}\footnotesize\setlength{\tabcolsep}{5pt}\vspace{-4pt}
+\begin{tabular}{lcccc}
+\toprule
+Part B & Patterns & Right crystal & Within 0.02\,\AA & Score\\
+\midrule
+Simulator's default thickness, no tilt & 60 images of 15 patterns & 100\,\% & 93\,\% & \textbf{95.4}\\
+Random thickness 8--30\,nm, tilt up to 2 degrees & 180 images of 45 patterns & 97\,\% & 88\,\% & \textbf{90.7}\\
+Rival: our crystal, handbook lattice parameter & the same two sets & 100 and 97\,\% & the same & \textbf{100 and 97.2}\\
+\bottomrule
+\end{tabular}\vspace{-4pt}
+\end{center}
+\textbf{The simple rival scores higher than our measurement,} because the simulator uses exactly the handbook values. It measures nothing: a strained or unknown crystal would get the handbook number too. The organisers give no reference method for part B. Each pattern is counted at four doses; the dose hardly matters, the number of spots on the camera does. Failures sit in one place: for gold at 1500--2000\,mm (default / random thickness: 8 / 24 images) the crystal is right in 8 / 19 and also within 0.02\,\AA{} in only \textbf{4 / 6}. Everywhere else the crystal is always right, and the lattice parameter too, except 3 of 72 images of silicon and SrTiO$_3$ at 600--1000\,mm with random thickness.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{figure.png}
+\caption{All simulated with TEM-view; the true values are known. A: power spectrum of one image; the orange curves are the dark rings we predict (right half only). B: our defocus error stays near zero, also with almost no astigmatism; the routine has a constant bias and eight large failures. C: lattice parameter, grey = within 0.02\,\AA; gold fails at 1500--2000\,mm.}
+\end{figure}
+
+\textbf{A second look at the test images, declared.} A check of our first answers rendered the challenge's images again with the simulator, which always draws the same film, and found 5 of 60 answers badly wrong, all with small astigmatism. Our first version already reported this fault on our own cases (four of 80, all below 3\,nm of astigmatism). \emph{Cause:} before the fit the spectrum was divided by its running mean over a few rings; when the rings are nearly circles this erases the rings themselves, and the fit invented an astigmatism. The fit also stopped at 0.40\,1/\AA, where an image near focus has no dark ring yet. \emph{Correction:} only the slow fall of the spectrum is divided out, the fit goes to 0.54\,1/\AA, and one likelihood is used from start to end. We knew which images were suspect, but neither they nor the values of that check entered the choice of settings: these were chosen on 160 practice cases (half with at most 6\,nm of astigmatism), frozen, tested on the 180 new cases, and run once on the challenge. All 60 values moved, 50 very little; against the check, part A goes from 88.2 to 98.8. On the 120 cases drawn evenly from 0 to 40\,nm the gain is 3.6 points (95\,\% interval 1.8 to 6.1). Part B did not change.
+
+\textbf{Expected on the challenge:} about 97 of 100 (99 for part A, 95 for part B), a forecast for this simulator only; the organisers hold the true answers. Part B gives 95.4 if the patterns have the default thickness and no tilt, as their total intensity suggests, nearer 91 if not. The check above gives 96.0 for part B: all 32 crystals agree, and the lattice parameter of gold is outside the tolerance in two patterns at 2000\,mm.
+
+\section{Why we believe it}
+\begin{itemize}
+\item The 180 new cases of part A were made after the method was frozen and scored once, with the organisers' code. Part B too was frozen before its 240 tests.
+\item On another area of the film (40 cases, stage moved by 29\,nm) the score stays at 98.1, against 93.4 for the first version and 76.6 for the routine: the settings are not tied to one film.
+\item All runs were repeated from a clean copy: the answer file comes out identical to the last digit, and so do the scores. Our cases follow the conditions stated by the organisers but come from the same simulator. This says nothing yet about real images.
+\end{itemize}
+
+\section{Limits and open questions}
+\begin{itemize}
+\item \textbf{Very small astigmatism.} Below 1\,nm the amount is right within 1\,nm, but the axis is off by 10 degrees in half of the cases. Does this matter in practice?
+\item \textbf{Gold at long camera length: lattice parameter not reliable,} three of our 32 answers (diff-009, 015, 016). The score falls to 71 at 1500\,mm and 33 at 2000\,mm with tilt, and 5 of 12 images at 2000\,mm are called silicon. In diff-015 and diff-016 (2000\,mm) four spots show; one pair gives 4.10--4.11\,\AA, the other 4.05 (handbook 4.078), and our fit keeps only one pair. There one camera pixel is worth 0.033\,\AA, but spot centres are measured to a fraction of a pixel: the cause is rather the few spots and a fit that keeps one pair. We leave both answers as measured: writing the handbook value instead would be copying. An assumption we did not check: in the simulator silicon and SrTiO$_3$ stay right at 1500--2000\,mm, but there the scale is exact, which a real camera length is not.
+\item \textbf{Same film every time.} TEM-view always draws the same carbon film. Its grain could be learned and divided out; we do not: it would not help on a real microscope.
+\item \textbf{A shortcut we did not use:} several noise-free challenge patterns have exactly the total intensity of the simulator's default specimens. It would recognise the file, not measure the crystal.
+\item We did not compare with CTFFIND5, the usual program in cryo-microscopy.
+\end{itemize}
+
+\section{Sources and credits}
+{\footnotesize Simulator, cases and scoring: Roberto dos Reis (Northwestern University), \href{https://github.com/Advanced-EM/TEM-view-hackathon-2026}{kit} and \href{https://github.com/Advanced-EM/TEM-view}{TEM-view}; the kit's licence allows use within the hackathon with attribution. Fitting rings in the same way: CTFFIND5, \href{https://doi.org/10.7554/eLife.97227}{Elferich et al. 2024}; it subtracts a smooth background and starts from circular rings, we divide out a smooth fall and try circular and elliptical rings from the start. Matching patterns to a library: py4DSTEM, \href{https://doi.org/10.1017/S1431927622000101}{Ophus et al. 2022}.}
+ {\scriptsize\textit{Use of AI:} the code, the analyses and this text were written with an AI coding assistant (Claude Opus 5.5, Anthropic), directed by the team; the team set the goals, reviewed the results and approved this write-up.}
+\end{document}

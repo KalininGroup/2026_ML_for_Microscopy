@@ -1,0 +1,111 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>SegTrust V3.5 · Full-height wall review · Error review</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b131c;color:#e9f0f4;font:14px/1.5 -apple-system,BlinkMacSystemFont,Arial,sans-serif}main{max-width:1560px;margin:auto;padding:24px 3vw}
+header,.row,nav,.bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header,.bar{justify-content:space-between}header{margin-bottom:20px}h1,h2,p{margin:0}h1{font-size:23px;letter-spacing:-.6px}h2{font-size:17px;margin-bottom:12px}p,small,.hint{color:#a6bacb}small{font-size:12px}b{color:#58e1cb}button,select{font:inherit;color:inherit;background:#172634;border:1px solid #354858;padding:7px 11px;border-radius:7px;cursor:pointer}
+button:hover,button.active,tr.active,tbody tr:hover{background:#214751;color:#98ffec}button.active{border-color:#50d3bf}
+section{display:grid;grid-template-columns:minmax(0,1fr) 386px;gap:18px}
+article,aside{background:#111e2a;border:1px solid #25394a;border-radius:14px;overflow:hidden}
+.bar,nav,.pad{padding:14px}nav{gap:5px}nav button{font-size:13px}canvas{display:block;width:100%;height:auto;background:#03070b;cursor:zoom-in}
+aside{padding:18px}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:13px;margin:6px 0 13px}td,th{padding:9px 4px;text-align:right;border-bottom:1px solid #253949}td:first-child,th:first-child{text-align:left}th{color:#9bb5c7;font-weight:500}tbody tr{cursor:pointer}hr{border:none;border-top:1px solid #293b4a;margin:18px 0}
+#legend{min-height:43px;display:flex;gap:15px;flex-wrap:wrap}i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px}
+#msg{font-variant-numeric:tabular-nums;font-size:13px}#stats{font-size:13px;padding:10px 0;color:#cde2ef}#regions{display:grid;gap:6px;margin:10px 0}#regions button{display:flex;justify-content:space-between}footer{color:#8ca8bb;font-size:12px;margin-top:14px}
+@media(max-width:990px){section{grid-template-columns:1fr}aside{padding:14px}}
+</style>
+<main><header><div><h1><b>SegTrust V3.5</b> / Error review</h1><p>SEM · Three machine candidates · Full-height wall review · Cutoff 85/255</p></div>
+<div class="row"><button id="prev" aria-label="Previous mask">←</button><select id="pick" aria-label="Candidate"></select><button id="next" aria-label="Next mask">→</button></div></header>
+<section><article>
+<nav id="tools"><button data-mode="pred">Predicted errors</button><button data-mode="candidate">Candidate</button><button data-mode="raw">SEM</button></nav>
+<canvas width="1536" height="1024" id="view"></canvas>
+<div id="legend" class="pad"></div>
+<div class="bar"><span id="msg">Loading image…</span><button id="reset">Full image</button></div>
+</article><aside><div id="scores"></div><hr>
+<div class="bar" style="padding:0"><h2 id="heading">Predicted error</h2><button id="all">All classes</button></div>
+<small>Select a class to isolate missed and extra regions.</small>
+<table><thead><tr><th>Class</th><th>Type</th><th>Missed</th><th>Extra</th></tr></thead><tbody id="rows"></tbody></table>
+<p id="definition">Missed estimates how much of a class the mask left out. Extra estimates how much of the labeled class was added in error. A dash marks an unavailable rate.</p>
+
+<hr><h2>Review regions</h2><p>Highest counts of flagged pixels in non-overlapping 128 × 128 windows.</p><div id="regions"></div>
+<small>Click the image to zoom. Click again to return. Select a region to inspect flagged pixels at 4×.</small>
+</aside></section>
+<footer>Review flags require inspection. Suggested class changes are never applied automatically. Area estimates come from a separate model, so they can differ from the highlighted pixel counts.</footer></main>
+<script>
+const db=__DATA__;
+const $=id=>document.getElementById(id), pick=$('pick'), view=$('view'), ctx=view.getContext('2d');
+const labels=['Background','GIS','Lamella','Cracks / holes','Vacuum'], colors=['#788fa5','#ffc453','#5adecc','#ff658d','#9698ff'];
+const red='#ff465e',blue='#44deff';
+let mode='pred',cls=-1,zoom=null,base,dat,rec,index=0,busy=false;
+async function pixels(name){
+ let im=new Image();im.src=db.assets[name];await im.decode();
+ let c=document.createElement('canvas');c.width=1536;c.height=1024;let g=c.getContext('2d');g.drawImage(im,0,0);return g.getImageData(0,0,c.width,c.height).data
+}
+const source=document.createElement('canvas');source.width=1536;source.height=1024;const g=source.getContext('2d');
+const rgb=c=>[1,3,5].map(j=>parseInt(c.slice(j,j+2),16)), palette=colors.map(rgb);
+const R=rgb(red),B=rgb(blue);
+function draw(){
+ if(!base||busy)return;
+ let out=g.createImageData(1536,1024),buf=out.data,total=0;
+ let legend=(mode==='candidate'||mode==='draft')?colors.map((c,i)=>[c,labels[i]]):mode==='raw'?[]:cls<0?[[red,'Suspected error']]:[[blue,'Missed area'],[red,'Extra area']];
+ $('legend').innerHTML=legend.map(([c,v])=>'<span><i style="background:'+c+'"></i>'+v+'</span>').join('');
+ for(let j=0;j<buf.length;j+=4){
+  const v=base[j],mask=dat[j+1]>>3,other=dat[j+1]&7;
+  const flag=dat[j]>=db.threshold&&(cls<0||mask===cls||other===cls);
+  total+=flag;
+  let c=null,a=.89;
+  if(mode==='draft'){
+   const proposed=dat[j]>=db.threshold?other:mask;
+   if(cls<0||proposed===cls){c=palette[proposed];a=.53}
+  }
+  if(mode==='candidate'&&(cls<0||mask===cls)){c=palette[mask];a=.53}
+  if(mode==='pred'&&flag)c=cls>=0&&other===cls?B:R;
+  for(let k=0;k<3;k++)buf[j+k]=c?v*(1-a)+c[k]*a:v;buf[j+3]=255
+ }
+ g.putImageData(out,0,0);ctx.imageSmoothingEnabled=false;
+ if(zoom){
+  let x=Math.max(0,Math.min(1152,zoom[0]-192)),y=Math.max(0,Math.min(768,zoom[1]-128));
+  ctx.drawImage(source,x,y,384,256,0,0,1536,1024);view.style.cursor='zoom-out'
+ }else{ctx.drawImage(source,0,0);view.style.cursor='zoom-in'}
+ $('msg').textContent=(cls<0?'All classes':labels[cls])+' · '+(zoom?'4× detail':'Full image')+' · '+total.toLocaleString()+' flagged pixels';
+ document.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));
+ {
+  $('draftnote').hidden=mode!=='draft';
+  if(mode==='draft'){
+   $('saveDraft').href=db.assets['draft_'+rec.slot];
+   $('saveDraft').download='SegTrust-draft-'+rec.slot+'.png';
+  }
+ }
+ const pct=v=>v==null||v===''?'—':Number(v).toFixed(2)+'%';
+ $('rows').innerHTML=rec.rates.map((r,i)=>{
+  const type=r.error_type,absent=type==='absent';
+  return '<tr class="'+(i===cls?'active':'')+'"><td>'+labels[i]+'</td><td>'+type+'</td><td>'+pct(absent?null:r.missed_pct_if_present)+'</td><td>'+pct(r.extra_pct)+'</td></tr>'
+ }).join('');
+ Array.from($('rows').children).forEach((el,j)=>el.onclick=()=>{cls=cls===j?-1:j;draw()})
+}
+async function load(j){
+ if(busy)return;$('draftnote').hidden=true;busy=true;index=(j+db.records.length)%db.records.length;pick.selectedIndex=index;rec=db.records[index];
+ $('scores').innerHTML='<h2>Predicted mask quality</h2><div class="row"><b>Dice '+Number(rec.dice).toFixed(3)+'</b> · IoU '+Number(rec.iou).toFixed(3)+' · Rank '+rec.rank+' of 3</div><p style="margin-top:5px">'+rec.info+'</p>';zoom=null;
+ $('msg').textContent='Loading…';pick.disabled=true;
+ try{base=await pixels(rec.id);dat=await pixels(rec.id+'_'+rec.slot);
+ $('regions').replaceChildren();rec.windows.forEach((w,k)=>{let b=document.createElement('button');b.innerHTML='<strong>Region '+(k+1)+'</strong><span>'+w.flagged.toLocaleString()+' px · ('+w.x+', '+w.y+')</span>';b.onclick=()=>{cls=-1;zoom=[w.x+64,w.y+64];mode='pred';draw()};$('regions').appendChild(b)});
+ busy=false;draw()}catch(e){busy=false;$('msg').textContent='Could not decode the embedded image.'}pick.disabled=false
+}
+db.records.forEach((r,i)=>pick.add(new Option('Mask '+r.slot,i)));
+{
+ const btn=document.createElement('button');
+ btn.dataset.mode='draft';btn.textContent='Draft mask';
+ document.querySelector('[data-mode=candidate]').after(btn);
+ const note=document.createElement('div');
+ note.id='draftnote';note.hidden=true;note.className='pad';
+ note.textContent='Review before use. Every flag changes a label in this preview. Quality and error estimates describe the original candidate.';
+ {
+  const link=document.createElement('a');link.id='saveDraft';link.style.color='#69e6d1';link.style.display='block';
+  link.textContent='Download full draft PNG · all classes · 1536 × 1024';note.appendChild(link);
+ }
+ $('tools').after(note);
+}
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>{mode=b.dataset.mode;draw()});
+$('all').onclick=()=>{cls=-1;draw()};$('reset').onclick=()=>{zoom=null;draw()};
+$('prev').onclick=()=>load(index-1);$('next').onclick=()=>load(index+1);pick.onchange=()=>load(pick.selectedIndex);
+view.onclick=e=>{zoom=zoom?null:[e.offsetX*1536/view.clientWidth,e.offsetY*1024/view.clientHeight];draw()};
+load(0)
+</script></html>

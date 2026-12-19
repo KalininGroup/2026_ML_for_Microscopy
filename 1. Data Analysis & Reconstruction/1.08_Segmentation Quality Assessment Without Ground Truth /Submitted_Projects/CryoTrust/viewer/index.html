@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>CryoTrust · Discovery in Focus</title>
+  <link rel="stylesheet" href="/viewer.css">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/methods.css">
+  <script defer src="/methods.js"></script>
+  <link rel="stylesheet" href="/profiles.css">
+  <script defer src="/profiles.js"></script>
+  <script defer src="/science.js"></script>
+  <link rel="stylesheet" href="/demo.css">
+  <script defer src="/demo.js"></script>
+  <script defer src="/viewer.js"></script>
+</head>
+<body>
+<header>
+  <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true" fill="none" stroke-width="3">
+    <circle cx="18" cy="18" r="13" stroke="#97bfff" stroke-dasharray="16 4.42" transform="rotate(9 18 18)"/>
+    <circle cx="18" cy="18" r="7" stroke="#fff"/><circle cx="18" cy="18" r="2.7" fill="#ffab66"/>
+  </svg>
+  <b>CryoTrust</b><span class="brand">Discovery in Focus</span>
+  <span class="spacer"></span><span class="source">Dataset 3 &nbsp; / &nbsp; Cryo-FIB SEM</span>
+  <a href="/independent" id="independent">Independent review</a>
+  <button id="startDemo" hidden>Guided demo</button>
+  <button id="showMethods" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18M6 16V9m6 7V4m6 12v-4"/></svg>Methods</button>
+  <button id="reviews" disabled><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Export reviews</button>
+</header>
+<section id="guide" aria-label="Guided demo" hidden>
+  <div id="guideProgress"></div>
+  <div aria-live="polite"><strong id="guideTitle"></strong><p id="guideText"></p></div>
+  <div class="guideControls">
+    <button id="guideBack">Back</button>
+    <button id="guideNext">Next</button>
+    <button id="endDemo" aria-label="End demo">×</button>
+  </div>
+</section>
+<section id="dashboard" aria-labelledby="dashHeading" hidden>
+  <div class="line dashTitle">
+    <div><div class="eyebrow" id="experiment"></div><h1 id="dashHeading" tabindex="-1">Method comparison</h1></div>
+    <button id="deepReview" hidden>Review 16-bit disagreements</button>
+    <button id="exportManifest">Download run manifest</button>
+  </div>
+  <p class="intro">Compare which masks each method ranks first. Ties follow each method’s recorded tolerance. The crack or hole filter uses candidate masks only. Agreement cannot establish accuracy.</p>
+  <div class="dashControls">
+    <label>Reference method<select id="baseline"></select></label>
+    <button id="swap" title="Swap methods" aria-label="Swap reference and comparison">⇄</button>
+    <label>Compare with<select id="against"></select></label>
+    <label>Acquisition batch<select id="cohortBatch"><option value="">All batches</option></select></label>
+    <label>Bit depth<select id="cohortBits"><option value="">All depths</option></select></label>
+    <label>Crack or hole in masks<select id="cohortDefect"><option value="">All images</option><option value="yes">Any candidate</option><option value="no">No candidates</option></select></label>
+  </div>
+  <div id="totals">
+    <div><span>Images in selection</span><strong id="cohortCount"></strong></div>
+    <div><span>Same leader</span><strong id="matchCount"></strong></div>
+    <div><span>Different leaders</span><strong id="changeCount"></strong></div>
+    <div><span>Tie in either method</span><strong id="tieCount"></strong></div>
+  </div>
+  <p id="depthNotice" role="status" hidden></p>
+  <div id="manualNotice" hidden></div>
+  <div class="chartPair">
+    <section class="card">
+      <h2 id="barHeading"></h2>
+      <div class="barLegend"><span class="same">Same leader</span><span class="change">Different</span><span class="tie">Tied</span><span class="missing" hidden>No lamella</span></div>
+      <div id="methodBars"></div>
+      <p>Each row shows counts across the selection. Select a method to update the comparison.</p>
+    </section>
+    <section class="card">
+      <div class="line"><h2>Leader pairs</h2><span id="pairN" class="muted"></span></div>
+      <p id="axes"></p>
+      <div id="matrix"></div>
+      <p>Only unique leaders appear here. Select a cell to see its cases.</p>
+    </section>
+  </div>
+  <section class="card caseTable">
+    <div class="line">
+      <h2 id="caseTotal">Cases</h2>
+      <select aria-label="Filter comparison results" id="outcome">
+        <option value="all">All outcomes</option>
+        <option value="change">Different leaders</option><option value="tie">Ties</option>
+        <option value="same">Same leader</option><option value="missing">No lamella</option>
+      </select>
+      <button id="exportComparison">Export comparison</button>
+    </div>
+    <p>Inspect opens the comparison method. Each number is a raw gap. Bars show the gap as a share of the four-score range within that method and image. A longer bar does not imply higher accuracy.</p>
+    <div class="tableScroll" role="region" aria-label="Cases in comparison" tabindex="0">
+      <table><thead><tr><th>Image</th><th>Batch</th><th id="refColumn"></th><th>Gap</th>
+        <th id="otherColumn"></th><th>Gap</th><th>Outcome</th><th>Review</th>
+      </tr></thead><tbody id="caseRows"></tbody></table>
+    </div>
+    <p id="emptyResults" hidden>No cases match these filters.</p>
+  </section>
+</section>
+<div class="shell">
+  <aside id="rail">
+    <section>
+      <div class="line"><h2 id="queueTitle">Review queue</h2><span id="count"></span></div>
+      <div class="line small"><span id="progress"></span><span id="percent"></span></div>
+      <progress id="meter" value="0" max="169"></progress>
+      <input id="find" type="search" placeholder="Find image ID" aria-label="Find image ID">
+      <select id="filter" aria-label="Filter cases">
+        <option value="all">All cases</option><option value="open">Unreviewed</option>
+        <option value="done">Reviewed</option><option value="defer">Deferred</option>
+        <option value="tie">Tied leaders</option>
+      </select>
+    </section>
+    <div id="qhead" class="line eyebrow"><span>Image ID</span><span id="sort">Gap ↑</span></div>
+    <nav aria-label="Review cases" id="cases"></nav>
+  </aside>
+  <main>
+    <div id="caseHead" class="line">
+      <div>
+        <span id="batch" class="eyebrow">Dataset 3</span>
+        <div class="title"><h1 id="current">Loading…</h1><span id="spec"></span></div>
+      </div>
+      <div class="navbuttons">
+        <button id="figure" title="Download a standalone two-panel SVG with the displayed crop" disabled>Figure ↓</button>
+        <button id="report" title="Download a standalone HTML report of this view and its saved decision. Reviewer notes are excluded." disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h10l4 4v14H5zM9 11h6m-6 4h6M14 3v5h5"/></svg>Case report</button>
+        <button id="first" title="Clear filters and jump to the start of this queue">First case</button>
+        <button id="prev" aria-label="Previous case">‹</button>
+        <button id="next" aria-label="Next case">›</button>
+      </div>
+    </div>
+    <div id="status" role="status">Opening dataset…</div>
+    <div class="workspace" hidden>
+      <article>
+        <div class="toolbar">
+          <div class="segments" role="group" aria-label="View">
+            <button id="inspect" aria-pressed="true">Inspect</button>
+            <button id="compare" aria-pressed="false">Compare</button>
+          </div>
+          <button class="switchBtn" id="differences" aria-pressed="false" hidden><span class="switch"></span>Differences only</button>
+          <button id="heat" aria-pressed="false" title="Highlight disagreements on the original SEM">
+            <span class="switch"></span>Disagreement
+          </button>
+          <button id="edges" aria-pressed="false" title="Show only class boundaries"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h3m3 0h4l2 2v3m0 3v4h-3m-3 0H5l-1-2v-3m0-3V4"/></svg>Edges</button>
+          <label>Opacity <input id="alpha" aria-label="Mask opacity" type="range" min="0" max="100" value="55"></label>
+          <div class="zoom"><button id="minus" aria-label="Zoom out">−</button><button id="reset" title="Reset zoom">1×</button><button id="plus" aria-label="Zoom in">+</button></div>
+        </div>
+        <div class="pair">
+          <figure><figcaption><strong id="rawLabel">Original SEM</strong><select id="leftSlot" aria-label="Left mask" hidden></select><small id="heatLabel"></small></figcaption><canvas id="raw" aria-label="Original SEM"></canvas></figure>
+          <figure><figcaption><strong id="overlayLabel"></strong><select id="rightSlot" aria-label="Right mask" hidden></select><small id="opacity"></small></figcaption><canvas id="overlay" aria-label="Mask overlay"></canvas></figure>
+        </div>
+        <div id="pairInfo" class="measure" hidden>
+          <strong id="differenceCount"></strong><span id="pairDetail"></span>
+        </div>
+        <div id="heatInfo" class="measure" hidden>
+          <strong id="voteSummary"></strong><div id="voteKey"></div>
+        </div>
+        <section id="balance" hidden aria-labelledby="balanceTitle">
+          <div class="line balanceHead">
+            <h2 id="balanceTitle">What separates the masks?</h2>
+            <label>Compare with <select id="challenger"></select></label>
+          </div>
+          <div id="balancePlot" aria-live="polite"></div>
+          <div class="line balanceFoot">
+            <p id="scaleNote"></p>
+            <button id="inspectPair"></button>
+          </div>
+        </section>
+        <div class="line strip"><h2>Candidate masks</h2><span id="tileHint" class="muted">Select to overlay</span></div>
+        <div id="tiles"></div>
+        <div id="legend"></div>
+        <section class="inspector">
+          <div class="line"><h2>Pixel inspector</h2><button id="jump">Inspect example</button></div>
+          <div id="probe"></div>
+          <p id="offsetInfo" hidden>Locked pixel outside this view. Use Go to return.</p>
+          <div class="line probeTools">
+            <form id="locator">
+              <label>Row <input title="Zero-based row" type="number" min="0" id="goRow" required></label>
+              <label>Col <input title="Zero-based column" type="number" min="0" id="goCol" required></label>
+              <button id="locate">Go</button>
+            </form>
+            <button id="region">Next split region</button>
+            <button id="attach" disabled>Attach pixel to review</button>
+          </div>
+          <div class="hint">Click a large image to lock a pixel · Scroll to zoom · Drag to pan · Double-click to reset</div>
+        </section>
+        <div role="region" id="profiles" aria-label="Mask profiles" hidden></div>
+      </article>
+      <section class="card evidencePanel">
+        <div class="line"><h2>Mask evidence</h2><span class="muted">Full image · A–D</span></div>
+        <div class="tableScroll" tabindex="0" role="region" aria-label="Measurements across masks">
+          <table id="metrics"><thead><tr>
+            <th scope="col">Mask</th><th scope="col">Peer Dice</th><th scope="col">Contrast</th>
+            <th scope="col">Coating</th><th scope="col">Continuity</th><th scope="col">Pieces</th>
+            <th scope="col">Lamella px</th><th scope="col">Defect px</th>
+          </tr></thead><tbody></tbody></table>
+        </div>
+        <details id="structure">
+          <summary>Structural diagnostics <span id="structureFlags"></span></summary>
+          <div id="structureEvidence">
+            <p id="structureInfo"></p>
+            <div class="tableScroll" tabindex="0" role="region" aria-label="Structural diagnostics by mask">
+              <table id="structureTable">
+                <thead><tr><th scope="col">Full image</th><th scope="col">A</th><th scope="col">B</th><th scope="col">C</th><th scope="col">D</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <p>Dice compares each mask with the other three, then those three with each other. A flag marks lower agreement with consistent peers. At least three masks must contain the class.</p>
+            <p>The film span runs between the first and last columns with attached coating. Thin counts include gaps. Support counts lower-edge defect columns facing vacuum or touching thin film.</p>
+            <p>Positive SEM contrast means a larger intensity jump at a lamella–defect boundary than beside it. A dash means unavailable. These cues cannot confirm damage and do not affect ranking.</p>
+          </div>
+          <button id="structureCSV">Structural CSV</button>
+        </details>
+        <div id="featurePanel" hidden>
+          <h2>Imported measurements</h2>
+          <div class="tableScroll"><table id="featureTable"></table></div>
+        </div>
+        <details><summary>How to interpret these measurements</summary>
+          <p>Peer Dice measures class overlap with the other masks. Contrast measures the change in brightness across the outer boundary. Coating is the share of lamella columns that also contain protective coating.</p>
+          <p>Continuity is the share of lamella pixels in the largest connected piece. Pieces counts 8-connected lamella regions. Defect pixels include cracks and holes. A dash means the measurement is unavailable or undefined.</p>
+          <p>Disagreement is the fraction of masks outside the most common class at a pixel. A split vote identifies a place to inspect. All four masks can share an error.</p>
+        </details>
+      </section>
+      <div class="sidebar">
+        <section class="card">
+          <div class="line"><h2>Mask ranking</h2><button id="export" title="Export this ranking as CSV">Export CSV</button></div>
+          <select id="method" aria-label="Scoring method"></select>
+          <div id="mode"></div>
+          <p id="depthWarning" role="note" hidden></p>
+          <div id="ranks"></div>
+          <div class="stats"><div>Top-two gap<strong id="gap"></strong></div><div>Mean disagreement<strong id="mean"></strong></div></div>
+          <p id="warning" hidden></p>
+          <details><summary>How to read these scores</summary>
+            <p id="explain"></p>
+            <p>A smaller gap means the top two are closer. Scores measure relative evidence. They do not estimate confidence. The disagreement layer highlights split votes on the SEM. Unanimous errors stay invisible.</p>
+            <p id="evidence"></p>
+          </details>
+        </section>
+        <section class="card">
+          <div class="line"><h2>Review decision</h2><span id="saved"></span></div>
+          <p>Choose a mask or defer this case.</p>
+          <div id="choices" role="group" aria-label="Choose a mask"></div>
+          <div id="attachment" hidden><button id="recall"></button><button id="detach" aria-label="Remove attached pixel">×</button></div>
+          <textarea id="note" rows="2" aria-label="Reviewer notes" placeholder="Add a note (optional)" maxlength="1000"></textarea>
+          <button id="save" disabled>Save review</button>
+          <div id="feedback" role="status">Saved in this browser only</div>
+        </section>
+        <section class="card" id="leaderPanel">
+          <div class="line"><h2>First-ranked masks</h2><button id="compareAll">All cases</button></div>
+          <p id="leadSummary"></p>
+          <div id="methodLeads"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>
