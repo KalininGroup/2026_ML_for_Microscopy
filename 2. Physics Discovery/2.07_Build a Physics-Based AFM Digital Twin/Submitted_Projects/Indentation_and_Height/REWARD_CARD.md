@@ -1,0 +1,15 @@
+# Reward Card · Project 2.7 AFM Digital Twin
+
+Structured experimental specification separating sample physics from instrument response (following the dual-digital-twin and reward-report paradigm for autonomous microscopy).
+
+| Field | Specification |
+|---|---|
+| **Scientific objective** | Separate elastic tip indentation on a flush soft inclusion ($E_r = 0.1\text{ GPa}$) from true geometric topography (a $1\text{ nm}$ recess in a $1\text{ GPa}$ matrix) without prior knowledge of local modulus $E_r$. |
+| **Observables (controller / estimator)** | Physical readouts are scanner position z, deflection, feedback error and, in tapping mode, amplitude and phase lag. Contact feedback uses stiffness times mean deflection. Tapping feedback uses fundamental amplitude. The zero-load estimator uses z at two loads, the loads and probe stiffness. The simulator computes mean_force_nn and peak_force_nn internally for diagnostics. Neither field comes from an independent force sensor. Neither feedback nor the estimator reads the sample height, modulus or adhesion. |
+| **Instrument-addressable actions** | Applied contact load $F \in \{1.0, 0.125, 0.5\}\text{ nN}$, dwell time (`cycles_per_pixel` $\in \{24, 1\}$, i.e. $300$ vs $12.5\,\mu\text{s}$ at $80\text{ kHz}$), scan direction (forward / reverse), PID gains $(K_p, K_i, K_d)$, and imaging mode (`contact` vs `tapping`). |
+| **Costs and physical constraints** | Number of line passes (2 loads for extrapolation + 1 intermediate load for falsification), pixel dwell time, damped cantilever dynamics ($k = 1\text{ N/m}$, $f_0 = 80\text{ kHz}$, $Q = 3$), and $3\,\mu\text{s}$ first-order scanner lag. |
+| **Decision and falsification rule** | Extrapolate $z + F/k$ linearly in $F^{2/3}$ to $F = 0$ at each pixel (`unloaded_height`). Predict scanner position at an intermediate load ($0.5\text{ nN}$) and measure maximum absolute discrepancy against an independent third scan (`verify.py`). |
+| **Independent verification** | Evaluator compares reconstructed height against known unloaded profile $h(x)$ across all 161 pixels (including step edges) and tests numerical convergence by doubling RK4 substeps ($96 \to 192$ per period, $<0.01\text{ pm}$ change). |
+| **Measured operating regimes** | **Slow nonadhesive ($300\,\mu\text{s}$, $0\text{ nN}$):** $0.38\text{ pm}$ prediction error, $1.61\text{ pm}$ max height error. **Fast scan ($12.5\,\mu\text{s}$, $0\text{ nN}$):** $265\text{ pm}$ prediction error, $1,041\text{ pm}$ height error (12-pixel contact loss). **Adhesive ($300\,\mu\text{s}$, $0.25\text{ nN}$):** $23.4\text{ pm}$ prediction error, $378\text{ pm}$ max height error ($0.297\text{ nm}$ false depression). |
+| **Transfer boundary** | Noiseless 1D local elastic half-space model; inverse formula shares the forward Hertz law; omits tip convolution, viscoelasticity, piezo creep/drift, detector noise, and higher flexural modes. No physical AFM validation is claimed. |
+| **Runtime model policy** | Zero trained weights and zero language-model calls at runtime; deterministic Python standard-library physics integration. |

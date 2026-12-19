@@ -1,0 +1,10 @@
+# FROZEN3 2026-12-17T03:49:49Z: before any unseen active case was simulated
+8815bad20460cfa39662aaf64ad7bfa75ab0d76f422a9da042bb216793c0dc7e  PLAN3.md
+7a78c3cc5935aadf504590870ea11c95b07103c59a9da7dc3ffa68a4135495aa  round2/active/gen.py
+f17b4ce3da6b9c9a48fe532e1abf5db0c957a2b17262dae844222423548ef781  round2/active/evaluate_active.py
+c84820f367391a59b4527ab0b6fd35f702579e582daaa0fe706f191c7d7046e9  src/diag.py
+e9ab0c4281b5adf2cd90587d7eefad15f4b7aaadd008063af1feaca07a3e4066  src/cases.py
+44fa3c19f20627002364d745ed64afc619eb26b78b86aa2360e53aa31291db43  src/afm.py
+eb38136b7bd3878c01fd059af5897ba273c14356483f33b017206dc0d8c8550c  src/afm27.c
+57c2f65fdb0d1d2ce1915b5aff436c3dfdefd94e04843ba804d12b205e1b7b42  round2/out/active/dev_5000.json
+bf8504fd498da3f48a20311fb803d2177ce24c57899116a01cdcbb5cc03f2a08  round2/out/active/dev_5015.json

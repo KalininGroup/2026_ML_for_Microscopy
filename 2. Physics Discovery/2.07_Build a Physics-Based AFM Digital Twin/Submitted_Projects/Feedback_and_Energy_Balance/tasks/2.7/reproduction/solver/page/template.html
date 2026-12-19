@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AFM twin: live force needle (simulated)</title>
+<style>
+:root{--bg:#fff;--fg:#1d2430;--mut:#566074;--card:#f3f5f9;--line:#cfd6e3;--acc:#1f6feb;--bad:#c62828;--ok:#1a7f37}
+@media (prefers-color-scheme:dark){:root{--bg:#10141b;--fg:#e6eaf2;--mut:#a3aec0;--card:#19202b;--line:#2b3547;--acc:#58a6ff;--bad:#ff7b72;--ok:#56d364}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.4 system-ui,sans-serif}
+header{padding:10px 16px;border-bottom:1px solid var(--line)}h1{font-size:17px;margin:0}.sub{color:var(--mut);font-size:12px}
+.banner{background:var(--card);border-left:4px solid var(--bad);padding:6px 10px;margin-top:6px;font-size:12px}
+main{display:grid;grid-template-columns:330px 1fr;gap:12px;padding:12px 16px}@media(max-width:900px){main{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px}
+.row{margin:7px 0}.row .top{display:flex;justify-content:space-between;font-size:13px}.row .top b{font-weight:600}.row output{font-variant-numeric:tabular-nums;font-size:12px;color:var(--mut)}.row input{width:100%;margin:2px 0}.row .d{font-size:11px;color:var(--mut);line-height:1.25}
+.tabs button,.presets button{border:1px solid var(--line);background:var(--bg);color:var(--fg);padding:5px 9px;border-radius:6px;cursor:pointer;margin:0 4px 4px 0;font-size:12px}.tabs button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.presets{margin:8px 0 2px}.presets .lab{font-size:11px;color:var(--mut);margin-bottom:3px}
+canvas{max-width:100%;height:auto;border-radius:6px;background:var(--bg)}.grid2{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:10px}@media(max-width:900px){.grid2{grid-template-columns:1fr}}
+.stat{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:13px;margin:4px 0 8px}.stat b{font-variant-numeric:tabular-nums}.warn{color:var(--bad)}.ok{color:var(--ok)}
+select{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:4px;padding:2px}.note{font-size:11px;color:var(--mut);margin-top:8px}
+</style></head><body>
+<header><h1>AFM twin: sliders, trace/retrace and a live force needle</h1>
+<div class="sub">Everything on this page is a SIMULATION. It shows what a model predicts, not a measurement.</div>
+<div class="banner">Simulation only. The twin met 19 of its 25 written checks and missed 6 (see the README). Our attempts to <b>diagnose</b> a bad scan from the images (from one scan, and from two scans) both failed their tests, so this page does not diagnose anything; it only shows cause and effect.</div></header>
+<main>
+<div class="panel" id="controls">
+ <div class="tabs"><button id="tabC" class="on">Contact mode (live physics)</button><button id="tabT">Tapping mode (stored results)</button></div>
+ <div class="presets"><div class="lab">presets</div><button id="pGood">good scan</button><button id="pHigh">gain too high</button><button id="pBlunt">blunt tip</button></div>
+ <div id="cc"></div><div id="tc" style="display:none"></div>
+ <div class="note">Sample: nanoparticles and a 5 nm terrace on a film, 500 nm x 500 nm, 64 x 64 pixels (embedded, the same array the Python twin uses). The "force limit" only colours the needle and the force image red; it does not change the physics.</div>
+</div>
+<div>
+ <div class="panel"><div class="stat" id="stats"></div>
+  <div class="grid2"><div><div class="sub">image channel: <select id="chan"></select> &nbsp; click the image to choose the line shown below</div><canvas id="img" width="560" height="500"></canvas></div>
+  <div><div class="sub">live force needle: peak force of the pixel being scanned</div><canvas id="needle" width="400" height="300"></canvas></div></div></div>
+ <div class="panel" style="margin-top:12px"><div class="sub">selected line: height (top) and error / amplitude channel (bottom). The tip goes left to right (trace) and back (retrace).</div><canvas id="line" width="900" height="340" style="width:100%"></canvas></div>
+</div></main>
+<script id="physics">
+{{PHYSICS}}
+</script>
+<script>
+const SURF_B64 = "{{SURFACE_B64}}", SURF = {{SURFACE_META}}; const TAP = {{TAP_JSON}};
+const $ = (s) => document.querySelector(s);
+const HASH = Object.fromEntries((location.hash||"").replace(/^#/,"").split("&").filter(Boolean).map(x=>x.split("=")));
+function b64ToBytes(b){const bin=atob(b),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);return u;}
+const surf = {h: Float64Array.from(new Float32Array(b64ToBytes(SURF_B64).buffer)), nx: SURF.n, ny: SURF.n, ds: SURF.ds, pad: SURF.pad, L: SURF.L};
+const NX = 64, NY = 64;
+const SL = [ // key,label,min,max,default,log,unit,description
+ ["F0","setpoint force",0.2,8,2,1,"nN","How hard the tip is pressed on the sample. More force = more load on the sample."],
+ ["Ki","feedback gain",50,30000,3000,1,"1/s","How fast the height feedback reacts. Too low: blurred edges. Too high: the loop rings (noisy stripes, big forces)."],
+ ["v","scan speed",300,20000,2000,1,"nm/s","How fast the tip moves sideways. Faster scans lag behind at steps."],
+ ["R","tip radius",3,150,10,1,"nm","Sharpness of the tip. A blunt tip widens bumps and fills narrow gaps."],
+ ["E","sample stiffness E*",0.01,10,1,1,"GPa","Soft samples (small value) dent more, which changes how stable the feedback is."],
+ ["Fad","adhesion",0,5,0,0,"nN","Stickiness: a constant pull of the surface on the tip."],
+ ["k","cantilever spring k",0.05,2,0.3,1,"N/m","Stiffness of the cantilever (the force sensor)."],
+ ["vz","height drift",0,0.6,0,0,"nm/s","Slow thermal creep between tip and sample in height; shows as a tilted image."],
+ ["vx","sideways drift",0,1,0,0,"nm/s","Slow thermal creep sideways; shifts features between lines."],
+ ["noise","sensor noise",0,0.2,0.02,0,"nm","Random noise on the deflection signal."],
+ ["limit","force limit (display)",0.5,20,5,1,"nN","Needle and force image turn red above this value."]];
+const P = {}, SETTERS = {}; const cc = $("#cc");
+SL.forEach(([key,label,mn,mx,val,lg,unit,desc])=>{P[key]=val;const d=document.createElement("div");d.className="row";d.innerHTML=`<div class="top"><b>${label}</b><output id="o_${key}"></output></div><input type="range" id="s_${key}" min="0" max="1000" step="1"><div class="d">${desc}</div>`;cc.appendChild(d);
+ const s=d.querySelector("input"),o=d.querySelector("output");const toV=(t)=>lg?Math.exp(Math.log(mn)+(Math.log(mx)-Math.log(mn))*t):mn+(mx-mn)*t;const toT=(v)=>lg?(Math.log(v)-Math.log(mn))/(Math.log(mx)-Math.log(mn)):(v-mn)/(mx-mn);
+ const fmt=()=>{const v=P[key];o.textContent=(v<1?v.toFixed(3):v<100?v.toFixed(2):v.toFixed(0))+" "+unit;};
+ SETTERS[key]=(v)=>{P[key]=Math.min(mx,Math.max(mn,v));s.value=Math.round(1000*toT(P[key]));fmt();};SETTERS[key](val);
+ s.addEventListener("input",()=>{P[key]=toV(s.value/1000);fmt();updateLimitText();schedule(key==="limit");});});
+const limTxt=document.createElement("div");limTxt.className="note";cc.appendChild(limTxt);let lastLimit=1e9;
+const btn=document.createElement("button");btn.textContent="replay the scan";btn.style.cssText="margin:6px 0;border:1px solid var(--line);background:var(--bg);color:var(--fg);padding:5px 9px;border-radius:6px;cursor:pointer";cc.appendChild(btn);btn.onclick=()=>{playPos=0;};
+function updateLimitText(){const info=setpointInfo(P.k,P.E,P.R,P.F0,P.Fad),lim=kiCrit(info.g,KP_RATIO,2*Math.PI*3000,0.5,50e-6,8e-6);lastLimit=lim.Ki;
+ limTxt.innerHTML=`Feedback stability limit (calculated) = <b>${lim.Ki.toFixed(0)}</b> 1/s. Your gain is <b class="${P.Ki>lim.Ki?"warn":"ok"}">${(100*P.Ki/lim.Ki).toFixed(0)} %</b> of it (above 100 % the loop rings).`;}
+function preset(name){ if(mode!=="contact"){ if(name==="good"){$("#s_tr").value=1;$("#s_tv").value=0;loadTap();} return; }
+ SL.forEach(([key,,,,val])=>SETTERS[key](val)); if(name==="blunt")SETTERS.R(100);
+ updateLimitText(); if(name==="high")SETTERS.Ki(1.3*lastLimit); updateLimitText(); rescan(); }
+$("#pGood").onclick=()=>preset("good");$("#pHigh").onclick=()=>preset("high");$("#pBlunt").onclick=()=>preset("blunt");
+// ------------- scanning and display
+let R_ = null, view = {chan:"height trace"}, playPos = 0, selLine = 32, timer = null, mode = "contact", frozen = null;
+const chans = {"height trace":["zTr","nm"],"height retrace":["zRt","nm"],"error trace":["eTr","nm"],"peak force trace":["fTr","nN"]};
+const UNITS = {"height trace":"nm","height retrace":"nm","error trace":"nm","peak force trace":"nN","amplitude trace":"nm","phase trace":"deg"};
+const chanSel=$("#chan");function fillChans(list){chanSel.innerHTML=list.map(c=>`<option>${c}</option>`).join("");chanSel.value=list[0];view.chan=list[0];}
+chanSel.onchange=()=>{view.chan=chanSel.value;draw();};
+function truthAt(){const t=new Float64Array(NX*NY);for(let j=0;j<NY;j++)for(let i=0;i<NX;i++)t[j*NX+i]=interp2(surf.h,surf.nx,surf.ny,surf.ds,surf.pad,(i+.5)*surf.L/NX,(j+.5)*surf.L/NY);return t;}
+const TRUTH=truthAt();
+function schedule(fast){clearTimeout(timer);timer=setTimeout(rescan,fast?0:120);}
+function rescan(){ if(mode!=="contact")return; const t0=performance.now();
+ R_=runContact(surf,{L:surf.L,nx:NX,ny:NY,v:P.v,k:P.k,E:P.E,R:P.R,F0:P.F0,Fad:P.Fad,Ki:P.Ki,kpRatio:KP_RATIO,fz:3000,zeta:0.5,taud:50e-6,tauc:8e-6,noiseD:P.noise,noiseZ:P.noise*0.5,vx:P.vx,vy:0,vz:P.vz,seed:3});
+ R_.ms=performance.now()-t0; R_.ch={"height trace":R_.zTr,"height retrace":R_.zRt,"error trace":R_.eTr,"peak force trace":R_.fTr}; R_.f={tr:R_.fTr,rt:R_.fRt}; R_.e={tr:R_.eTr,rt:R_.eRt}; R_.z={tr:R_.zTr,rt:R_.zRt}; playPos=0; stats(); draw(); }
+function heightErr(){const n=NX*NY,d=new Float64Array(2*n);let m=0;for(let i=0;i<n;i++){d[i]=R_.z.tr[i]-TRUTH[i];d[n+i]=R_.z.rt[i]-TRUTH[i];m+=d[i]+d[n+i];}m/=2*n;let s=0;for(let i=0;i<2*n;i++)s+=(d[i]-m)*(d[i]-m);return Math.sqrt(s/(2*n));}
+function stats(){if(!R_)return;let nover=0;const n=NX*NY;for(let i=0;i<n;i++){if(R_.f.tr[i]>P.limit)nover++;if(R_.f.rt[i]>P.limit)nover++;}
+ $("#stats").innerHTML=`<span>height error vs the true surface <b>${(R_.he!==undefined?R_.he:heightErr()).toFixed(2)} nm</b></span><span>peak force <b class="${R_.fmax>P.limit?"warn":"ok"}">${R_.fmax.toFixed(2)} nN</b></span><span>limit <b>${P.limit.toFixed(1)} nN</b></span><span>pixels over limit <b class="${nover?"warn":"ok"}">${nover} / ${2*n}</b></span><span>${mode==="contact"?"physics: "+R_.ms.toFixed(0)+" ms":"stored from the Python tapping twin"}</span><span><b>SIMULATED</b></span>`;}
+const VIR=[[68,1,84],[72,40,120],[62,74,137],[49,104,142],[38,130,142],[31,158,137],[53,183,121],[110,206,88],[181,222,43],[253,231,37]];
+function viridis(t){t=Math.min(1,Math.max(0,t));const x=t*(VIR.length-1),i=Math.min(VIR.length-2,Math.floor(x)),f=x-i,a=VIR[i],b=VIR[i+1];return [a[0]+(b[0]-a[0])*f,a[1]+(b[1]-a[1])*f,a[2]+(b[2]-a[2])*f];}
+function draw(){if(!R_)return;drawImage();drawLine();}
+const IM={x0:62,y0:12,w:420,h:420,cbx:500,cbw:16};
+function fgcol(){return getComputedStyle(document.body).color;}
+function drawImage(cursor){const cv=$("#img"),c=cv.getContext("2d");c.clearRect(0,0,cv.width,cv.height);const a=R_.ch[view.chan];let mn=1e99,mx=-1e99;for(let i=0;i<a.length;i++){if(a[i]<mn)mn=a[i];if(a[i]>mx)mx=a[i];}if(mx-mn<1e-9)mx=mn+1e-3;
+ const off=document.createElement("canvas");off.width=NX;off.height=NY;const oc=off.getContext("2d"),id=oc.createImageData(NX,NY);const redMode=view.chan.includes("force");
+ for(let i=0;i<a.length;i++){let col=(redMode&&a[i]>P.limit)?[198,40,40]:viridis((a[i]-mn)/(mx-mn));id.data[4*i]=col[0];id.data[4*i+1]=col[1];id.data[4*i+2]=col[2];id.data[4*i+3]=255;}
+ oc.putImageData(id,0,0);c.imageSmoothingEnabled=false;c.drawImage(off,IM.x0,IM.y0,IM.w,IM.h);
+ c.strokeStyle="#ffffff";c.lineWidth=1.5;c.strokeRect(IM.x0,IM.y0+selLine*IM.h/NY,IM.w,IM.h/NY);
+ if(cursor){c.strokeStyle="#ff2d2d";c.lineWidth=2;c.beginPath();c.moveTo(IM.x0+cursor.i*IM.w/NX,IM.y0+cursor.j*IM.h/NY);c.lineTo(IM.x0+cursor.i*IM.w/NX,IM.y0+(cursor.j+1)*IM.h/NY);c.stroke();}
+ c.fillStyle=fgcol();c.font="11px system-ui,sans-serif";c.strokeStyle=fgcol();c.lineWidth=1;c.textAlign="center";
+ for(let q=0;q<=4;q++){const x=IM.x0+IM.w*q/4,xv=(surf.L*q/4).toFixed(0);c.beginPath();c.moveTo(x,IM.y0+IM.h);c.lineTo(x,IM.y0+IM.h+4);c.stroke();c.fillText(xv,x,IM.y0+IM.h+16);}
+ c.textAlign="right";for(let q=0;q<=4;q++){const y=IM.y0+IM.h*q/4,yv=(surf.L*q/4).toFixed(0);c.beginPath();c.moveTo(IM.x0-4,y);c.lineTo(IM.x0,y);c.stroke();c.fillText(yv,IM.x0-7,y+4);}
+ c.textAlign="center";c.fillText("x, fast scan direction (nm)",IM.x0+IM.w/2,IM.y0+IM.h+32);c.save();c.translate(13,IM.y0+IM.h/2);c.rotate(-Math.PI/2);c.fillText("y, slow direction (nm)",0,0);c.restore();
+ for(let q=0;q<IM.h;q++){const col=viridis(1-q/(IM.h-1));c.fillStyle=`rgb(${col[0]|0},${col[1]|0},${col[2]|0})`;c.fillRect(IM.cbx,IM.y0+q,IM.cbw,2);}
+ c.fillStyle=fgcol();c.textAlign="left";const fm=(v)=>Math.abs(v)<10?v.toFixed(2):v.toFixed(1);
+ for(let q=0;q<=4;q++){const v=mx-(mx-mn)*q/4,y=IM.y0+IM.h*q/4;c.fillText(fm(v),IM.cbx+IM.cbw+4,y+(q===0?9:q===4?0:4));}
+ c.fillText(UNITS[view.chan]||"",IM.cbx,IM.y0-2);}
+$("#img").addEventListener("click",(e)=>{const r=e.target.getBoundingClientRect(),sy=(e.clientY-r.top)*(e.target.height/r.height);selLine=Math.min(NY-1,Math.max(0,Math.floor((sy-IM.y0)/IM.h*NY)));draw();});
+function drawLine(){const cv=$("#line"),c=cv.getContext("2d"),W=cv.width,Hh=cv.height;c.clearRect(0,0,W,Hh);const j=selLine,ml=58,mr=14,x=(i)=>ml+(W-ml-mr)*i/(NX-1);
+ const fg=fgcol();c.font="11px system-ui,sans-serif";
+ const sl=(a)=>Array.from(a.slice(j*NX,(j+1)*NX));const tr=sl(R_.z.tr),rt=sl(R_.z.rt),tt=sl(TRUTH),mt=tt.reduce((s,v)=>s+v,0)/NX,off=(a)=>{const ma=a.reduce((s,v)=>s+v,0)/NX;return a.map(v=>v-ma+mt);};
+ const panel=(arrs,cols,dash,y0,y1,unit,labels)=>{let mn=1e99,mx=-1e99;arrs.forEach(a=>a.forEach(v=>{if(v<mn)mn=v;if(v>mx)mx=v;}));if(mx-mn<1e-6){mx+=0.5;mn-=0.5;}const pd=(mx-mn)*0.08;mn-=pd;mx+=pd;
+  c.strokeStyle=fg;c.fillStyle=fg;c.lineWidth=1;c.beginPath();c.moveTo(ml,y0);c.lineTo(ml,y1);c.lineTo(W-mr,y1);c.stroke();c.textAlign="right";
+  for(let q=0;q<=3;q++){const v=mn+(mx-mn)*q/3,y=y1-(y1-y0)*q/3;c.fillText(v.toFixed(Math.abs(v)<10?2:1),ml-5,y+4);c.globalAlpha=0.15;c.beginPath();c.moveTo(ml,y);c.lineTo(W-mr,y);c.stroke();c.globalAlpha=1;}
+  c.save();c.translate(12,(y0+y1)/2);c.rotate(-Math.PI/2);c.textAlign="center";c.fillText(unit,0,0);c.restore();
+  arrs.forEach((a,q)=>{c.beginPath();c.strokeStyle=cols[q];c.lineWidth=2;c.setLineDash(dash[q]?[5,4]:[]);for(let i=0;i<NX;i++){const y=y1-(a[i]-mn)/(mx-mn)*(y1-y0);i?c.lineTo(x(i),y):c.moveTo(x(i),y);}c.stroke();});c.setLineDash([]);
+  let lx=ml+8;labels.forEach((t,q)=>{c.fillStyle=cols[q];c.textAlign="left";c.fillText("— "+t,lx,y0+10);lx+=c.measureText("— "+t).width+16;});c.fillStyle=fg;};
+ const cl=["#7a7a7a","#2a6df4","#e8710a"];
+ panel([tt,off(tr),off(rt)],cl,[1,0,0],14,Hh*0.56,"height (nm)",["true surface","trace","retrace"]);
+ panel([sl(R_.e.tr),sl(R_.e.rt)],cl.slice(1),[0,0],Hh*0.66,Hh-34,mode==="contact"?"error (nm)":"amp. error (nm)",["trace","retrace"]);
+ c.fillStyle=fg;c.textAlign="center";c.fillText("x position along the line (nm), line at y = "+((j+0.5)*surf.L/NY).toFixed(0)+" nm",ml+(W-ml-mr)/2,Hh-8);
+ for(let q=0;q<=4;q++){c.textAlign="center";c.fillText((surf.L*q/4).toFixed(0),ml+(W-ml-mr)*q/4,Hh-20);}}
+function drawNeedle(force){const cv=$("#needle"),c=cv.getContext("2d"),W=cv.width,Hh=cv.height,cx=W/2,cy=190,r=120,fmaxScale=Math.max(P.limit*1.5,R_?R_.fmax*1.05:1,1);
+ c.clearRect(0,0,W,Hh);const ang=(f)=>Math.PI*(1+Math.min(1,Math.max(0,f/fmaxScale)));const fg=fgcol();
+ c.lineWidth=16;c.strokeStyle="rgba(42,138,74,0.35)";c.beginPath();c.arc(cx,cy,r,Math.PI,ang(P.limit));c.stroke();c.strokeStyle="rgba(198,40,40,0.4)";c.beginPath();c.arc(cx,cy,r,ang(P.limit),2*Math.PI);c.stroke();
+ c.lineWidth=2;c.strokeStyle="#c62828";c.beginPath();c.moveTo(cx+(r-14)*Math.cos(ang(P.limit)),cy+(r-14)*Math.sin(ang(P.limit)));c.lineTo(cx+(r+14)*Math.cos(ang(P.limit)),cy+(r+14)*Math.sin(ang(P.limit)));c.stroke();
+ c.font="11px system-ui,sans-serif";c.fillStyle="#c62828";const lx=cx+(r+18)*Math.cos(ang(P.limit)),ly=cy+(r+18)*Math.sin(ang(P.limit));c.textAlign=lx<cx?"right":"left";c.fillText("limit "+P.limit.toFixed(1)+" nN",lx,Math.max(12,ly));
+ c.fillStyle=fg;c.textAlign="left";c.fillText("0",cx-r-8,cy+18);c.textAlign="right";c.fillText(fmaxScale.toFixed(0)+" nN",cx+r+8,cy+18);
+ const over=force>P.limit;c.strokeStyle=over?"#c62828":"#2a6df4";c.lineWidth=4;c.beginPath();c.moveTo(cx,cy);c.lineTo(cx+(r-8)*Math.cos(ang(force)),cy+(r-8)*Math.sin(ang(force)));c.stroke();c.beginPath();c.arc(cx,cy,6,0,2*Math.PI);c.fillStyle=over?"#c62828":"#2a6df4";c.fill();
+ c.textAlign="center";c.fillStyle=over?"#c62828":fg;c.font="bold 22px system-ui,sans-serif";c.fillText(force.toFixed(2)+" nN",cx,cy+52);c.font="12px system-ui,sans-serif";c.fillStyle=over?"#c62828":fg;c.fillText(over?"OVER THE LIMIT":"within the limit",cx,cy+72);}
+function currentPixel(pos){const per=NX*2,j=Math.floor(pos/per),q=pos%per,dir=q<NX?0:1,i=dir===0?q:NX-1-(q-NX);return {j:j,i:i,dir:dir,f:(dir===0?R_.f.tr:R_.f.rt)[j*NX+i]};}
+function maxPos(){let best=0,bf=-1;const per=NX*2;for(let j=0;j<NY;j++)for(let q=0;q<per;q++){const dir=q<NX?0:1,i=dir===0?q:NX-1-(q-NX),f=(dir===0?R_.f.tr:R_.f.rt)[j*NX+i];if(f>bf){bf=f;best=j*per+q;}}return best;}
+let lastPos=-1;
+function playback(){ if(R_){const per=NX*2,total=per*NY;if(HASH.pos&&frozen===null){frozen=HASH.pos==="max"?maxPos():Math.floor(parseFloat(HASH.pos)*total);}
+  let pos;if(frozen!==null){pos=Math.min(total-1,frozen);}else{pos=Math.min(total-1,Math.floor(playPos));if(playPos<total)playPos+=64;}
+  const p=currentPixel(pos);drawNeedle(p.f);if(pos!==lastPos||frozen!==null){drawImage(playPos<total||frozen!==null?p:null);if(frozen===null||lastPos!==pos)selLineFollow(p.j);lastPos=pos;}}
+ requestAnimationFrame(playback);}
+function selLineFollow(j){ if(frozen!==null) selLine=j; }
+// ------------- tapping tab (stored)
+const tc=$("#tc");tc.innerHTML=`<div class="row"><div class="top"><b>setpoint ratio A / A0</b><output id="o_tr"></output></div><input type="range" id="s_tr" min="0" max="${TAP.ratios.length-1}" step="1" value="1"><div class="d">The amplitude the feedback holds, as a fraction of the free amplitude. Lower = tip taps harder.</div></div><div class="row"><div class="top"><b>scan speed</b><output id="o_tv"></output></div><input type="range" id="s_tv" min="0" max="${TAP.speeds.length-1}" step="1" value="0"><div class="d">Faster scans lag behind at steps.</div></div><div class="note">Tapping: k 3 N/m, f0 70 kHz, Q 120, free amplitude 20 nm, tip radius 10 nm, E* 1 GPa. These 8 images were computed by the Python tapping twin and are stored here; the sliders pick one of them. Presets "gain too high" and "blunt tip" exist only in contact mode.</div>`;
+function decodeMap(m){const u=new Uint16Array(b64ToBytes(m.b64).buffer),n=NX*NY,out={};TAP.channels.forEach((ch,q)=>{const a=new Float64Array(n);for(let i=0;i<n;i++)a[i]=u[q*n+i]*m.scale[q]+m.off[q];out[ch]=a;});return out;}
+function loadTap(){const ri=+$("#s_tr").value,vi=+$("#s_tv").value;$("#o_tr").textContent=TAP.ratios[ri];$("#o_tv").textContent=TAP.speeds[vi]+" nm/s";const m=TAP.maps[ri+"_"+vi],d=decodeMap(m);
+ R_={ch:{"height trace":d.z_tr,"height retrace":d.z_rt,"amplitude trace":d.a_tr,"phase trace":d.p_tr,"peak force trace":d.f_tr},f:{tr:d.f_tr,rt:d.f_rt},e:{tr:d.a_tr.map(a=>a-TAP.ratios[ri]*20),rt:d.a_rt.map(a=>a-TAP.ratios[ri]*20)},z:{tr:d.z_tr,rt:d.z_rt},fmax:m.fmax,ms:0,he:m.height_error};playPos=0;stats();draw();}
+$("#s_tr").oninput=loadTap;$("#s_tv").oninput=loadTap;
+function toContact(){mode="contact";$("#tabC").className="on";$("#tabT").className="";cc.style.display="";tc.style.display="none";fillChans(Object.keys(chans));rescan();}
+function toTapping(){mode="tapping";$("#tabT").className="on";$("#tabC").className="";cc.style.display="none";tc.style.display="";fillChans(["height trace","height retrace","amplitude trace","phase trace","peak force trace"]);loadTap();}
+$("#tabC").onclick=toContact;$("#tabT").onclick=toTapping;
+fillChans(Object.keys(chans));updateLimitText();
+if(HASH.tab==="tapping"){ if(HASH.ratio)$("#s_tr").value=HASH.ratio; if(HASH.speed)$("#s_tv").value=HASH.speed; toTapping(); if(HASH.chan){view.chan=HASH.chan.replace(/_/g," ");chanSel.value=view.chan;draw();} } else { if(HASH.preset)preset(HASH.preset); else rescan(); if(HASH.chan){view.chan=HASH.chan.replace(/_/g," ");chanSel.value=view.chan;} }
+if(HASH.line)selLine=+HASH.line;
+playback();
+</script></body></html>

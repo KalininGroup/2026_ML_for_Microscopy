@@ -1,0 +1,11 @@
+# Does an inferred angle depend on which pixels are retained?
+
+17 December 2026. A mechanism study proposed by Claude. It follows the discovery of a positive likelihood-ratio margin on the noiseless corner crop of the CT-QMC reference, and therefore is a diagnostic exploration.
+
+One fixed, noiseless digital observation per spectrum and sampling scheme. Use the same 11.6 K total-spectrum rendering, linear filling interpolation, 1 mV modulation and search as the noiseless control. Retain the native filling locations, then independently repeat on the shared 77-row grid. Sort occupancy together with spectra in all cases. Use the matched off-grid IPT spectrum and two in-library controls in parallel with the QMC reference.
+
+Scan all 49 possible 17-column windows at integer voltages within −32 to +32 V, inclusive. For each, use bias half-widths 10, 20, 30 and 40 mV (energy step 0.5 mV). All 196 crops per case consist strictly of pixels already in the 161 by 65 survey. For context add full gate span at each of the four bias choices. Compare against the complete survey. Report all retained windows. Their considerable overlap means these are geometric frequencies for a single deterministic observation, without confidence intervals.
+
+1. With instrument parameters fixed to their actual values, and with independent nuisance profiling, record the angle that minimizes the loss on each crop, and the runner-up gap for a different angle. Report differences from the corresponding full-survey angle.
+2. With known gate, shared gate or independent gate, test the one-step alternative by the profiled equal-cost likelihood ratio. The primary comparison for the display is the separate-gate rule. Count strictly positive margins and separately count margins above 0.01 for numerical context.
+3. For the native and resampled QMC cases, verify the full survey and the four common fields with the original float64 engine. The GPU crop evaluator uses float64 arithmetic throughout, including summation. The point of the in-library cases is to detect discretization and model mismatch in the measurement operator itself. The renderer interpolates filling while the estimator uses nearest rows. Agreement should not be assumed even when an exact library member is present.

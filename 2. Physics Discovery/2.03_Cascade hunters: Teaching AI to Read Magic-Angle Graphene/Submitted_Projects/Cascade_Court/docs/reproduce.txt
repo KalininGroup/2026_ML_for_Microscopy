@@ -1,0 +1,30 @@
+# 1. install (Python 3.10+, a C compiler; no GPU)
+git clone <this repository> && cd cascade-court
+pip install -r requirements.txt
+export CASCADE_HUNTERS_DATA=/path/to/cascade-hunters      # or leave unset: the starter kit downloads it (~300 MB)
+
+# 2. fit every map: evidence of all 86 grid cascades per map (about 7 s per map on one core)
+python scripts/fit_set.py --split dev   --out runs/dev.json
+python scripts/fit_set.py --split test  --out runs/test.json
+python scripts/fit_set.py --split synth --n 40 --seed 101 --out runs/synth_cal.json   # calibration, our seed
+python scripts/fit_set.py --split synth --n 40 --seed 202 --out runs/synth_val.json   # validation, our seed
+
+# 3. calibrate, decide, write the CSVs and scores
+python scripts/make_submission.py --cal runs/synth_cal.json --val runs/synth_val.json \
+       --dev runs/dev.json --test runs/test.json --out submission
+python -m cascade_hunters.score submission/dev_predictions.csv          # official scorer on dev
+
+# 4. real samples, tests of where theory fails, and the web page
+python scripts/real_analysis.py --temperature $(python -c "import json;print(json.load(open('submission/metrics.json'))['temperature'])") --out results/real.json
+python scripts/build_site.py                                            # -> site/index.html
+
+# 5. beyond the leaderboard: self-driving STS, what to measure next, one twist in three views (about 15 min)
+python scripts/self_driving.py --calibrate --known-window --n 6 --seed 404 --budget 20 --out runs/partial_cal.json
+python scripts/self_driving.py --n 8 --seed 303 --budget 10 --init 1 --shard 0/2 --out runs/sd_a.json
+python scripts/self_driving.py --n 8 --seed 303 --budget 10 --init 1 --shard 1/2 --out runs/sd_b.json
+python scripts/sd_summary.py runs/sd_a.json runs/sd_b.json --out results/self_driving.json
+python scripts/prescribe.py --out results/prescription.json
+python scripts/twist_views.py --out results/twist_views.json
+python scripts/real_replay.py --panel wong2020/fig1c_low_res --budget 16 --out results/real_replay.json
+python scripts/build_site.py                                            # -> site/index.html, docs/index.html, docs/court-facts.json
+node --test tests/ask.test.js                                           # Ask the Court function, against a local stand-in API

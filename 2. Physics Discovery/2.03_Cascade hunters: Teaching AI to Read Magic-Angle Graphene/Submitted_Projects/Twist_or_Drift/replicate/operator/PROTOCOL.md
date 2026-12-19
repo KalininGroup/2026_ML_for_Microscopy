@@ -1,0 +1,3 @@
+# Off-grid control
+
+Use the exact parameter example in the organisers' notebook 03, chosen independently of fits to measured samples. Run a new sweep from filling 0 to 4, every 0.1, at 11.6 K with the Lorenzo mean field and the supplied grid-parameter interpolation. Retain all convergence diagnostics. Exclude unconverged points from spectra. Check interpolation on a common filling grid against the four surrounding templates and quantify any changes in agreement with the real maps using identical preprocessing. Never use this example as a new candidate in the scored blind identification task. Report any negative comparison.

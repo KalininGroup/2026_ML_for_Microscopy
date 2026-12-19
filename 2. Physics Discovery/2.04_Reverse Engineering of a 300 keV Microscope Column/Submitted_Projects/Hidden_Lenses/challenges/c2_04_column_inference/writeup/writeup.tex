@@ -1,0 +1,84 @@
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=1.7cm,top=1.5cm,bottom=1.6cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,graphicx,booktabs,xcolor,enumitem,caption}
+\usepackage{amsmath}
+\usepackage[hidelinks]{hyperref}
+\definecolor{accent}{HTML}{A31515}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\setlist{nosep,leftmargin=1.2em}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\section}[1]{\par\medskip{\large\bfseries\color{accent}#1}\par\smallskip}
+\newcommand{\todo}[1]{\colorbox{yellow}{\textbf{#1}}}
+\pagestyle{plain}
+\begin{document}
+{\LARGE\bfseries Where are the lenses of a hidden microscope column?}\par\smallskip
+{\small Challenge 2.4 (Humboldt University of Berlin) \quad Team: UCMerced-Team \quad Code: \href{https://github.com/teolima99/UCMerced-Team-microscopy-hackathon-3/tree/main/challenges/c2_04_column_inference}{GitHub folder}}\par
+\medskip
+\textbf{In one sentence:} on level 1, the easiest of three, 60 simulated camera images give the 18 hidden numbers of the projection system with a score of \textbf{0.994--0.996} on nine unseen columns (the design drawing gives 0.43); this holds only if the other lenses are as stated: with the objective lens fixed, a 0.02\,\% error already breaks the fit; \textbf{freeing it as a 19th unknown keeps the mean score at 0.984--0.991 for offsets up to 1\,\%} in simulation (three columns, not in the published code). Levels 2 and 3 are not done: there the beam deflectors are hidden too, so the known kicks the method needs are gone.
+
+\section{The problem}
+A microscope is never built exactly as drawn: lenses sit some mm off, their fields are wider or narrower, their strength is off by some per cent, and deflector coils (small magnets that tilt or shift the beam) are shifted and rotated. The organisers give no instrument but a simulator: a fictitious 300\,keV column with a hidden, seeded as-built geometry. At level 1 the hidden part is the \emph{projection system}, the lenses below the specimen that magnify onto the camera: four lenses (position, field half-width, gain) and two image deflectors (position, gain, coil rotation), 18 numbers. We set lens and deflector currents and record camera images. Asked: every number, its uncertainty, and whether it can be determined well, coarsely or not at all.
+
+\section{What we did}
+\begin{enumerate}[leftmargin=1.4em]
+\item \textbf{Measure little per image.} Specimen out; only the centre and the rms radius of the beam.
+\item \textbf{Use known kicks.} At level 1 the two beam deflectors above the specimen are exactly as drawn. They move the beam by a known amount; the movement on the camera tells how the hidden lenses transfer it (as in LOCO, a calibration method of particle accelerators).
+\item \textbf{Model.} The public drawing, traced with the organisers' ray tracer (which the rules allow), with the 18 numbers free.
+\item \textbf{Choose the settings.} 60 out of 1173 candidates (lenses from off to twice nominal, small and large kicks), each adding the most information.
+\item \textbf{Fit.} Least squares with the prior (the building tolerance), from three starting points. If the fit does not explain the images ($\chi^2$/dof, the misfit per degree of freedom, above 3), the drawing is handed in.
+\item \textbf{Uncertainty} from the curvature of the fit.
+\end{enumerate}
+
+\section{Results}
+Score of the organisers' kit: $0.6\times$ accuracy ($1-|\text{error}|/\text{prior}\ \sigma$) $+\ 0.4\times$ a score of the $\pm2\sigma$ interval; 1 is perfect. The prior $\sigma$ is the building tolerance (2\,mm, 15\,\% of the width, 5\,\% of the gain, \ldots).
+
+\begin{center}\footnotesize\setlength{\tabcolsep}{5pt}\vspace{-4pt}
+\begin{tabular}{lccc}
+\toprule
+Columns of seeds 201--206 & Images & Score, mean (range) & Median error / prior $\sigma$\\
+\midrule
+Design drawing & 0 & 0.432 (0.397--0.480) & 0.60\\
+One linear step from the drawing & 60 chosen & 0.553 (0.452--0.631) & 0.31\\
+Same fit, organisers' default settings & 37 & 0.573 (0.509--0.654) & 0.39\\
+Same fit, random settings from our candidates & 60 & 0.986 (0.983--0.990) & 0.0042\\
+\textbf{Same fit, chosen settings} & 60 & \textbf{0.996 (0.995--0.997)} & 0.0013\\
+\bottomrule
+\end{tabular}\vspace{-4pt}
+\end{center}
+
+Random settings do nearly as well: the kind of measurement does the work and our choice of settings adds little. Chosen settings make the error about three times smaller; all 18 fits reach the same solution, while 4 of 18 with random settings stop in a wrong one ($\chi^2$ shows it).
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{result.png}
+\caption{All simulated: hidden columns of seeds 201--206 from the organisers' simulator. Left: error of each parameter, lower is better; the black bar is the uncertainty we report. Right: score of the kit. Simulator, scorer and ray tracer: MLM3\_Challenges and EDMORE (Apache-2.0).}
+\end{figure}
+
+\begin{itemize}
+\item \textbf{Newer columns:} the same program on seeds 501--503 gives \textbf{0.994} (0.9937--0.9941), below the range of the table; 40 of 54 values inside $1\sigma$, 54 of 54 inside $2\sigma$.
+\item \textbf{Blind repeat} on seeds 301--303, after the last correction of the code: \textbf{0.996} (0.994--0.997) with chosen settings, 0.982 (0.972--0.987) with random ones, 0.408 for the drawing; 54 of 54 values inside $2\sigma$.
+\item \textbf{What can be determined:} all 18 parameters come out ``well'' determined, as in the organisers' reference; the least certain are the positions along the column.
+\item \textbf{Intervals:} 108 of 108 true values lie inside $2\sigma$ and 88 inside $1\sigma$; the errors are on average (rms) 0.67 of the bar, so on seeds 201--206 the bars are about 1.5 times too wide; on seeds 501--503 the share inside $1\sigma$ is closer to the expected one.
+\end{itemize}
+
+\section{Why we believe it}
+\begin{itemize}
+\item The program uses only public calls; true values are read after the fit, only to score.
+\item \textbf{Two errors of ours, found and corrected:} too few rays in the model, and a beam smaller than one camera pixel whose centre we had assumed known to 1.5\,\textmu m (the pixel is 56\,\textmu m). The second left only 11 of 18 values inside $2\sigma$ on a column at the edge of the tolerance, and $\chi^2$ (1.2) did not warn. Such images now count with the pixel error; no constant was tuned. Seeds 201--206 were scored before this correction; only one fit (random settings, seed 203) had such images and it was repeated, hence the blind repeat.
+\item \textbf{Columns at the edge} (all 18 numbers at $\pm2.5\sigma$): after the correction 18 of 18 values are inside $2\sigma$ (largest error 0.023 prior $\sigma$), and 0.018 on a new column.
+\item \textbf{Through the organisers' server}, from a clean copy, on another unseen column (seed 207): 0.994 (drawing 0.380), 18 of 18 inside $2\sigma$, 13 minutes with 4 processes; with the rules of Dec 16, seed 401: 0.997.
+\end{itemize}
+
+\section{Limits and open questions}
+\begin{itemize}
+\item \textbf{A ``known'' lens slightly wrong breaks the method.} One simulated column with the objective lens stronger than the drawing: off by 0.02\,\%, $\chi^2$/dof 45, largest error 1.9 prior $\sigma$, rejected (drawing handed in); off by 0.2\,\%, $\chi^2$/dof 789, largest error 3.7, rejected. Smaller errors were not tested. Our assumption, not checked: knowing a lens to better than 0.02\,\% is probably unrealistic on today's microscopes, because of thermal drift and uncertain lens calibration. On a real microscope, after calibration, one lens still needed 0.4\,\% and 1.5\,\% more current than the model said (Pfeifer et al.\ 2026, table I).
+\item \textbf{Tried only in simulation, not in the published code:} the objective strength as a 19th unknown (33 runs on seeds 501--503, offsets up to $\pm1$\,\%). Mean score per offset 0.984--0.991 (0.994 without offset), lowest run 0.980, none rejected; without it, every offset tested ($\pm0.02$\,\% to $+0.1$\,\%, 8 runs) is rejected. About 1\,\%, an assumed figure for how far a real objective lens is from nominal after calibration, is the edge of what we tested. No final claim: only three columns, the size at which it breaks was not found ($\pm2$\,\% never run), and the official level 1 does not contain this offset.
+\item \textbf{Levels 2 and 3 are not covered:} the beam deflectors are hidden too, so the known kicks are gone; the program writes the drawing as a placeholder.
+\item \textbf{The simulator matches the method.} Model and hidden column use the same ray tracer and the same bell-shaped (Glaser) lens field, without hysteresis: the test shows that the inversion works, not that it would work on a real column. Not checked: how far measured lens fields are from this shape, and whether width and gain can be separated on a real lens.
+\end{itemize}
+
+\section{Sources and credits}
+{\footnotesize Kit, hidden column, scorer and ray tracer: C.~Koch, M.~Kumar, M.~Zhao and others, \href{https://github.com/christophys/MLM3_Challenges}{MLM3\_Challenges} and \href{https://github.com/ben-mengz/EDMORE}{EDMORE}, Apache-2.0. T.~Pfeifer, A.~Lupini, E.~Hoglund 2026, ray model calibrated on real microscopes (\href{https://arxiv.org/abs/2607.29411}{preprint}). J.~Safranek 1997, LOCO (\href{https://epaper.kek.jp/pac97/papers/pdf/4B003.PDF}{paper}), read in part.}
+ {\scriptsize\textit{Use of AI:} the code, the analyses and this text were written with an AI coding assistant (Claude Opus 5.5, Anthropic), directed by the team; the team set the goals, reviewed the results and approved this write-up.}
+\end{document}

@@ -1,0 +1,166 @@
+% Compile twice with pdflatex -no-shell-escape -jobname=Geometry-paper main.tex
+% All artwork and aggregate measurements are embedded below. No external files.
+% Geometry 2.4: study/science/METHODS.md, study/evidence/recovery/assessment/
+% {summary,contrasts}.csv and proof/OneRay.lean in the companion repository.
+\documentclass[11pt,a4paper]{article}
+\pdfinfoomitdate=1
+\pdftrailerid{}
+\pdfsuppressptexinfo=15
+\usepackage[margin=18mm,top=16.5mm,bottom=18mm,footskip=9mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{newtxtext,amsmath,newtxmath,microtype}
+\usepackage{booktabs,titlesec,tikz,caption}
+\usetikzlibrary{arrows.meta}
+\definecolor{ink}{HTML}{18252E}
+\definecolor{teal}{HTML}{006557}
+\definecolor{rust}{HTML}{934219}
+\definecolor{grey}{HTML}{42555D}
+\definecolor{rulecol}{HTML}{A8B9BB}
+\usepackage[colorlinks,linkcolor=teal,citecolor=teal,urlcolor=teal,
+pdftitle={Locating a beam deflector from spot displacement and width},
+pdfauthor={William Suan},pdfsubject={Microscopy Hackathon 3, Challenge 2.4}]{hyperref}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3.6pt}
+\setlength{\abovedisplayskip}{4pt}
+\setlength{\belowdisplayskip}{4pt}
+\titleformat{\section}{\large\bfseries\color{ink}}{\thesection}{.55em}{}
+\titlespacing*{\section}{0pt}{6pt}{1pt}
+\captionsetup{font=small,labelfont={color=teal,bf},labelsep=period,
+justification=raggedright,singlelinecheck=false,skip=4pt,hypcap=false}
+\newcommand{\um}{\ensuremath{\,\mathrm{\mu m}}}
+\newcommand{\mm}{\ensuremath{\,\mathrm{mm}}}
+\newcommand{\errorbar}[2][grey]{\tikz[baseline=-2.6pt,x=0.035pt,y=1pt]{%
+\path[use as bounding box](0,-3) rectangle(2000,3);
+\draw[rulecol!55,line width=.6pt](0,0)--(2000,0);
+\draw[#1,line width=3.5pt](0,0)--(#2,0);}}
+\newcommand{\rb}[1]{\textcolor{teal}{\textbf{#1}}}
+\newcommand{\bibline}[2]{\par\noindent\hangindent=16pt\makebox[16pt][l]{[#1]}#2}
+\raggedbottom
+\begin{document}
+\color{ink}
+% Shared paper header, aligned to the article text measure.
+\vbox{\offinterlineskip\kern 7.15bp
+\hbox to \linewidth{\fontsize{18.4}{21}\selectfont\bfseries Locating a beam deflector from spot displacement and width\hfil}
+\kern 6pt
+\hbox to \linewidth{\fontsize{12}{14}\selectfont William Suan\hfill
+{\color{teal}\fontsize{10}{12}\selectfont\bfseries
+{\sffamily\href{https://github.com/willsuan/electron-microscope-calibration}{GitHub}\enspace$\cdot$\enspace
+\href{https://youtu.be/r6HnwkEKMVk}{Film (2:58)}}\hfill
+Microscopy Hackathon 3\quad Challenge 2.4}}
+\kern 4pt
+{\color{teal}\hrule height .8pt}}
+\nointerlineskip
+\kern 4.1bp
+\textbf{Abstract.} Our solver estimates 52 properties of a simulated electron microscope. On 63 test instruments, it reduced mean absolute error in the gun deflector's axial position by \textbf{23\% (582 to 448\um)} versus displacement-only regression, using the \textbf{same 102 images} per instrument. We trained four ridge regressions on 32 separate instruments to correct optical predictions using spot width and displacement. The gain includes recalibration. The paired reduction was 134\um{} (95\% bootstrap interval 79--196\um). Position intervals covered 54 of 63 true values, versus 55 with displacement alone.
+\section{Introduction}
+A stronger bend near the detector can mimic a weaker one upstream (Fig.~1a). An aperture can also narrow a spot and shift its center by clipping one side of the beam. Pfeifer et al.~[1] used beam diameter for lens calibration. Can spot width help correct this centroid bias when locating a deflector?
+
+\begin{minipage}{\linewidth}
+\centering
+\begin{tikzpicture}[x=1mm,y=1mm,>=Stealth,every node/.style={font=\small}]
+\draw[rulecol,thin] (98,-6)--(98,27);
+\node[anchor=west,font=\small\bfseries] at (0,24.5) {(a) Two bends, one hit};
+\draw[grey,thin] (5,2)--(84,2);
+\draw[grey,line width=.85pt] (84,-1)--(84,20);
+\draw[teal,line width=1.1pt] (5,2)--(20.8,2)--(84,17);
+\draw[rust,dashed,line width=1.1pt] (5,2)--(52.4,2)--(84,17);
+\fill[ink] (5,2) circle(.65);
+\fill[teal] (20.8,2) circle(.9);
+\fill[rust] (52.4,2) circle(.9);
+\fill[ink] (84,17) circle(1);
+\node[below] at (5,1.5) {Source};
+\node[below,teal] at (20.8,1.5) {$z=0.20$};
+\node[below,rust] at (52.4,1.5) {$z=0.60$};
+\node[below] at (84,1.5) {$D=1$};
+\node[teal] at (35,11.5) {$m=0.08$};
+\node[rust] at (72,5.5) {$m=0.16$};
+\node[anchor=east,inner sep=0pt,font=\small] at (82,20) {Same detector coordinate $x=0.064$};
+\node[anchor=west,font=\small\bfseries] at (101,24.5) {(b) Two spot measurements};
+\foreach \s/\op in {12/.055,9/.085,6/.13,3/.18}{\fill[teal,opacity=\op] (146,9) circle (\s);}
+\draw[teal,densely dashed] (146,9) circle(9);
+\draw[grey,thin] (109,9)--(115,9) (112,6)--(112,12);
+\draw[->,line width=.85pt] (112,9)--(145,9);
+\draw[->,rust,line width=1pt] (146,9)--(152.364,15.364);
+\fill[ink] (146,9) circle(.85);
+\node[below] at (112,6) {Origin};
+\node at (128,13) {$r$};
+\node[rust] at (157,17) {$R$};
+\node at (146,-4.2) {Centroid};
+\end{tikzpicture}\par
+\captionof{figure}{\textbf{Observation geometry.} (a) In normalized free drift, $0.08\times0.80=0.16\times0.40=0.064$. Transverse shifts are enlarged. (b) A single spot gives centroid displacement $r$ and root-mean-square (RMS) radius $R$ about its center.}
+\end{minipage}\par\vspace{3pt}
+\textbf{Two-point minimax bound for a single ray.}
+For a ray in free drift~[2] with unknown slope $m$, both bends in Fig.~1a give the same detector hit $x=m(D-z)$, so the worst error of any deterministic estimate based on that hit alone is at least $0.20$, half the separation. The midpoint $0.40$ attains this bound on the pair~\hyperlink{twopoint}{[3]}, but multiple lens settings provide additional observations.
+
+\section{Methods}
+\textbf{Learning the bias.} The Level 3 task requires a value, standard deviation (SD) and identifiability class for each property~[4]. For training and evaluation, we use the last four deflected images at distinct lens settings. Each gives centroid $y_j$, displacement $r_j=\|y_j\|$ and RMS radius $R_j$ (Fig.~1b).
+
+For each training microscope, we traced rays at the known deflector settings and inferred source. Our target is the modeled centroid minus the measured centroid, projected along $y_j/r_j$. For each view $j$, we predict this signed bias in millimeters by minimizing squared errors plus a ridge penalty,
+\[
+ b_j=a_j+c_j\frac{r_j}{20\mm}+d_j\frac{R_j}{1\mm},
+ \qquad \text{penalty}=0.01(c_j^2+d_j^2).
+\]
+The displacement-only control refits $a_j,c_j$ with $d_j=0$. We calibrate each model's SDs separately using out-of-fold errors from eight training folds. The local scale entering that calibration comes from fit curvature for position and gain. For rotation the local input is fixed at 0.02 prior SD.
+
+\textbf{Inverting the optics.} For deflector position $z$ measured from the source and gain $g$ (field per unit drive), $f_j(z,g)$ predicts the detector centroid at nominal rotation. After screening for lost counts and edge clipping, we subtract the predicted bias from the radial error and divide by the chosen radial residual scale $s_j$,
+\[
+  e_j(z,g)=\frac{\|f_j(z,g)\|-r_j-b_j}{s_j},
+  \qquad
+  \theta_0=\arg\sum_j y_j\overline{f_j(\hat z,\hat g)} .
+\]
+We fit $z,g$ with a soft-$L_1$ loss on $e_j$ and standardized prior deviations. If consistency checks pass, we refit with current residuals before computing rotation from the complex centroids at $\hat z,\hat g$. We bound all three estimates within 2.5 prior SDs. The original fit is the fallback. The other 49 estimates stay fixed.
+\newpage\setlength{\parskip}{2.4pt}
+\section{Paired evaluation on 63 simulated columns}
+We froze the correction before testing 63 separate Level 3 practice instruments. Each pair used the same microscope and images ($130\,\mathrm{\mu s}$ per image, binning four, 51 acquisition units total). All fits used upstream currents and a source calibration from six earlier columns. Consistency checks enabled an extra gun-current term on 46/63 instruments for displacement alone and 48/63 for the full fit. The gain includes recalibration.
+
+\par\vspace{2pt}
+\begin{minipage}{\linewidth}
+\captionof{table}{\textbf{Deflector position and overall calibration.} Bars show mean absolute axial error (MAE) from 0 to 2,000\um. Positive excess means the full fit had lower MAE. Brackets give pointwise 95\% paired bootstrap intervals from 100,000 resamples of whole microscopes. The 52-property score weights accuracy by 60\% and interval quality by 40\%.}
+\small
+\renewcommand{\arraystretch}{1.10}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lclrrr@{}}
+\toprule
+\textbf{Deflector fit} & \textbf{Scale} & \multicolumn{2}{c}{\textbf{MAE ($\mathrm{\mu m}$)}} & \textbf{Excess MAE vs full fit ($\mathrm{\mu m}$)} & \textbf{Score} \\
+\midrule
+\textcolor{rust}{\textbf{Displacement-only ridge}} & 0.5 & \errorbar[rust]{582} & \textcolor{rust}{\textbf{582}} & \textbf{134 [79, 196]} & \textbf{0.9630}\\
+\rb{Full correction with width} & 0.5 & \errorbar[teal]{448} & \rb{448} & \rb{0} & \rb{0.9641}\\
+\midrule
+Both features, no extra current & 0.5 & \errorbar[grey]{452} & 452 & 4 [$-15$, $+21$] & 0.9640\\
+Fixed offset per view & 1 & \errorbar[grey]{700} & 700 & 252 [144, 368] & 0.9619\\
+Fixed offset per view & 0.5 & \errorbar[grey]{798} & 798 & 349 [244, 463] & 0.9614\\
+Physical refit & 4 & \errorbar[grey]{1071} & 1,071 & 623 [345, 901] & 0.9589\\
+Physical refit & 0.5 & \errorbar[grey]{1840} & 1,840 & 1,392 [1,213, 1,554] & 0.9542\\
+Centroid least squares & --- & \errorbar[grey]{1503} & 1,503 & 1,055 [725, 1,381] & 0.9558\\
+\bottomrule
+\end{tabular*}\par\vspace{3pt}
+{\color{grey}Scale multiplies each view's baseline $s_j$. Larger values reduce the weight on the camera measurements relative to the prior. Physical refits omit the learned bias. Fixed offsets subtract each view's mean training error.}
+\end{minipage}
+
+\section{Results}
+Mean absolute axial error fell from 582 to 448\um{} versus displacement-only ridge (Table~1), improving on 42 instruments, tying on two and worsening on 19. Position intervals of $\pm2$ reported SDs covered \textbf{54/63 (85.7\%)} with width versus \textbf{55/63 (87.3\%)} without. Omitting the extra current term yielded 452\um, an inconclusive 4\um{} difference (95\% interval $-15$ to $+21$\um).
+
+The 52-property score rose from 0.9630 to 0.9641 (paired gain 0.00112, 95\% interval 0.00066--0.00167). It improved on 51 instruments and fell on 12. Larger error reductions against centroid least squares (70\%) and the better physical refit (58\%) combine several changes.
+
+\section{Discussion and limits}
+Median axial error was 181\um, yet no position interval had a half-width of 200\um{} or less. Three errors exceeded 2\mm{} and the largest reached 4.499\mm. Pooled coverage was 3,122/3,276 (95.3\%). All 52 intervals covered their targets together on 26 instruments.
+
+\textbf{Two criteria for overall preference failed.} We flagged errors above 0.1 prior SD if the reported two-SD half-width was within that tolerance. Compared with displacement-only ridge, the full fit removed four false precision claims but introduced one, violating the rule against new failures. Its score advantage over the best of seven alternatives, reselected in each bootstrap draw, was uncertain (paired 95\% interval $-0.000027$ to $+0.000297$).
+
+Of 315 entries the reference called unresolved, the full fit labeled 251 well identified, 63 coarse and one unresolved. The original solver also classified 251 as well identified, all upstream. The 87-setting reference omits our normalized current channel. This mismatch cannot establish better identification without matched measurements and priors.
+
+Use spot width, then verify critical positions independently. We lacked experimental equipment. Next, test interval coverage on a column with known geometry. Steering and hidden scores remain untested.
+
+{\fontsize{9}{10.5}\selectfont\textbf{Author's acknowledgment.} William Suan led planning and developed the theory starting Tuesday, December 15. Claude Opus 5.5 and Fable 5.2 wrote all project code, performed calculations and ran experiments as directed. Claude also contributed substantially to video production, repository preparation, and writing.\par}
+
+\section*{References}
+{\fontsize{9}{10.3}\selectfont\setlength{\parskip}{1.1pt}
+\bibline{1}{Pfeifer, Lupini and Hoglund. TEM lens calibration, \S\S\,II.1--II.2 of \href{https://arxiv.org/abs/2607.29411v2}{arXiv:2607.29411v2} (2026).}
+\bibline{2}{Leiden University. \href{https://home.physics.leidenuniv.nl/~exter/CQO/CQO.pdf\#page=13}{\emph{Classical and Quantum Optics}}, \S\,2.1, Eq.~2.2.}
+\bibline{3}{\hypertarget{twopoint}{}Y. Polyanskiy and Y. Wu. \href{https://people.lids.mit.edu/yp/homepage/data/itbook-2022.pdf\#page=536}{\emph{Information Theory}}, \S\,31.1, classical two-point argument. Lean proof in \texttt{proof/OneRay.lean}.}
+\bibline{4}{C. T. Koch et al. \href{https://github.com/christophys/MLM3_Challenges/tree/a0e4aeb06f9b2c3afc5e7696eb58410f3ee73bab/titan_column_L3}{MLM3 Level 3} and \href{https://github.com/ben-mengz/EDMORE/tree/324595b30937f25ed0a83df09bc4f7fa627252bd}{EDMORE simulator}. Level 3 solver in \texttt{study/solve.py}.}
+}
+\end{document}
+
+
+
+

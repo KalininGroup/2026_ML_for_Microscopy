@@ -1,0 +1,60 @@
+\documentclass[10pt,a4paper]{article}
+\usepackage{fix-cm}
+\usepackage[T1]{fontenc}
+\usepackage[helvet]{sfmath}
+\usepackage[scaled=.96]{helvet}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage[left=48pt,right=48pt,top=43pt,bottom=40pt]{geometry}
+\usepackage{graphicx,amsmath,booktabs,microtype,titlesec,xcolor}
+\definecolor{link}{HTML}{144F71}
+\usepackage[colorlinks=true,urlcolor=link]{hyperref}
+\titleformat{\section}{\fontsize{12}{14}\selectfont\bfseries}{}{0pt}{}
+\titlespacing*{\section}{0pt}{5pt}{1pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\pagestyle{empty}
+\hypersetup{pdfauthor={Gabe Graves},pdftitle={Separating indentation from surface height with a Python digital twin of an atomic force microscope}}
+\begin{document}
+\fontsize{10.5}{12.9}\selectfont
+\setlength{\abovedisplayskip}{3pt}
+\setlength{\belowdisplayskip}{3pt}
+
+{\centering\fontsize{16}{18.08}\selectfont \bfseries Separating indentation from surface height with a Python digital twin of an atomic force microscope\par}
+{\centering\fontsize{11}{12.43}\selectfont Gabe Graves, Trained Matter\par}
+{\centering\fontsize{10}{11.3}\selectfont Microscopy Hackathon 3, Project 2.7\par}
+\section*{Abstract}
+In a simulated atomic force microscope (AFM), a flat, soft patch looked like a pit. Without adhesion, two contact loads recovered the unloaded height to within 1.61~pm and removed a 0.967~nm false dip. With adhesion, the fit predicted a third scan to within 23.4~pm yet placed the patch 378~pm too low. Agreement at an intermediate load did not bound the error at zero load.\par
+\section*{1. Sample and instrument}
+Following Liu, Kalinin and colleagues [1], our Python twin models the sample and instrument separately. Each \texttt{Site} specifies unloaded height $h$, reduced modulus $E^*$ and adhesion $A$. \texttt{Probe}, \texttt{Scan} and \texttt{PID} set cantilever properties, imaging mode, target, dwell and feedback gains. Each \texttt{scan\_line} call starts a fresh pass and carries state between pixels. Reverse the sites for a retrace.\par
+The physical readouts are scanner position $z$, deflection, feedback error and, in tapping mode, amplitude and phase. The simulator computes \texttt{mean\_force\_nn} and \texttt{peak\_force\_nn} internally. Neither represents an independent force sensor. Feedback uses deflection or amplitude alone. The estimator \texttt{unloaded\_height} uses two scanner positions, their loads and probe stiffness.\par
+We integrated one 80~kHz cantilever mode with 96 fourth-order Runge--Kutta steps per period. A quality factor $Q=3$ gives rapid free decay [2]. We modeled no fluid. The scanner time constant was 3~\textmu{}s. Each period, feedback compared stiffness times mean deflection with load, or fundamental amplitude with its target. Proportional, integral and derivative gains were 0.18, 0.55 and 0.02 per update in nm/nN for contact and nm/nm for tapping.\par
+The 800~nm line contained 161 sites at 5~nm spacing. A flush 0.1~GPa insert and a 1~nm pit each spanned 160~nm. The rim and pit floor shared a reduced modulus of 1~GPa. After 180 extra settling periods at the first site, dwell was 24 periods (300~\textmu{}s) or one (12.5~\textmu{}s), giving nominal speeds of 16.7 and 400~\textmu{}m/s.\par
+\section*{2. Two loads separate the dips}
+For a spherical tip of radius $R=30$ nm and spring constant $k=1$ N/m, the Hertz law [3] gives the equilibrium scanner position at load $F$ without adhesion.\par
+\[z+\frac{F}{k}=h-\left(\frac{3F}{4E^*\sqrt{R}}\right)^{2/3}\tag{1}\]
+The scanner follows the tip into the soft insert to maintain the bend. Adding $F/k$ corrects for bending. We fitted $z+F/k$ against $F^{2/3}$ at 0.125 and 1~nN at each pixel. The intercept estimates $h$ without knowing the modulus. At 300~\textmu{}s, cutting the load eightfold reduced the apparent insert depth from 0.967 to 0.242~nm (Fig. 1). The pit stayed 1.000~nm deep because rim and floor indented equally.\par
+{\centering\includegraphics[width=.92\linewidth]{contact.png}\par}
+{\fontsize{9.5}{11.02}\selectfont \textbf{Fig. 1.} At 24 periods per pixel, (a) shows the surface, (b) nonadhesive contact scans and (c) two-load estimates. Panels (b) and (c) are plotted relative to each trace's 20-pixel rim mean; inclusion and recess match the insert and pit in the text. Depth is the first 20 pixels' mean minus the central 17 pixels' mean for each feature.\par}
+\newpage
+\section*{3. Testing the reconstruction}
+We compared predicted $z$ with a third scan at 0.5~nN and the intercept with the known surface. The nonadhesive control shares the fit's Hertz law. At 300~\textmu{}s in this control, doubling the integration steps changed recovered height by less than 0.01~pm. At one update per pixel, the 0.125~nN pass lost contact for 12 pixels (Fig. 2). The fit underestimated pit depth at 0.865~nm and put the insert about 11~pm above the rim. Prediction and height errors reached 265 and 1,041~pm, respectively (Table 1).\par
+{\fontsize{9.5}{11.02}\selectfont \textbf{Table 1.} Maximum absolute errors over 161 pixels before rim subtraction. Each condition used one forward pass per load.\par}
+{\centering\small\begin{tabular*}{.96\linewidth}{@{\extracolsep{\fill}}rrrr@{}}\toprule
+Dwell (\textmu{}s) & Adhesion (nN) & 0.5~nN prediction error in $z$ (pm) & Unloaded height error (pm) \\\midrule
+300 & 0 & 0.38 & 1.61 \\
+12.5 & 0 & 265 & 1,041 \\
+300 & 0.25 & 23.4 & 378 \\
+\bottomrule\end{tabular*}\par}
+{\centering\includegraphics[width=.92\linewidth]{feedback.png}\par}
+{\fontsize{9.5}{11.02}\selectfont \textbf{Fig. 2.} At the pit edge without adhesion, (a) forward and reverse scans at 400~\textmu{}m/s and 1~nN differed by 1.00~nm. Each trace uses its own value at 0~nm as reference. (b) At 0.125~nN only the fast pass lost contact (480--535~nm).\par}
+\textbf{Tapping.} At 80~kHz and 24 periods per pixel without adhesion, feedback held amplitude at 3.20~nm, 80\% of the free amplitude. The pit still read 1.000~nm deep. The tip penetrated farther into the soft insert, which read 1.58~nm deep versus 0.967~nm in contact at 1~nN. Phase lag fell from 55.48$^\circ$ on the rim (80~nm) to 54.34$^\circ$ on the insert (240~nm). Doubling the steps gave a maximum change of 0.08~pm in tapping $z$. Eq. 1 assumes steady contact, so we did not reconstruct height from tapping.\par
+\section*{4. Why the third scan can mislead}
+Both modes use a DMT-style force law. For tip--sample gap $g<0$, the force is $(4/3)E^*R^{1/2}(-g)^{3/2}-A$. For $g\geq0$, it is $-A/[1+g/(0.3\,\mathrm{nm})]^2$. In steady contact, repulsion balances $F+A$. With $A=0.25$ nN, the slope of $(F+A)^{2/3}$ against $F^{2/3}$ varies only as $[F/(F+A)]^{1/3}$, from 0.69 to 0.93 over 0.125--1.0~nN. A line follows this shallow curve between loads but assigns part of the indentation to the intercept.\par
+With the coupled twins [1] we could test two predictions. At 300~\textmu{}s with adhesion, the fit predicted the instrument's third scan to within 23.4~pm, about 60$\times$ the 0.38~pm control. We set no pass threshold. The sample twin showed that the inferred heights were 378~pm too low on the insert and 81~pm too low on the rim, leaving a false 297~pm dip (Fig. 1c). The ratio of maximum height error to maximum prediction error rose from about 4$\times$ in both nonadhesive conditions (1.61/0.38 and 1,041/265) to 16$\times$ with adhesion (378/23.4). Only with adhesion did both maxima occur at the same pixel.\par
+This noiseless line model assumes local elastic half-spaces and omits tip convolution and viscoelasticity. We tested no physical AFM or autonomous policy. We would measure pull-off on both materials before interpreting the dip as topography.\par
+\section*{References and replay}
+{\fontsize{9}{10.44}\selectfont [1] Y. Liu, B. Slautin, I. Mercer, J.-P. Maria and S. V. Kalinin. \href{https://arxiv.org/abs/2607.05758}{From Closed-Loop Optimization to Open Decision Making: Coupled Digital Twins for Predictive and Autonomous Microscopy}. arXiv:2607.05758 (2026).\par}
+{\fontsize{9}{10.44}\selectfont [2] H. V. Guzman, P. D. Garcia and R. Garcia. \href{https://doi.org/10.3762/bjnano.6.36}{Dynamic force microscopy simulator (dForce)}. Beilstein J. Nanotechnol. 6, 369--379 (2015), p. 375.\par}
+{\fontsize{9}{10.44}\selectfont [3] H. Hertz. \href{https://doi.org/10.1515/crll.1882.92.156}{Ueber die Berührung fester elastischer Körper}. J. Reine Angew. Math. 92, 156--171 (1882).\par}
+{\fontsize{9}{10.44}\selectfont \textbf{Replay.} In \href{https://github.com/gabegraves/afm-digital-twin}{github.com/gabegraves/afm-digital-twin}, run \texttt{python demo.py -{}-out replay}, then \texttt{python verify.py replay}. A 161-site pass at 1~nN and 300~\textmu{}s took 0.96~s on a shared AMD CPU (Python 3.12.12, median of three calls excluding setup and I/O). The solver uses no trained models.\par}
+{\fontsize{9}{10.44}\selectfont \textbf{Credits.} Boris Slautin proposed the challenge.\par}\end{document}

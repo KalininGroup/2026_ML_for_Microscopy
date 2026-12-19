@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Tilcayos — Titan column L1</title>
+<style>
+@page { size: A4; margin: 9mm 11mm 8mm 11mm; }
+* { box-sizing: border-box; }
+body { font-family: "DejaVu Serif", Georgia, serif; font-size: 7.95pt; line-height: 1.2; color: #111; margin: 0; }
+h1 { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 13.2pt; margin: 0 0 1mm 0; line-height: 1.15; }
+h2 { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 9.6pt; margin: 2.2mm 0 0.8mm 0; color: #1f5fa8; }
+p { margin: 0 0 1.3mm 0; text-align: justify; hyphens: auto; }
+.meta { font-family: "DejaVu Sans", Arial, sans-serif; font-size: 7.8pt; color: #444; margin-bottom: 1.5mm; }
+.meta a { color: #1f5fa8; }
+.cols { display: flex; gap: 4mm; align-items: flex-start; }
+.cols > div { flex: 1; min-width: 0; }
+figure { margin: 0.8mm 0 1.5mm 0; text-align: center; }
+figure img { width: 100%; }
+figcaption { font-size: 7.3pt; color: #333; text-align: left; line-height: 1.2; margin-top: 0.4mm; }
+table { border-collapse: collapse; width: 100%; font-size: 7.6pt; margin: 0.6mm 0 1.4mm 0; }
+th, td { border-bottom: 0.4pt solid #bbb; padding: 0.5mm 1.2mm; text-align: right; }
+th:first-child, td:first-child { text-align: left; }
+th { font-family: "DejaVu Sans", Arial, sans-serif; background: #eef3fa; }
+ul { margin: 0 0 1.2mm 0; padding-left: 4.2mm; }
+li { margin-bottom: 0.5mm; }
+.box { border-left: 2pt solid #1f5fa8; background: #f4f7fb; padding: 1mm 2mm; margin: 1mm 0 1.6mm 0; }
+.neg { color: #8a1d12; }
+code { font-family: "DejaVu Sans Mono", monospace; font-size: 7.3pt; }
+.page { page-break-after: always; }
+.small { font-size: 7.6pt; }
+.refs { font-size: 6.3pt; line-height: 1.15; column-count: 2; column-gap: 5mm; margin: 0; padding-left: 4mm; }
+.refs li { margin-bottom: 0.2mm; break-inside: avoid; }
+</style>
+</head>
+<body>
+
+<div class="page">
+<h1>Reverse-engineering the projection system of a Titan column from 37 images</h1>
+<div class="meta">Team <b>Tilcayos</b> · <b>Universidad Mayor de San Simón, Bolivia</b> · ML in Microscopy Hackathon 3 · Challenge 2.4 “Titan column, level 1” ·
+Code: <a href="https://github.com/fznumber/automatic_alignment">github.com/fznumber/automatic_alignment</a><br>
+Diego Hernan Loza Fernandez · Félix Ugarte Cejas · José Omar Arzabe Maure · José Luis Fernández Miranda · Laura Andrea Nina Peñaloza · Nancy Ninoska Tapias Pozo · Oscar Contreras Carrasco · Sergio Cespedes Montaño</div>
+
+<h2>1. The problem, in physical terms</h2>
+<p>The as-built geometry of four post-specimen lenses (diffraction, intermediate, projector 1 and 2: position <i>z</i>, Glaser field half-width, gain) and two image deflectors (position, gain, coil rotation) is hidden. We may only excite one element at a time, image a 463 nm cross grating on the BM-Ceta camera, and infer the 18 numbers with honest 1σ uncertainties. Score = 0.6·accuracy + 0.4·interval score; answering the public design scores ≈0.4 [1]. The public column model is EDMORE’s <i>emtwin</i> [2].</p>
+<p>Each image gives five physical observables: the beam centre (x, y) — sensitive to deflector position, gain and rotation; the <b>magnification</b> (from the grating period) and the <b>envelope radius</b> of the illuminated disc — sensitive to lens positions, gains and field widths; and the <b>grating rotation</b> (Larmor rotation, modulo 90°). For a Glaser field [3] the weak-lens power scales as <i>g²a</i> and the Larmor rotation as <i>g·a</i> (gain <i>g</i>, half-width <i>a</i>) [4, 5], and a shift of a lens can be offset by a power change that keeps the same conjugate planes. The camera only sees the product <i>M = ∏M<sub>i</sub></i> and a summed rotation modulo 90°, so different (<i>z, g, a</i>) sets along the chain fit the data almost equally well: the image-lens parameters are strongly coupled and the cost landscape has long valleys and several basins.</p>
+
+<figure><img src="../figures/fig_images.png" alt="images" style="width:64%">
+<figcaption><b>Fig. 1.</b> Real camera images (practice seed 3). Increasing the projector-2 excitation shrinks the image; at 1.10 the grating period approaches the pixel pitch (near Nyquist): this single image is the only one that excites projector 2 strongly, and it turns out to drive the whole difficulty of the problem (Sec. 3).</figcaption></figure>
+
+<h2>2. Method — physics model + image analysis, no black box</h2>
+<ul>
+<li><b>Experiment design:</b> the organisers’ 37 settings (one element at a time ±3 % and ±10 %, deflectors ±0.3 units, combined with lens changes). Recomputed Fisher information: all 18 parameters “well” identifiable (prior-regularised Cramér–Rao bound [6] ≤ 2 % of the prior). We use <b>37 of the 3000 acquisitions</b> (1.2 %).</li>
+<li><b>Image analysis:</b> lattice detection in Fourier space → period (log M), orientation, centroid and envelope radius; quality flags (near-Nyquist, missing 2nd order, …) are recorded, never used to silently delete data.</li>
+<li><b>Extractor-bias calibration:</b> the same extractor is run on images simulated by the public model (emtwin); the fit target is <code>raw − simulated + model</code>, so the bias of the image analysis cancels.</li>
+<li><b>Fit:</b> Gauss–Newton [7] on the public column model, constrained to the prior box (±2.5σ, the truncation used by the challenge).</li>
+<li><b>Ensemble + median:</b> four fits that differ only in blind choices (12-variant vs fast extractor, 3 vs 5 observables, iteration budget). The component-wise median, a robust estimator [8], keeps for each parameter the value most fits agree on.</li>
+<li><b>Shrinkage to the prior</b> (James–Stein / empirical Bayes [9]): the displacement from the nominal is rescaled to an RMS of 0.8σ<sub>p</sub> (the prior truncated at 2.5σ has RMS 0.95σ<sub>p</sub>). <b>Claimed σ = 0.5σ<sub>p</sub></b>, constant. Both are heuristic constants: σ was set on seed 3; the shrinkage target sits on a flat plateau over the three practice seeds (targets 0.4–0.95 all give +0.04–0.05) and is frozen, because tuning it leave-one-seed-out generalises worse.</li>
+</ul>
+
+<h2>3. What we learned (physical significance)</h2>
+<div class="cols">
+<div>
+<p><b>The information is in the data; the fit lands in the wrong place.</b> At our best estimate the local Fisher posterior is 0.009σ<sub>p</sub> (median), yet the six worst parameters are 1.5–2.2σ<sub>p</sub> off — the “sloppy” behaviour of multi-parameter physical models, where sharp local curvature coexists with long curved valleys [10, 11]. The hidden truth has a lower data cost (114, the noise floor 0.5·185·1.11²) than our best point (229), but <b>along the straight path</b> between them the cost rises 54×.</p>
+<p><b>82 % of that rise is one number</b> — the magnification of the projector-2 = 1.10 image (Fig. 2). There the grating period is 2.9 px (Nyquist: 2 px [12]) and the second harmonic is lost, so log M rests on one first-order peak. Its residual is moderate at both ends (−6.5σ, −4.8σ) but the model prediction swings to +142σ on the path (possibly an intermediate image passing near a focal plane; not verified). Deleting the row destroys the only information on projector 2 (accuracy 0.33 → 0.12); keeping it at full weight creates the ridge. Clipping its residual at 3σ (a Huber-type robust loss [8]) gives our best single estimator (accuracy 0.50, seed 3) but passed only 1 of 3 seeds, so it is not submitted.</p>
+</div>
+<div>
+<figure><img src="../figures/fig_barrier.png" alt="barrier" style="width:92%">
+<figcaption><b>Fig. 2.</b> Data cost along the straight line from our best estimate to the hidden truth (practice seed 3). One image entry carries the barrier.</figcaption></figure>
+<p><b>The model fit overshoots.</b> On seed 777 the estimate moves 1.67σ<sub>p</sub> (RMS) from the nominal; the truth is at 0.96σ<sub>p</sub>. Shrinking towards the prior corrects this without any truth.</p>
+</div>
+</div>
+</div>
+
+<h2>4. Results — the same frozen protocol on three practice seeds</h2>
+<div class="cols">
+<div>
+<table>
+<tr><th>Practice seed</th><th>Nominal</th><th>Median of 4</th><th>Submitted (shrunk)</th><th>Accuracy</th></tr>
+<tr><td>3</td><td>0.414</td><td>0.584</td><td><b>0.578</b></td><td>0.537</td></tr>
+<tr><td>777</td><td>0.470</td><td>0.294</td><td>0.429</td><td>0.361</td></tr>
+<tr><td>5</td><td>0.398</td><td>0.206</td><td>0.378</td><td>0.291</td></tr>
+<tr><td><b>Mean</b></td><td>0.427</td><td>0.361</td><td><b>0.461</b></td><td>0.396</td></tr>
+</table>
+<p>The interval score is the proper scoring rule of [13]. Seed 3 is confirmed by the official scorer: <code>score 0.578 (accuracy 0.537, interval 0.639)</code>. <b>Honest reading:</b> the mean is +0.034 above the nominal design, but the gain comes from seed 3; on seeds 777 and 5 we are 0.04 and 0.02 <i>below</i> it. With three seeds this is not a significant improvement. Without shrinkage the method is worse than doing nothing (0.361 vs 0.427): shrinkage is what makes it safe, not a cosmetic tweak.</p>
+<figure><img src="../figures/fig_results.png" alt="results" style="width:80%">
+<figcaption><b>Fig. 3.</b> Official total score per seed, regenerated by <code>research/deliverable_results.py</code>. The ensemble members are fixed by the pipeline, not chosen per seed.</figcaption></figure>
+</div>
+<div>
+<figure><img src="../figures/fig_errors.png" alt="errors" style="width:78%">
+<figcaption><b>Fig. 4.</b> |error|/σ<sub>p</sub> per parameter. Accuracy is zero above 1. The failures concentrate in the coupled image-lens chain (intermediate gain, projector-1 width, projector-2 gain) and in deflector positions.</figcaption></figure>
+</div>
+</div>
+
+<h2>5. Identifiability map</h2>
+<div class="cols">
+<div style="flex:1.15">
+<table>
+<tr><th>Element</th><th>z (position)</th><th>half-width / gain</th><th>gain / rotation</th></tr>
+<tr><td>diffraction, intermediate, projector 1 &amp; 2 lenses</td><td>well</td><td>well (half-width)</td><td>well (gain)</td></tr>
+<tr><td>image deflector upper</td><td><b>coarse</b> (0.45)</td><td><b>coarse</b> gain (0.19)</td><td>well (rotation)</td></tr>
+<tr><td>image deflector lower</td><td><b>coarse</b> (0.15)</td><td><b>coarse</b> gain (0.42)</td><td>well (rotation)</td></tr>
+</table>
+</div>
+<div style="flex:1">
+<p class="small">Verdicts come from the Fisher information of <i>our</i> design and measurements (37 settings × 5 observables, official noise; CRB/σ<sub>p</sub> &lt; 0.1 well, 0.1–1 coarse, &gt; 1 not; ratios in brackets). With the organisers’ 12 idealised observables the same design gives all 18 “well”, matching the reference. The four “coarse” verdicts are physical: a deflector shifts the beam by <i>gain × lever arm to the detector</i>, so its position and gain are nearly degenerate when only the beam centre is measured.</p>
+</div>
+</div>
+<p class="small">Identifiability is not achieved accuracy: our realised errors (up to ≈2σ<sub>p</sub>) exceed the local CRB by 1–2 orders of magnitude. This is inconsistent with a local Gaussian picture and consistent with multimodality and/or mismatch between the public model and the hidden column — not with missing information.</p>
+
+<h2>6. Robustness and honesty</h2>
+<ul class="small">
+<li><b>No hidden truth in inference.</b> Production code only uses the public column calls; <code>truth()</code> is used only offline on practice seeds (&lt;1000). Automated tests audit every oracle call and the budget.</li>
+<li><b>Frozen choices, gated decisions.</b> Every rule had to pass a pre-declared multi-seed gate. Rejected because they failed it: σ from ensemble spread (r = −0.08 with the error), σ from distance to nominal (1/3 seeds), residual clipping (1/3), common-mode removal (worse), tuning the shrinkage target (leave-one-seed-out cross-validation [14]: 0.453 vs 0.473–0.481 for any fixed value).</li>
+<li><b>Bugs we found in our own pipeline</b> and fixed with tests: a quality-flag filter that deleted the only projector-2 image (×18 cost), and a mask guard that froze the solver exactly in the good region.</li>
+<li><b>Reproducible:</b> pinned harness and EDMORE commits, SHA-256 provenance in every artifact, 167 tests. <code>./scripts/setup.sh &amp;&amp; source activate.sh &amp;&amp; ./run_pipeline.sh L1 3</code> (≈3 h per seed, 37 acquisitions).</li>
+</ul>
+
+<h2>7. Limitations and next step</h2>
+<p class="small">Validated on three practice seeds only: the mean gain over the nominal (+0.034) is <b>not statistically significant</b>. The claimed σ (0.5σ<sub>p</sub>) is constant and under-covers the worst parameters; it is not yet tied to the identifiability map. The cheapest physical fix uses only allowed calls and a few dozen more acquisitions: <b>(i)</b> excitation ladders of each lens, so that projector 2 no longer rests on one near-Nyquist image; <b>(ii)</b> binning 1 and lower total magnification at high projector-2 excitation to recover the second grating harmonic; <b>(iii)</b> deflector steps with the specimen out in 2–3 different intermediate/projector states, changing the lever arm to separate deflector position from gain.</p>
+
+<h2>References</h2>
+<ol class="refs">
+<li>C. Koch, M. Kumar, M. Zhao, <i>MLM3 Challenges: Titan column L1–L3</i> (2026). github.com/christophys/MLM3_Challenges</li>
+<li>M. Zhao et al., <i>EDMORE / emtwin</i> (2026). github.com/ben-mengz/EDMORE</li>
+<li>W. Glaser, <i>Z. Phys.</i> <b>117</b>, 285–315 (1941). doi:10.1007/BF01676330</li>
+<li>P. W. Hawkes, E. Kasper, <i>Principles of Electron Optics, Vol. 1: Basic Geometrical Optics</i>, 2nd ed., Academic Press (2018).</li>
+<li>L. Reimer, H. Kohl, <i>Transmission Electron Microscopy: Physics of Image Formation</i>, 5th ed., Springer (2008).</li>
+<li>C. R. Rao, <i>Bull. Calcutta Math. Soc.</i> <b>37</b>, 81–91 (1945); H. L. Van Trees, <i>Detection, Estimation, and Modulation Theory, Part I</i>, Wiley (1968).</li>
+<li>J. Nocedal, S. J. Wright, <i>Numerical Optimization</i>, 2nd ed., Springer (2006).</li>
+<li>P. J. Huber, <i>Ann. Math. Stat.</i> <b>35</b>, 73–101 (1964). doi:10.1214/aoms/1177703732</li>
+<li>W. James, C. Stein, <i>Proc. 4th Berkeley Symp.</i> <b>1</b>, 361–379 (1961); B. Efron, C. Morris, <i>J. Am. Stat. Assoc.</i> <b>68</b>, 117–130 (1973). doi:10.1080/01621459.1973.10481350</li>
+<li>R. N. Gutenkunst et al., <i>PLoS Comput. Biol.</i> <b>3</b>, e189 (2007). doi:10.1371/journal.pcbi.0030189</li>
+<li>A. Raue et al., <i>Bioinformatics</i> <b>25</b>, 1923–1929 (2009). doi:10.1093/bioinformatics/btp358</li>
+<li>C. E. Shannon, <i>Proc. IRE</i> <b>37</b>, 10–21 (1949). doi:10.1109/JRPROC.1949.232969</li>
+<li>T. Gneiting, A. E. Raftery, <i>J. Am. Stat. Assoc.</i> <b>102</b>, 359–378 (2007). doi:10.1198/016214506000001437</li>
+<li>M. Stone, <i>J. R. Stat. Soc. B</i> <b>36</b>, 111–133 (1974). doi:10.1111/j.2517-6161.1974.tb00994.x</li>
+</ol>
+
+</body>
+</html>

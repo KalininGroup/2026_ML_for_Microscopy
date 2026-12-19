@@ -1,0 +1,17 @@
+# Testing intermediates where the candidate library has no exact answer
+
+Second-stage extension, 17 December 2026. This is separate from the locked challenge predictions and the two co-primary outcomes of the pair experiment. It responds to a specific limitation. The two-template deletion test was poor, but it created unusually large holes in the library. Can an estimator detect an unlisted angle when the two adjacent library spectra are available?
+
+## Material set
+
+Use **every** adjacent pair of the 86 original templates within a fixed (epsilon, w0/w1) family. Solve the model at the midpoint, using linear interpolation of the Hamiltonian as in the official kit. This gives 71 new material points in 15 families, at integer hundredths 101, 103, 105, 107, and 109. For ratio 0.7 there is no 109, since the 110 endpoint is absent. Use the same self-consistency grid, electronic temperature and convergence criteria as in EXPERIMENT.md, including the independent CPU evaluation of each retained CUDA state, joint eligibility on local solutions, and a stricter mask as a sensitivity check. All reporting must count missing materials or transitions.
+
+Four families have an independent CPU solution requested or available for one or more interpolated theta points. They are (5, 0.8), (6, 0.8), (7, 0.8), (8, 0.8). Reserve these 20 materials for development and numerical checks. The remaining 11 entire families (51 materials, 40 undirected transitions before the eligibility mask) form a new confirmation set. The 1.05, 5.5 and 1.05, 6, 0.85 examples are outside this design. Those separate results are descriptive. No revised real prediction or adjustment of the original estimates.
+
+## Interpolation versus direct physics
+
+Test simple spectral interpolation against an equal-cost neighbor and displacement interpolation (quantile transport along the energy axis). For each direct solution use the exact same converged filling rows on both neighbors and the reference. Use nonnegative filling 0 to 3.5. Normalize each projected spectrum (f + 0.15 c) to unit area in ±40 meV after Gaussian smoothing at 1.5 meV. Mean total variation over these rows is the per-material loss. Define the neighbor loss as the mean of the two neighboring losses, and also report the better fixed neighbor. Use equal weights for material points within each family, then equal weights for families. Report raw resolution and total f+c as sensitivities. Track failures within 0.1 of a missing row. Test the same procedure with a supplied internal grid point omitted and the endpoints 0.04 apart for scale.
+
+A second question concerns material inference. Evaluate nominal fitting in the original 86 candidates and in their union with 71 interpolated spectra (no new direct solution allowed in estimation). Use a new seed, matched conditions, and keep the number and quality of views fixed. Compare calibration-aware matching to an approach that registers observed scans directly. Lock methods, nuisance parameters, sample size, score and comparisons using development data before inspecting performance on the 11 families.
+
+A final post-seal diagnostic may add the freshly solved spectra to the original real-data search using the identical filling-block splits as EXPERIMENT.md. Evaluate predicted losses on unseen columns only after optimizing training loss. This initial diagnostic assumes known panel preprocessing, and cannot be called a second blind measurement.

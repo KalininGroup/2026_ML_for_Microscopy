@@ -1,0 +1,157 @@
+run: [train, test]
+
+# Configuración de Rutas y Logging
+root: results/
+run_name: SiC-run-123
+wandb: null
+
+# Variables Compartidas (Interpolación)
+cutoff_radius: 5.0
+
+# Hiperparámetros del Modelo
+num_layers: 4
+l_max: 3
+num_features: 32
+
+# Definición de Tipos Químicos
+chemical_symbols: [C, Si]
+model_type_names: ${chemical_symbols}
+
+# Métrica principal para monitorear
+monitored_metric: val0_epoch/weighted_sum
+
+# ============
+#    DATA
+# ============
+data:
+  _target_: nequip.data.datamodule.ASEDataModule
+  seed: 123
+
+  split_dataset:
+    file_path: train_all_GPAW.xyz
+    train: 0.8
+    val: 0.1
+    test: 0.1
+
+  transforms:
+    - _target_: nequip.data.transforms.ChemicalSpeciesToAtomTypeMapper
+      model_type_names: ${model_type_names}
+    - _target_: nequip.data.transforms.NeighborListTransform
+      r_max: ${cutoff_radius}
+
+  train_dataloader:
+    _target_: torch.utils.data.DataLoader
+    batch_size: 5
+    num_workers: 2
+    shuffle: true
+    persistent_workers: true
+
+  val_dataloader:
+    _target_: torch.utils.data.DataLoader
+    batch_size: 5
+    num_workers: 2
+    persistent_workers: true
+
+  test_dataloader: ${data.val_dataloader}
+
+  stats_manager:
+    _target_: nequip.data.CommonDataStatisticsManager
+    dataloader_kwargs:
+      batch_size: 5
+    type_names: ${model_type_names}
+
+# =============
+#    TRAINER
+# =============
+trainer:
+  _target_: lightning.Trainer
+  accelerator: gpu
+  devices: 1
+  max_epochs: 2000
+  log_every_n_steps: 5
+
+  callbacks:
+    - _target_: lightning.pytorch.callbacks.EarlyStopping
+      monitor: ${monitored_metric}
+      min_delta: 1e-4
+      patience: 50
+      verbose: true
+
+    - _target_: lightning.pytorch.callbacks.ModelCheckpoint
+      monitor: ${monitored_metric}
+      dirpath: ./results/SiC-checkpoints-123
+      filename: best_model
+      save_last: true
+      save_top_k: 1
+      mode: min
+
+    - _target_: lightning.pytorch.callbacks.LearningRateMonitor
+      logging_interval: epoch
+
+# =====================
+#    TRAINING MODULE
+# =====================
+training_module:
+  _target_: nequip.train.EMALightningModule
+  ema_decay: 0.999
+
+  loss:
+    _target_: nequip.train.EnergyForceLoss
+    per_atom_energy: true
+    coeffs:
+      total_energy: 1.0
+      forces: 10.0
+
+  val_metrics:
+    _target_: nequip.train.EnergyForceMetrics
+    coeffs:
+      total_energy_mae: 1.0
+      forces_mae: 1.0
+
+  train_metrics: ${training_module.val_metrics}
+  test_metrics: ${training_module.val_metrics}
+
+  optimizer:
+    _target_: torch.optim.Adam
+    lr: 0.005
+
+  lr_scheduler:
+    scheduler:
+      _target_: torch.optim.lr_scheduler.ReduceLROnPlateau
+      factor: 0.5
+      patience: 10
+      threshold: 0.001
+      min_lr: 1e-6
+    monitor: ${monitored_metric}
+    interval: epoch
+    frequency: 1
+
+  model:
+    _target_: nequip.model.NequIPGNNModel
+    compile_mode: eager
+
+    seed: 123
+    model_dtype: float32
+    type_names: ${model_type_names}
+    r_max: ${cutoff_radius}
+    num_bessels: 8
+    bessel_trainable: false
+    polynomial_cutoff_p: 6
+    num_layers: ${num_layers}
+    l_max: ${l_max}
+    parity: true
+    num_features: ${num_features}
+
+    radial_mlp_depth: 2
+    radial_mlp_width: 64
+
+    avg_num_neighbors: ${training_data_stats:num_neighbors_mean}
+    per_type_energy_scales: ${training_data_stats:per_type_forces_rms}
+    per_type_energy_shifts: ${training_data_stats:per_atom_energy_mean}
+    per_type_energy_scales_trainable: false
+    per_type_energy_shifts_trainable: false
+
+    pair_potential:
+      _target_: nequip.nn.pair_potential.ZBL
+      units: metal
+      chemical_species: ${chemical_symbols}

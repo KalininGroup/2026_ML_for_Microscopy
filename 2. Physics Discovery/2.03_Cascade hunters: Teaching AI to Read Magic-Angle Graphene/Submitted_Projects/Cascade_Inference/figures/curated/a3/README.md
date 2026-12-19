@@ -1,0 +1,18 @@
+# A3 curated figures (figures.py v1)
+
+Regenerate from the worktree root: `source env.sh && .venv/bin/python approaches/a3/figures.py`. The script reads
+only curated aggregates in `results/curated/a3/` (no per-case data) and, for fig 4, renders three public IPT
+references. Each figure is a vector PDF plus a 200 dpi PNG. Colours follow a validated categorical order: blue
+`#257de0` relative/candidates, orange `#f47230` absolute, grey comparator. Sequential is a single-hue blue ramp.
+
+**Rights check.** All content is A3's own aggregates of synthetic training draws and runner records, plus derived
+curves of the public IPT theory grid (cite Rai, Crippa et al., PRX 14, 031045 (2024) and the dataset README). No
+experimental panels (Xiao 2026 and Yu 2022 redistribution limits are therefore not engaged) and no third-party
+images.
+
+| File | Caption | Data, counts, uncertainty |
+|---|---|---|
+| `fig1_sensitivity_heatmap` | Feature-by-parameter sensitivity with availability. The left panel is single-feature truth-versus-neighbour discrimination per axis (0.5 = no information). The right panel is the retained-signal ratio B = median matched template step per unit (0.02°, 1, 0.1) / max(median distortion error, resolution floor), with availability per feature. | Training diagnostic [1032, 1548), n = 516 (172 per level, 129 per profile); 86 references. Descriptive, no interval. n/a marks undefined values (S1/S2 lack 13-14 templates). B = 0 means the median matched change is exactly zero (quantized landmark). Units: V, meV or dimensionless as labelled. |
+| `fig2_raw_vs_robust_by_profile` | Matched comparison of absolute (raw V, signed meV) and relative (cycle ratios, reset jumps, locally referenced energies) feature sets. Each point is the share of draws whose true template is closer than its same-slice neighbour, by distortion profile and axis. | Same draws, 129 per profile. 95% percentile intervals from 10,000 whole-draw resamples within levels, seed 3103. Paired differences are in `results/curated/a3/audit_diag.json` (`h2_paired`). |
+| `fig3_scores_by_level` | By-level near-hit and weighted S for all eight completed tuning looks (top) and the same methods on the training diagnostic (bottom), with the official baseline as the dashed reference. | Top: tune split, 20 per level, one run each at `607b47c`, inputs_sha256 `569d37a6...4286`. Runs: baseline 20261217T090005Z-db076d4e6a9d4749a175efdf8bad2b54, core 20261217T090019Z-2fd0001f436e46cf94fa11af6d78269f, absolute 20261217T090041Z-ca216224c30a4aaabbe416aecfc3eb5f, energy 20261217T090101Z-a77c5a47681f44ee8613c41d35002f55, geometry 20261217T090122Z-1d62eb051a2844249474fd6441528c9c, no_pin 20261217T090143Z-72fd92a1d1ee482a8cd268992e9d12b4, asym 20261217T090203Z-660fa82a9bcc48079117b3f4e0b6e1d0, alternative 20261217T090223Z-2d4269cc70cb433bb818cf10e6bae0c2. Bottom: 172 per level. Level bars carry Wilson 95% intervals of a single proportion (not paired). Bottom-row ΔS is a paired percentile 95% interval versus baseline (10,000 within-level resamples, seed 3103). Tuning ΔS has no interval because the runner provides aggregates only. |
+| `fig4_branch_trajectory` | Dominant-ridge trajectory E*(g) of clean references (θ = 1.04°, w₀/w₁ = 0.8, ε = 4, 6, 10) on the g > 0 side. Markers show detected resets R1, R2 (dashed) and the cycle-1 pinned plateau [R1, Q1] (bars). | Theory only, nominal calibration, gate phase 0, no distortions. Single render, no uncertainty. It illustrates the 1/ε scaling of the excursion depth and the reset jump. The ε = 6 arrival overshoot (+7 meV at 13 V) shortens its detected plateau, which shows how fragile pinned widths are. |

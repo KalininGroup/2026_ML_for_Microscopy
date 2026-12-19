@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>Twist or drift? · A graphene experiment</title>
+<style>
+:root{color-scheme:light;--bg:#f4f6f5;--paper:#fff;--ink:#12283c;--soft:#435d6d;--rule:#c9d6d8;--light:#e8efef;--teal:#007466;--pale:#e1f4ef;--orange:#ae4827;--nav:#0d2336;--sand:#ffc983;--line:#c2d4d8}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0d1924;--paper:#162836;--ink:#f7fbff;--soft:#b6cbd4;--rule:#39515e;--light:#253b49;--teal:#73e7cf;--pale:#1b4848;--orange:#ffab8b;--nav:#08141f;--line:#43636e}}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--bg);font:16px/1.49 system-ui,-apple-system,'Segoe UI',sans-serif}
+button,input,select{font:inherit;color:inherit}
+header{background:var(--nav);color:#fff}
+main,.intro,footer{max-width:1180px;padding-inline:clamp(16px,4vw,48px);margin:auto}
+.intro{padding-block:26px 33px}
+.kicker,.sub,legend,.tick,.scope{font:600 .76rem/1.45 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.07em;color:var(--soft)}
+.kicker{color:#81e7d4;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.scope{color:#c4d6e0}
+h1,h2,h3,p,figure,fieldset{margin:0}
+h1{font-size:clamp(2rem,4.7vw,3.8rem);line-height:1.04;letter-spacing:-.04em;margin:19px 0 12px;font-weight:650}
+h1 em{font-weight:550;font-family:Georgia,serif;color:var(--sand)}
+header p{max-width:810px;color:#d9e8ef;font-size:1.05rem}
+main{padding-block:24px 14px}
+h2{font-size:1.32rem;line-height:1.21;letter-spacing:-.02em;font-weight:670}
+h3{font-size:1.02rem;line-height:1.3}
+p.subline,small,figcaption,.note,footer{font-size:.865rem;color:var(--soft)}
+p.subline{margin:6px 0 17px}
+.panel{padding:clamp(15px,2.4vw,25px);background:var(--paper);border:1px solid var(--rule);border-radius:16px}
+.controls{display:grid;grid-template-columns:1fr 1.09fr 1.3fr 1.24fr;gap:16px;align-items:start;margin-bottom:20px}
+.field{display:flex;flex-direction:column;min-width:0;gap:7px}
+.tabs{display:flex;gap:4px;padding:4px;background:var(--light);border-radius:10px}
+button{border:none;background:none;line-height:1.24;padding:10px 6px;min-height:40px;font-size:.885rem;flex:1;font-weight:570;cursor:pointer;border-radius:7px;white-space:nowrap}
+button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+:focus-visible{outline:3px solid var(--orange);outline-offset:3px}
+select{appearance:auto;border-radius:9px;min-width:0;min-height:48px;max-width:100%;padding:0 10px;background:var(--paper);border:1px solid var(--rule);font-size:.9rem;font-weight:530;cursor:pointer}
+.views{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.top{display:flex;justify-content:space-between;align-items:baseline;gap:5px;flex-wrap:wrap;margin-bottom:13px}
+.tag{color:var(--teal);font-weight:600;font-size:.855rem}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:13px}
+.graph{position:relative;aspect-ratio:1.15;background:#101a31;border-radius:5px;overflow:hidden}
+.graph img{width:100%;height:100%;position:absolute}
+#selection{position:absolute;box-shadow:0 0 0 999px #0814218a,inset 0 0 0 2px #fbfffe;pointer-events:none}
+#selection:after{content:'';position:absolute;inset:2px;box-shadow:inset 0 0 0 1px #0f3443}
+.scale,.axes{font-size:.77rem;display:flex;justify-content:space-between;color:var(--soft);gap:7px;font-variant-numeric:tabular-nums}
+.axes{padding:5px 0 12px}.scale{align-items:center;gap:10px}
+.gradient{flex:1;background:linear-gradient(to right,#0a1424,#38336b,#984b80,#f78761,#ffea9b,#fff5d2);height:8px;border-radius:3px}
+figcaption{line-height:1.35;margin-top:8px}
+.small-control{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:17px 0 13px;flex-wrap:wrap}
+.small-control .tabs{flex:1;max-width:290px}
+#caption{font-size:.86rem;color:var(--soft)}
+.comparison{margin-top:8px}
+.pair{margin:16px 0 14px;display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:0 14px;align-items:baseline}
+.pair .n{font-weight:640;font-size:1.3rem;font-variant-numeric:tabular-nums}
+.track{grid-column:1/-1;position:relative;height:9px;border-radius:6px;background:var(--light);margin:7px 0 2px}
+.bar{display:block;height:100%;background:var(--data);border-radius:6px 0 0 6px}
+.ci{display:block;position:absolute;background:var(--ink);height:2px;top:3.5px}
+.ci:before,.ci:after{content:'';width:1.5px;height:10px;position:absolute;top:-4px;background:inherit}
+.ci:after{right:0}
+.dot{position:absolute;border-radius:100%;background:var(--data);height:13px;width:13px;top:-2px;transform:translateX(-50%)}
+#profile{--data:var(--teal)}
+#shared{--data:var(--orange)}
+.range{grid-column:1/-1;font-size:.8rem;color:var(--soft);line-height:1.3}
+.ticks{position:relative;display:flex;align-items:center;justify-content:space-between;line-height:1.3;margin:10px 0 13px;font-size:.77rem;color:var(--soft)}
+#verdict{padding:13px 15px;background:var(--pale);font-size:.935rem;border-radius:9px;margin:19px 0 11px;line-height:1.44}
+#verdict b{color:var(--teal);font-weight:730}
+.rate{width:100%;border-collapse:collapse;font-size:.89rem;font-variant-numeric:tabular-nums}
+.rate td,.rate th{border-bottom:1px solid var(--rule);text-align:right;padding:8px 0 8px 7px}
+.rate th{font-weight:540;font-size:.8rem;color:var(--soft)}
+.rate td:first-child,.rate th:first-child{text-align:left;padding-left:0}
+.rate tr:last-child td{border-bottom:0}
+#threshold{width:100%;margin:12px 0 5px}
+details{margin-top:16px}
+summary{font-weight:615;cursor:pointer}
+details p{font-size:.9rem;margin-top:10px;max-width:90ch}
+.grid15{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin-top:14px}
+.cell{background:var(--light);padding:11px 14px;border-radius:8px;display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:.9rem;font-variant-numeric:tabular-nums}
+.cell strong{font-weight:620}
+.up{color:var(--teal)}.down{color:var(--orange)}
+footer{padding-bottom:25px;padding-top:10px}
+a{color:var(--teal);text-underline-offset:2px}
+@media(max-width:940px){.controls{grid-template-columns:1fr 1fr}.views{grid-template-columns:1fr}.graph{aspect-ratio:1.48}.grid15{grid-template-columns:1fr 1fr}}
+@media(max-width:520px){.controls{gap:11px}.row{grid-template-columns:1fr;gap:4px}.graph{aspect-ratio:1.67}.grid15{grid-template-columns:1fr}.small-control .tabs{min-width:100%}.tabs button{font-size:.83rem;padding-inline:4px}.sub{font-size:.73rem}.field:nth-child(n+3){grid-column:1/-1}.kicker{display:grid}.scope{font-size:.72rem}.rate{font-size:.84rem}}
+@media(max-width:395px){.controls{grid-template-columns:1fr}.pair .n{font-size:1.12rem}}
+@media(pointer:coarse){button{min-height:44px}select{font-size:1rem}}
+@media print{body{background:white}.panel{break-inside:avoid}header{color:black;background:none}.scope,.kicker,header p,h1 em{color:#264c59}.controls{display:none}}
+%%CROPCSS%%
+%%ALERTCSS%%
+</style>
+</head>
+<body>
+<header><div class="intro">
+<div class="kicker"><span>CASCADE HUNTERS &nbsp; / &nbsp; 2.3</span><span class="scope">MIC HACKATHON 2026 &nbsp; · &nbsp; Simulation study</span></div>
+<h1>Twist <em>or</em> drift?</h1>
+<p id="lead">Two graphene scans look different. Did the layers rotate by 0.02°, or did the gate calibration change? Choose where to spend the same 2,673 measurements on the second scan.</p>
+</div></header>
+<main>
+<nav class="paths" aria-label="Choose an experiment">
+<button type="button" aria-pressed="true" aria-controls="windowStudy" id="showWindow"><span>01</span> Crop a fixed map</button>
+<button type="button" aria-pressed="false" aria-controls="pairStudy" id="showPairs"><span>02</span> Design a second scan</button>
+<button type="button" aria-pressed="false" aria-controls="alertStudy" id="showAlerts"><span>03</span> Compare detectors</button>
+</nav>
+%%CROPHTML%%
+<div id="pairStudy" hidden>
+<div class="panel controls">
+<div class="field"><span class="sub" id="blabel">Bias range</span><div class="tabs" role="group" aria-labelledby="blabel" id="bias"><button aria-pressed="false" data-value="0">±10 mV</button><button aria-pressed="true" data-value="1">±40 mV</button></div></div>
+<div class="field"><span class="sub" id="glabel">Gate range</span><div class="tabs" role="group" aria-labelledby="glabel" id="gate"><button aria-pressed="true" data-value="0">−32 to −16 V</button><button aria-pressed="false" data-value="1">±32 V</button></div></div>
+<label class="field" for="arm"><span class="sub">Simulator</span><select id="arm"><option value="primary">Original filling grid</option><option value="common" selected>Shared filling grid</option><option value="continuous">Continuous filling</option><option value="curved">Curved gate response</option><option value="noise">Higher noise</option></select></label>
+<label class="field" for="library"><span class="sub">Library coverage</span><select id="library"><option value="">Both candidates present</option><option value="deleted_">Both candidates removed</option></select></label>
+</div>
+<div class="views">
+<section class="panel">
+<h2>One pair of simulated scans</h2>
+<p class="subline">The white frame locates the second scan within the survey. Changing its range changes its sampling density.</p>
+<div class="row">
+<figure><div class="top"><h3>Survey</h3><span class="tag">161 × 65</span></div><div class="graph"><img alt="Simulated survey, bias horizontally and gate voltage vertically" id="survey"><span id="selection"></span></div><div class="axes"><span>−40</span><span>Bias (mV)</span><span>40</span></div><figcaption>Gate from −32 to 32 V</figcaption></figure>
+<figure><div class="top"><h3>Second scan</h3><span class="tag">81 × 33</span></div><div class="graph"><img alt="Simulated target for the selected field" id="target"></div><div class="axes"><span id="xmin">−40</span><span>Bias (mV)</span><span id="xmax">40</span></div><figcaption id="gatecaption"></figcaption></figure>
+</div>
+<div class="small-control"><span class="sub" id="exlabel">Example only</span><div class="tabs" id="example" role="group" aria-labelledby="exlabel"><button data-value="0" aria-pressed="false">No rotation</button><button data-value="1" aria-pressed="true">0.02° rotation</button></div></div>
+<div class="scale"><span>Low</span><span class="gradient"></span><span>High dI/dV</span></div>
+<p id="caption" style="margin-top:12px"></p>
+<div id="verdict" aria-live="polite"></div>
+<p class="note" id="condition"></p>
+</section>
+<section class="panel">
+<div class="top"><h2>Can we tell the difference?</h2><span class="tag" id="nobs"></span></div>
+<p class="subline">Mean AUC across 15 parameter families. A score of 0.5 means chance ranking. A score of 1 means perfect separation.</p>
+<div class="comparison" id="compare" aria-live="polite"></div>
+<div class="ticks"><span>0</span><span>0.5 · Chance</span><span>1</span></div>
+<p class="note">Whiskers give 95% bootstrap intervals over families for each mean. Repeated scans of one material stay together.</p>
+<label class="field" for="threshold" style="margin-top:19px"><span class="sub">When to call a change</span></label>
+<select id="threshold"><option value="raw">Use the lower cost hypothesis</option><option value="cut">Target 5% false alarms in training</option></select>
+<table class="rate"><thead><tr><th>Calibration</th><th>False calls</th><th>Detected changes</th></tr></thead><tbody id="rates"></tbody></table>
+<p class="note" id="ratehelp"></p>
+</section>
+</div>
+<details class="panel"><summary>Compare the 15 parameter families</summary>
+<p>Each entry gives the AUC change from sharing a single gate calibration to fitting one per scan. Rows show dielectric screening ε and tunnelling ratio w₀/w₁.</p>
+<div id="families" class="grid15"></div>
+</details>
+<details class="panel"><summary>How to read this experiment</summary>
+<p>Survey and target are simulated scanning tunnelling spectra. Gate voltage increases upward. The 1st and 99th percentiles across the example survey and all its target crops set a common display range for each renderer. The target images share the same underlying noisy measurements across the four fields.</p>
+<p>The benchmark includes 86 starting materials, four drift levels and both unchanged and changed targets. Each change moves to an adjacent available angle, holding ε and w₀/w₁ fixed. Equal sample counts need not imply equal acquisition time, energy resolution or experimental safety.</p>
+<p>For each candidate, minimize spectral residuals over gate, bias offset, tip gating, broadening and orbital weights. The test compares the best joint cost at the same material with the best joint cost at neighboring angles. The two methods differ in whether the affine gate map is shared. In the deletion test both possible answers are removed from both hypotheses for every realization. Isolated candidates are excluded.</p>
+<p>Across 115,584 comparisons, noise and instrument draws recur across fields, interventions and some renderers. The 15 parameter families are the resampling units. The displayed intervals concern individual AUCs. The two planned contrasts use separate 97.5% paired intervals in the report. These results describe the simulators. The four measured-device estimates and the challenge test are separate.</p>
+</details>
+</div>
+%%ALERTHTML%%
+</main>
+<footer>Ricardo Fitas &nbsp;·&nbsp; Original analysis with Claude Code and Codex &nbsp;·&nbsp; <a href="https://github.com/omniscale-ai/cascade-hunters">Challenge code</a> &nbsp;·&nbsp; <a href="https://huggingface.co/datasets/omniscale-ai/cascade-hunters">Data attribution</a></footer>
+<script id="data" type="application/json">%%DATA%%</script>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+const evidence=JSON.parse(byId('data').textContent);
+const selection={bias:1,gate:0,example:1};
+const signed=(a,n=3)=>(a<0?'−':a>0?'+':'')+Math.abs(a).toFixed(n);
+const pct=x=>(x*100).toFixed(1)+'%';
+const fmt=x=>x.toFixed(3);
+const descriptions={
+primary:'The original simulator selects the nearest available filling row for each inhomogeneity sample.',
+common:'All 86 materials use the same 65 filling rows. Linear interpolation across missing rows can blend abrupt resets.',
+continuous:'Each material keeps its native filling rows. Linear interpolation removes nearest-row steps.',
+curved:'A nonlinear gate response deliberately violates the affine model used in both fits.',
+noise:'The white, floor and pink noise amplitudes in the target are 2.5 times their original levels.'
+};
+function makeRow(id,label,r){
+ const l=100*r.interval[0], w=100*(r.interval[1]-r.interval[0]), x=100*r.auc;
+ return '<div class="pair" id="'+id+'"><h3>'+label+'</h3><span class="n">'+fmt(r.auc)+'</span><span class="range">95% interval &nbsp; '+fmt(r.interval[0])+' – '+fmt(r.interval[1])+'</span><div class="track" aria-hidden="true"><i class="bar" style="width:'+x+'%"></i><i class="ci" style="left:'+l+'%;width:'+w+'%"></i><i class="dot" style="left:'+x+'%"></i></div></div>';
+}
+function update(){
+ const {bias,gate,example}=selection, arm=byId('arm').value, data=evidence[arm], k=['zoom','bias33','gate33','both33'][bias+2*gate];
+ const b=byId('library').value, z=data.methods[k], free=z[b+'free'],shared=z[b+'shared'];
+ const metric=byId('threshold').value, amount=bias?40:10;
+ byId('survey').src=data.survey; byId('target').src=data.target[k][example];
+ Object.assign(byId('selection').style,{left:bias?'0':'37.5%',width:bias?'100%':'25%',top:gate?'0':'75%',height:gate?'100%':'25%'});
+ byId('xmin').textContent='−'+amount; byId('xmax').textContent=amount;
+ byId('gatecaption').textContent=gate?'Gate from −32 to 32 V':'Gate from −32 to −16 V';
+ byId('caption').textContent='Example at ε = 6 and w₀/w₁ = 0.8. The angle goes from 1.06° to '+data.theta[example].toFixed(2)+'° with a '+signed(data.shift[0],1)+' V offset and '+signed(100*data.shift[1],0)+'% slope shift. The scores include both classes and all four drift levels.';
+ byId('nobs').textContent=data.n.toLocaleString('en-US')+' pairs';
+ byId('compare').innerHTML=makeRow('profile','Separate calibration',free)+makeRow('shared','Shared calibration',shared);
+ const diff=z.free.auc-z.deleted_free.auc;
+ byId('verdict').innerHTML='Removing both true candidates changes the separate-calibration AUC from <b>'+fmt(z.free.auc)+'</b> to <b>'+fmt(z.deleted_free.auc)+'</b> ('+signed(-diff)+').';
+ byId('condition').textContent=descriptions[arm];
+ byId('rates').innerHTML=[['Separate',free],['Shared',shared]].map(([label,r])=>'<tr><td>'+label+'</td><td>'+pct(r[metric][0])+'</td><td>'+pct(r[metric][1])+'</td></tr>').join('');
+ byId('ratehelp').textContent=metric==='cut'?'The threshold comes from the other 14 families in development. It can miss its target when the simulation changes.':'A change requires a strictly lower cost under the change hypothesis. Rates pool all cases within each class.';
+ byId('families').innerHTML=data.families.map(([e,r],i)=>{const change=free.by[i]-shared.by[i];return '<div class="cell"><span>ε '+e+' · w₀/w₁ '+r+'</span><strong class="'+(change>0?'up':change<0?'down':'')+'">'+signed(change)+'</strong></div>'}).join('');
+}
+for(const id of Object.keys(selection)){
+ const el=byId(id);
+ for(const button of el.querySelectorAll('button')){
+  button.addEventListener('click',()=>{selection[id]=Number(button.dataset.value);for(const b of el.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b===button));update()});
+ }
+}
+for(const id of ['threshold','arm','library'])byId(id).addEventListener('change',update);
+update();
+</script>
+<script type="application/json" id="windowSamples">%%WINDOWS%%</script>
+<script>
+%%CROPJS%%
+</script>
+<script type="application/json" id="detectorData">%%CURVES%%</script>
+<script>
+%%ALERTJS%%
+</script>
+</body>
+</html>

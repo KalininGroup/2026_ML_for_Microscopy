@@ -1,0 +1,266 @@
+# End-to-end run of the Cascade Hunter on GitHub Actions: data -> blocking checks -> task 2 (dev + test, sharded)
+# -> calibration and submission -> task 3 (real panels, IPT vs QMC bias) -> one report.
+#
+# A hosted runner has 4 vCPUs and 6 h per job, and one map costs ~10 min of one core, so the 300 maps are split in
+# 15 shards that run in parallel (~1 h each). Fits are cached per map: a re-run (or a re-run of a failed shard)
+# continues where it stopped, and only a change of the fitting code (hash below) starts the fits again.
+name: pipeline
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit_results:
+        description: "Commit the submission, calibration and report back to the branch"
+        type: boolean
+        default: false
+      task3_only:
+        description: "Skip the task-2 fits (shards, calibration, submission) and run only task 3 and the report"
+        type: boolean
+        default: false
+      task3_names:
+        description: "Space-separated task-3 entries to run (empty = all), e.g. 'oh2021_fig1d qmc_blind'"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  OMP_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+  PYTHONWARNINGS: ignore
+  HF_DATASET: omniscale-ai/cascade-hunters
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      rev: ${{ steps.rev.outputs.rev }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: pip install -e ".[hunt]"
+      - name: Dataset revision
+        id: rev
+        run: echo "rev=$(python -c "from huggingface_hub import HfApi; print(HfApi().dataset_info('$HF_DATASET').sha)")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface/hub
+          key: hf-${{ steps.rev.outputs.rev }}
+      - name: Download the dataset
+        run: python -c "from cascade_hunters.io import data_dir; print(data_dir())"
+      - name: Unit tests
+        run: pytest -q
+      - name: "Gate G0: is the current channel noise-free? (test and dev)"
+        env: { HF_HUB_OFFLINE: "1" }
+        run: |
+          python -m cascade_hunters.hunt.checks g0 --split test --out results/g0_test.json
+          python -m cascade_hunters.hunt.checks g0 --split dev --out results/g0_dev.json
+          python - <<'PY'
+          import json, sys
+          bad = [s for s in ("test", "dev") if not json.load(open(f"results/g0_{s}.json"))["verdict"].startswith("NOISE-FREE")]
+          sys.exit(f"G0 failed on {bad}: the task-2 objective assumes a noise-free current" if bad else 0)
+          PY
+      - name: "Gate G1: operator == generator"
+        env: { HF_HUB_OFFLINE: "1" }
+        run: python -m cascade_hunters.hunt.checks g1 --n 1 --out results/g1.json
+      - uses: actions/upload-artifact@v4
+        with: { name: checks, path: results/ }
+
+  fit:
+    needs: prepare
+    if: ${{ !inputs.task3_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { split: dev, shard: 0, of: 3 }
+          - { split: dev, shard: 1, of: 3 }
+          - { split: dev, shard: 2, of: 3 }
+          - { split: test, shard: 0, of: 12 }
+          - { split: test, shard: 1, of: 12 }
+          - { split: test, shard: 2, of: 12 }
+          - { split: test, shard: 3, of: 12 }
+          - { split: test, shard: 4, of: 12 }
+          - { split: test, shard: 5, of: 12 }
+          - { split: test, shard: 6, of: 12 }
+          - { split: test, shard: 7, of: 12 }
+          - { split: test, shard: 8, of: 12 }
+          - { split: test, shard: 9, of: 12 }
+          - { split: test, shard: 10, of: 12 }
+          - { split: test, shard: 11, of: 12 }
+    name: fit ${{ matrix.split }} ${{ matrix.shard }}/${{ matrix.of }}
+    env: { HF_HUB_OFFLINE: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: pip install -e ".[hunt]"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/huggingface/hub
+          key: hf-${{ needs.prepare.outputs.rev }}
+          fail-on-cache-miss: true
+      - name: Restore the fits of a previous run
+        uses: actions/cache/restore@v4
+        with:
+          path: .hunt_cache/${{ matrix.split }}
+          key: fits-${{ matrix.split }}-${{ matrix.shard }}of${{ matrix.of }}-${{ hashFiles('src/cascade_hunters/_pseudoexp.py', 'src/cascade_hunters/hunt/render.py', 'src/cascade_hunters/hunt/objective.py', 'src/cascade_hunters/hunt/gatemap.py', 'src/cascade_hunters/hunt/fit.py', 'src/cascade_hunters/hunt/nuisance.py', 'src/cascade_hunters/hunt/pipeline.py', 'src/cascade_hunters/hunt/propose.py') }}-${{ github.run_id }}
+          restore-keys: fits-${{ matrix.split }}-${{ matrix.shard }}of${{ matrix.of }}-${{ hashFiles('src/cascade_hunters/_pseudoexp.py', 'src/cascade_hunters/hunt/render.py', 'src/cascade_hunters/hunt/objective.py', 'src/cascade_hunters/hunt/gatemap.py', 'src/cascade_hunters/hunt/fit.py', 'src/cascade_hunters/hunt/nuisance.py', 'src/cascade_hunters/hunt/pipeline.py', 'src/cascade_hunters/hunt/propose.py') }}-
+      - name: Fit the shard
+        run: |
+          python -m cascade_hunters.hunt.predict --split ${{ matrix.split }} --shard ${{ matrix.shard }}/${{ matrix.of }} \
+            --workers "$(nproc)" --calibration models/calibration.json \
+            --out shards/${{ matrix.split }}_${{ matrix.shard }}.csv
+      - name: Save the fits (also after a timeout or a failure, so that a re-run resumes)
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: .hunt_cache/${{ matrix.split }}
+          key: fits-${{ matrix.split }}-${{ matrix.shard }}of${{ matrix.of }}-${{ hashFiles('src/cascade_hunters/_pseudoexp.py', 'src/cascade_hunters/hunt/render.py', 'src/cascade_hunters/hunt/objective.py', 'src/cascade_hunters/hunt/gatemap.py', 'src/cascade_hunters/hunt/fit.py', 'src/cascade_hunters/hunt/nuisance.py', 'src/cascade_hunters/hunt/pipeline.py', 'src/cascade_hunters/hunt/propose.py') }}-${{ github.run_id }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fits-${{ matrix.split }}-${{ matrix.shard }}
+          path: .hunt_cache/${{ matrix.split }}/
+
+  task2:
+    needs: [prepare, fit]
+    if: ${{ !inputs.task3_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env: { HF_HUB_OFFLINE: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: pip install -e ".[hunt]"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/huggingface/hub
+          key: hf-${{ needs.prepare.outputs.rev }}
+          fail-on-cache-miss: true
+      - uses: actions/download-artifact@v4
+        with: { pattern: fits-dev-*, path: .hunt_cache/dev, merge-multiple: true }
+      - uses: actions/download-artifact@v4
+        with: { pattern: fits-test-*, path: .hunt_cache/test, merge-multiple: true }
+      - name: Calibrate tau on the dev fits
+        run: python -m cascade_hunters.hunt.calibrate --cache .hunt_cache/dev --save models/calibration.json
+      - name: Dev submission and score (every map must be fitted)
+        run: |
+          python -m cascade_hunters.hunt.predict --split dev --require_cached --workers 1 \
+            --calibration models/calibration.json --out submissions/hunter_dev.csv
+          python -m cascade_hunters.score submissions/hunter_dev.csv
+      - name: Test submission (every map must be fitted)
+        run: |
+          python -m cascade_hunters.hunt.predict --split test --require_cached --workers 1 \
+            --calibration models/calibration.json --out submissions/hunter_test.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: task2
+          path: |
+            submissions/hunter_dev.csv
+            submissions/hunter_test.csv
+            models/calibration.json
+
+  task3:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: wong2020_fig1c_low_res, cmd: "explore wong2020 fig1c_low_res --channel didv --emax 60 --gap_top 10 --extra qmc" }
+          - { name: wong2020_fig1c_high_res, cmd: "explore wong2020 fig1c_high_res --channel didv --emax 60 --gap_top 10 --extra qmc" }
+          - { name: oh2021_deviceB_fig1f, cmd: "explore data_local/oh2021_deviceB fig1f --channel didv --gap_top 10 --extra qmc" }
+          - { name: oh2021_fig1c, cmd: "explore oh2021 fig1c --channel didv --gap_top 10 --extra qmc" }
+          - { name: oh2021_fig1d, cmd: "explore oh2021 fig1d --channel didv --gap_top 10 --extra qmc" }
+          - { name: wong2020_fig1c_low_res_holes, cmd: "explore wong2020 fig1c_low_res --channel didv --emax 55 --nu_range -3.9 -0.1 --gap_top 10 --extra qmc" }
+          - { name: wong2020_fig1c_low_res_electrons, cmd: "explore wong2020 fig1c_low_res --channel didv --emax 55 --nu_range 0.1 3.9 --gap_top 10 --extra qmc" }
+          - { name: qmc_features, cmd: "task3 features" }
+          - { name: zhang_mu, cmd: "task3 mu" }
+          - { name: qmc_blind, cmd: "task3 blind --n 8" }
+    name: task3 ${{ matrix.name }}
+    env: { HF_HUB_OFFLINE: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: pip install -e ".[hunt]"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/huggingface/hub
+          key: hf-${{ needs.prepare.outputs.rev }}
+          fail-on-cache-miss: true
+      - name: Run
+        if: ${{ inputs.task3_names == '' || contains(format(' {0} ', inputs.task3_names), format(' {0} ', matrix.name)) }}
+        run: |
+          # Oh 2021 Fig. 1f (Device B = the Wong 2020 device) is not in the hackathon dataset: from Zenodo
+          [ "${{ matrix.name }}" = "oh2021_deviceB_fig1f" ] && python scripts/fetch_oh_deviceB.py --out data_local/oh2021_deviceB
+          case "${{ matrix.name }}" in
+            qmc_*|zhang_*) OUT="explore/${{ matrix.name }}.json" ;;
+            *)     OUT="explore/${{ matrix.name }}" ;;
+          esac
+          case "${{ matrix.name }}" in qmc_features|zhang_mu) W="" ;; *) W="--workers $(nproc)" ;; esac
+          python -m cascade_hunters.hunt.${{ matrix.cmd }} $W --out "$OUT"
+      - uses: actions/upload-artifact@v4
+        with: { name: "task3-${{ matrix.name }}", path: explore/, if-no-files-found: ignore }
+
+  report:
+    needs: [prepare, task2, task3]
+    if: always() && needs.prepare.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env: { HF_HUB_OFFLINE: "1" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.11", cache: pip }
+      - run: pip install -e ".[hunt]"
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/huggingface/hub
+          key: hf-${{ needs.prepare.outputs.rev }}
+          fail-on-cache-miss: true
+      - uses: actions/download-artifact@v4
+        with: { name: checks, path: results }
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: { name: task2, path: . }
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: { pattern: fits-dev-*, path: .hunt_cache/dev, merge-multiple: true }
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: { pattern: fits-test-*, path: .hunt_cache/test, merge-multiple: true }
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with: { pattern: task3-*, path: explore, merge-multiple: true }
+      - name: Report
+        run: |
+          # robust signatures (task 1): data, theory, and every fit in data space (explore/*/models.npz)
+          python -m cascade_hunters.hunt.task3 signatures --out explore/signatures.json || true
+          python -m cascade_hunters.hunt.report --out results/REPORT.md
+          cat results/REPORT.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results
+          path: |
+            results/
+            submissions/hunter_*.csv
+            models/calibration.json
+            explore/
+      - name: Commit the results back
+        if: inputs.commit_results && needs.task2.result == 'success'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add submissions/hunter_dev.csv submissions/hunter_test.csv models/calibration.json
+          git add -f results/REPORT.md explore/*/summary.json explore/*/cascades.csv explore/*/best_fit.png explore/qmc_*.json || true
+          git diff --cached --quiet || git commit -m "Results of pipeline run ${{ github.run_id }}"
+          git push

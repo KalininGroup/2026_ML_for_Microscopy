@@ -1,0 +1,9 @@
+# Independent audit protocol
+
+This check runs outside the optimisation workspace. Freeze the code and configuration before opening the audit results. Include the official 60-item development score separately and avoid treating those items as a fresh model-selection set. Withhold all 240 test labels and score only with the official challenge evaluator.
+
+Use every one of the 86 templates, every public profile (noisy-tip, warm-broad, miscalibrated, mixed) and each public difficulty once. Generate 1,032 measurements with fresh independent SeedSequence children of 1712103269, uniform jitter 0.7 to 1.3, the Wong low-resolution grid, 0.151 maximum filling gap and the public forward law. Store the inputs in float32, as in the released set. Randomise the item identifiers independently before executing either predictor. Neither method receives the generating profile or the truth. The ground truth stays with the evaluator. Fail loudly on any generator failure. No outcomes can be dropped.
+
+Primary statistic is the official weighted near-hit rate. Compare with the official baseline via a paired resampling of the 86 templates with all 12 conditions intact for each template, 10,000 replicates, seed 1712103270. Report the 2.5% and 97.5% quantiles as a descriptive template-resampling interval, conditional on the public simulation model. Also report exact hits, mean angle and screening errors, level/profile counts, weighted near-hit change, wins and losses and optional official two-sigma coverage. This check assesses instrument nuisance draws on a known library. It does not measure transfer to new Hamiltonians or to real devices.
+
+Preserve a record of the first evaluation. Subsequent changes after this evaluation need a fresh confirmation set and explicit disclosure. Authors' measured real angles are held out of model fitting and used only after recording the blind real estimates.

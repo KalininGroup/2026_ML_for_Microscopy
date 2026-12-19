@@ -1,0 +1,3 @@
+# Follow-up after a posterior tie-breaking revision
+
+The initial 1,032-case protocol is archived and the reported first audit is unchanged. The author of the prediction code changed a secondary tie-break after freezing the test output. The new implementation gives byte-identical development and test predictions. Do not select any further settings from this evaluation. Compare the two prediction versions on all first-audit items. Confirm version 1.1 with the same design and an additional independently seeded 1,032 cases, SeedSequence 1712103271, using the same paired template interval. Report both regardless of outcome, separately. Both reuse the same 86 physical templates and are conditional on that library.

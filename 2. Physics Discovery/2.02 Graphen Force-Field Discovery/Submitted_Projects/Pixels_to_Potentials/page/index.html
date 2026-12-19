@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Si in graphene: the force law in 3D</title>
+<meta name="claude:search" content="Interactive 3D model of a single silicon atom in a graphene sheet, from a MACE-MP-0 simulation, with a slider that stretches the Si–C bond and plots its energy on the fitted spring law. Rotate the sheet, exaggerate the bulge, or switch to the top-down view an electron microscope sees. Summary of the measured bond length from four methods.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b0f12);--ink:light-dark(#111417,#e9eef2);--mute:light-dark(#55606a,#9aa7b1);--panel:light-dark(#eef3f6,#151c21);--line:light-dark(#d5dde3,#26313a);--c:#4FC3F7;--si:#E07B39}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+header,main,footer{max-width:1240px;margin:0 auto;padding:0 20px}
+header{padding-top:28px}
+h1{font-size:clamp(30px,4.4vw,48px);line-height:1.05;font-weight:700;margin:0 0 10px}
+.lede{color:var(--mute);max-width:68ch;margin:0 0 20px}
+.stage{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:20px;align-items:stretch}
+@media(max-width:860px){.stage{grid-template-columns:minmax(0,1fr)}}
+#view{position:relative;background:#06090b;border-radius:14px;overflow:hidden;min-height:440px;height:62vh;max-height:640px}
+#view canvas{display:block;width:100%;height:100%;touch-action:none}
+.tag{position:absolute;left:14px;top:12px;color:#cfd8de;font-size:13px;pointer-events:none}
+#loading{position:absolute;inset:0;display:grid;place-items:center;color:#9aa7b1}
+.side{background:var(--panel);border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:14px}
+.side h2{font-size:20px;margin:0}
+.law{font-size:20px;font-weight:500}
+.law b{color:var(--si)}
+label{display:block;font-size:14px;color:var(--mute)}
+input[type=range]{width:100%;height:44px;accent-color:var(--si)}
+.readout{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.readout div{background:var(--bg);border-radius:10px;padding:8px 10px}
+.readout span{display:block;font-size:13px;color:var(--mute)}
+.readout strong{font-size:22px;font-variant-numeric:tabular-nums}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+button[aria-pressed=true]{background:var(--si);border-color:var(--si);color:#fff}
+button:focus-visible,input:focus-visible{outline:3px solid var(--c);outline-offset:2px}
+svg{width:100%;height:auto;display:block}
+section{margin:36px 0}
+section h2{font-size:26px;line-height:1.15;margin:0 0 6px}
+.note{color:var(--mute);font-size:14px}
+.rows{display:grid;gap:8px;margin-top:14px}
+.row{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 9em;gap:12px;align-items:center}
+@media(max-width:600px){.row{grid-template-columns:minmax(0,1fr) auto}.row .bar{grid-column:1/-1;grid-row:2}}
+.bar{position:relative;height:22px;background:var(--panel);border-radius:4px}
+.bar i{position:absolute;top:3px;height:16px;width:3px;background:var(--ink);border-radius:2px}
+.bar s{position:absolute;top:9px;height:4px;background:var(--ink);opacity:.45;text-decoration:none}
+.bar u{position:absolute;top:0;bottom:0;background:var(--si);opacity:.18;text-decoration:none}
+.row.k i{background:var(--si)}.row.ref i{background:var(--c)}
+.num{font-variant-numeric:tabular-nums;text-align:end;white-space:nowrap}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-top:14px}
+.facts div{border-top:3px solid var(--si);padding-top:8px}
+.facts strong{font-size:30px;display:block;line-height:1.1}
+footer{color:var(--mute);font-size:14px;padding-bottom:30px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+<h1>A silicon atom pops 0.85 Å out of graphene, held by springs 1.80 Å long</h1>
+<p class="lede">Drag to rotate the sheet. The slider stretches the three Si–C bonds and shows the energy cost on the force law we measured from the STEM movie. The top view is all the microscope sees: the bonds look shorter because the Si sits above the plane, and stretching them only lifts the Si, which a top view cannot show.</p>
+</header>
+<main>
+<div class="stage">
+  <div id="view"><div class="tag" id="tag">3D view · heights ×1</div><div id="loading">Loading 3D viewer…</div></div>
+  <div class="side">
+    <h2>The force law</h2>
+    <div class="law">U(r) = ½ k (r − <b>1.80 Å</b>)², k = 32 eV/Å²</div>
+    <div>
+      <label for="r">Si–C bond length r: <output id="rv">1.80 Å</output></label>
+      <input id="r" type="range" min="1.64" max="1.98" step="0.005" value="1.80">
+    </div>
+    <svg id="curve" viewBox="0 0 320 170" role="img" aria-label="Energy against bond length"></svg>
+    <div class="readout">
+      <div><span>Energy</span><strong id="ue">0.00</strong> eV</div>
+      <div><span>Si height</span><strong id="hz">0.85</strong> Å</div>
+      <div><span>Top-view length (neighbours held)</span><strong id="lp">1.59</strong> Å</div>
+    </div>
+    <div>
+      <label for="ex">Exaggerate heights: <output id="exv">×1</output></label>
+      <input id="ex" type="range" min="1" max="5" step="0.5" value="1">
+    </div>
+    <div class="btns">
+      <button id="b3d" aria-pressed="true">3D view</button>
+      <button id="btop" aria-pressed="false">Microscope (top) view</button>
+      <button id="bspin" aria-pressed="true">Spin</button>
+    </div>
+  </div>
+</div>
+
+<section>
+<h2>Four measurements land within 2.5% of each other, and 2% above DFT</h2>
+<p class="note">Projected (top-view) Si–C length from the movie, each corrected for its own bias on a digital twin of the movie. Shaded band: their mean ± spread.</p>
+<div class="rows" id="rows"></div>
+</section>
+
+<section>
+<h2>What the numbers rest on</h2>
+<div class="facts">
+  <div><strong>1.587 ± 0.036 Å</strong>projected Si–C, consensus of 4 methods</div>
+  <div><strong>0.85 Å</strong>Si height above its neighbours (MACE-MP-0)</div>
+  <div><strong>32 ± 5 eV/Å²</strong>bond stiffness from MACE; its bulk SiC value is within 3% of experiment</div>
+  <div><strong>50 frames</strong>HAADF-STEM movie, 236–308 Si with three C neighbours</div>
+</div>
+</section>
+</main>
+<footer>Structure: MACE-MP-0 relaxation of a 448-atom sheet, shown within 11.5 Å of the Si. Challenge 2.2, ML for Microscopy Hackathon 3.</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+{
+const ATOMS=[[-9.275,-6.179,0.0,0],[-10.699,-3.706,-0.013,0],[-9.273,-3.706,0.019,0],[-10.697,-1.235,-0.012,0],[-9.271,-1.235,0.034,0],[-11.411,0.0,-0.029,0],[-10.697,1.235,-0.012,0],[-9.271,1.235,0.034,0],[-10.699,3.706,-0.013,0],[-9.273,3.706,0.019,0],[-9.275,6.179,0.0,0],[-6.422,-8.651,-0.004,0],[-4.996,-8.652,0.004,0],[-8.562,-7.415,-0.003,0],[-7.136,-7.416,0.01,0],[-6.424,-6.181,0.045,0],[-4.997,-6.182,0.076,0],[-8.562,-4.943,0.023,0],[-7.137,-4.945,0.057,0],[-6.424,-3.709,0.114,0],[-5.001,-3.713,0.183,0],[-8.558,-2.471,0.052,0],[-7.133,-2.471,0.113,0],[-6.417,-1.236,0.181,0],[-4.996,-1.237,0.298,0],[-8.557,0.0,0.066,0],[-7.131,0.0,0.144,0],[-6.417,1.236,0.181,0],[-4.996,1.237,0.298,0],[-8.558,2.471,0.052,0],[-7.133,2.471,0.113,0],[-6.424,3.709,0.114,0],[-5.001,3.713,0.183,0],[-8.562,4.943,0.023,0],[-7.137,4.945,0.057,0],[-6.424,6.181,0.045,0],[-4.997,6.182,0.076,0],[-8.562,7.415,-0.003,0],[-7.136,7.416,0.01,0],[-6.422,8.651,-0.004,0],[-4.996,8.652,0.004,0],[-2.141,-11.121,-0.043,0],[-0.714,-11.121,-0.041,0],[-4.282,-9.887,-0.02,0],[-2.855,-9.887,-0.017,0],[-2.141,-8.652,0.025,0],[-0.715,-8.652,0.037,0],[-4.283,-7.417,0.046,0],[-2.856,-7.418,0.068,0],[-2.143,-6.186,0.149,0],[-0.716,-6.187,0.177,0],[-4.287,-4.949,0.153,0],[-2.861,-4.955,0.212,0],[-2.152,-3.727,0.361,0],[-0.727,-3.74,0.433,0],[-4.291,-2.481,0.3,0],[-2.876,-2.499,0.434,0],[-2.173,-1.271,0.685,0],[-0.796,-1.378,0.971,0],[-4.28,0.0,0.405,0],[-2.866,0.0,0.632,0],[-2.173,1.271,0.685,0],[-0.796,1.378,0.971,0],[-4.291,2.481,0.3,0],[-2.876,2.499,0.434,0],[-2.152,3.727,0.361,0],[-0.727,3.74,0.433,0],[-4.287,4.949,0.153,0],[-2.861,4.955,0.212,0],[-2.143,6.186,0.149,0],[-0.716,6.187,0.177,0],[-4.283,7.417,0.046,0],[-2.856,7.418,0.068,0],[-2.141,8.652,0.025,0],[-0.715,8.652,0.037,0],[-4.282,9.887,-0.02,0],[-2.855,9.887,-0.017,0],[-2.141,11.121,-0.043,0],[-0.714,11.121,-0.041,0],[2.139,-11.118,-0.025,0],[-0.001,-9.885,-0.004,0],[1.426,-9.883,0.004,0],[2.139,-8.646,0.051,0],[3.565,-8.646,0.048,0],[-0.001,-7.417,0.104,0],[1.426,-7.412,0.111,0],[2.137,-6.175,0.184,0],[3.565,-6.175,0.153,0],[-0.004,-4.956,0.299,0],[1.426,-4.944,0.299,0],[2.139,-3.706,0.405,0],[3.568,-3.707,0.299,0],[-0.015,-2.517,0.684,0],[1.432,-2.482,0.63,0],[2.187,-1.246,0.681,0],[3.601,-1.241,0.428,0],[0.0,0.0,1.819,1],[1.591,0.0,0.968,0],[2.187,1.246,0.681,0],[3.601,1.241,0.428,0],[-0.015,2.517,0.684,0],[1.432,2.482,0.63,0],[2.139,3.706,0.405,0],[3.568,3.707,0.299,0],[-0.004,4.956,0.299,0],[1.426,4.944,0.299,0],[2.137,6.175,0.184,0],[3.565,6.175,0.153,0],[-0.001,7.417,0.104,0],[1.426,7.412,0.111,0],[2.139,8.646,0.051,0],[3.565,8.646,0.048,0],[-0.001,9.885,-0.004,0],[1.426,9.883,0.004,0],[2.139,11.118,-0.025,0],[4.279,-9.882,0.012,0],[5.705,-9.883,0.011,0],[6.418,-8.647,0.026,0],[4.278,-7.41,0.084,0],[5.705,-7.411,0.059,0],[6.418,-6.176,0.067,0],[7.846,-6.177,0.031,0],[4.278,-4.939,0.187,0],[5.706,-4.941,0.12,0],[6.423,-3.708,0.111,0],[7.849,-3.707,0.048,0],[4.293,-2.475,0.296,0],[5.715,-2.474,0.176,0],[6.428,-1.237,0.142,0],[7.852,-1.236,0.059,0],[4.303,0.0,0.353,0],[5.721,0.0,0.202,0],[6.428,1.237,0.142,0],[7.852,1.236,0.059,0],[4.293,2.475,0.296,0],[5.715,2.474,0.176,0],[6.423,3.708,0.111,0],[7.849,3.707,0.048,0],[4.278,4.939,0.187,0],[5.706,4.941,0.12,0],[6.418,6.176,0.067,0],[7.846,6.177,0.031,0],[4.278,7.41,0.084,0],[5.705,7.411,0.059,0],[6.418,8.647,0.026,0],[4.279,9.882,0.012,0],[5.705,9.883,0.011,0],[8.559,-7.413,0.01,0],[8.561,-4.943,0.019,0],[9.987,-4.943,-0.013,0],[10.701,-3.707,-0.032,0],[8.563,-2.472,0.025,0],[9.989,-2.472,-0.02,0],[10.702,-1.236,-0.041,0],[8.564,0.0,0.028,0],[9.989,0.0,-0.023,0],[10.702,1.236,-0.041,0],[8.563,2.472,0.025,0],[9.989,2.472,-0.02,0],[10.701,3.707,-0.032,0],[8.561,4.943,0.019,0],[9.987,4.943,-0.013,0],[8.559,7.413,0.01,0]];
+const K=32,REQ=1.80,LP=1.591,ZN=0.97;
+const $=i=>document.getElementById(i);
+const meas=[["provided coordinates",1.556,0.007],["our per-atom fits",1.632,0.024],["our pixel-level fit (ML)",1.559,0.026],["our U-Net atom finder (ML)",1.598,0.012]];
+const refs=[["MACE-MP-0 simulation",1.591,0],["DFT (Nosraty-Alamdary 2017), projected",Math.sqrt(1.762**2-0.85**2),0]];
+const lo=1.50,hi=1.68,X=v=>(v-lo)/(hi-lo)*100,cm=1.587,cs=0.036;
+const row=(cls,[n,v,e])=>'<div class="row '+cls+'"><div>'+n+'</div><div class="bar"><u style="left:'+X(cm-cs)+'%;width:'+(X(cm+cs)-X(cm-cs))+'%"></u>'+(e?'<s style="left:'+X(v-e)+'%;width:'+(X(v+e)-X(v-e))+'%"></s>':'')+'<i style="left:calc('+X(v)+'% - 1px)"></i></div><div class="num">'+v.toFixed(3)+(e?' ± '+e.toFixed(3):'')+' Å</div></div>';
+$('rows').innerHTML=meas.map(m=>row('k',m)).join('')+refs.map(m=>row('ref',m)).join('');
+
+const curve=$('curve'),W=320,H=170,rx=r=>30+(r-1.62)/(2.0-1.62)*280,uy=u=>150-u/0.6*135;
+let path='';for(let r=1.62;r<=2.0001;r+=0.005){const u=0.5*K*(r-REQ)**2;path+=(path?'L':'M')+rx(r).toFixed(1)+','+uy(Math.min(u,0.62)).toFixed(1)}
+curve.innerHTML='<line x1="30" y1="150" x2="310" y2="150" stroke="currentColor" opacity=".3"/><line x1="'+rx(REQ)+'" y1="12" x2="'+rx(REQ)+'" y2="150" stroke="currentColor" stroke-dasharray="3 4" opacity=".35"/><path d="'+path+'" fill="none" stroke="#E07B39" stroke-width="2.5"/><circle id="dot" r="6" fill="#E07B39"/><text x="30" y="166" font-size="12" fill="currentColor" opacity=".7">1.62 Å</text><text x="310" y="166" font-size="12" text-anchor="end" fill="currentColor" opacity=".7">2.00 Å</text><text x="'+(rx(REQ)+5)+'" y="24" font-size="12" fill="currentColor" opacity=".7">r_eq</text><text x="34" y="20" font-size="12" fill="currentColor" opacity=".7">energy (eV)</text>';
+
+let siZ=ZN+Math.sqrt(REQ**2-LP**2),ex=1,spin=true,update3d=()=>{};
+function setR(r){
+  siZ=ZN+Math.sqrt(Math.max(r*r-LP*LP,0));
+  const u=0.5*K*(r-REQ)**2;
+  $('rv').textContent=r.toFixed(2)+' Å';$('ue').textContent=u.toFixed(2);$('hz').textContent=(siZ-ZN).toFixed(2);$('lp').textContent=LP.toFixed(2);
+  const d=curve.querySelector('#dot');d.setAttribute('cx',rx(r));d.setAttribute('cy',uy(Math.min(u,0.62)));
+  update3d();
+}
+$('r').addEventListener('input',e=>setR(+e.target.value));
+$('ex').addEventListener('input',e=>{ex=+e.target.value;$('exv').textContent='×'+ex;update3d()});
+setR(REQ);
+
+if(window.THREE){
+  $('loading').remove();
+  const view=$('view'),scene=new THREE.Scene();
+  const ren=new THREE.WebGLRenderer({antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio,2));view.appendChild(ren.domElement);
+  const cam=new THREE.PerspectiveCamera(35,1,0.1,200);cam.position.set(0,-24,13);cam.up.set(0,0,1);
+  const ctl=new THREE.OrbitControls(cam,ren.domElement);ctl.enableDamping=true;ctl.target.set(0,0,0.4);
+  scene.add(new THREE.HemisphereLight(0xffffff,0x223344,0.9));const dl=new THREE.DirectionalLight(0xffffff,0.8);dl.position.set(5,-8,12);scene.add(dl);
+  const gC=new THREE.SphereGeometry(0.32,24,16),gS=new THREE.SphereGeometry(0.5,32,20);
+  const mC=new THREE.MeshStandardMaterial({color:0x4FC3F7,roughness:.45}),mS=new THREE.MeshStandardMaterial({color:0xE07B39,roughness:.35});
+  const mB=new THREE.MeshStandardMaterial({color:0x8aa0ad,roughness:.6}),mSB=new THREE.MeshStandardMaterial({color:0xE0A070,roughness:.5});
+  const gB=new THREE.CylinderGeometry(0.09,0.09,1,10);
+  const atoms=ATOMS.map(([x,y,z,s])=>{const m=new THREE.Mesh(s?gS:gC,s?mS:mC);scene.add(m);return{m,x,y,z,s}});
+  const si=atoms.find(a=>a.s);
+  const bonds=[];
+  for(let i=0;i<atoms.length;i++)for(let j=i+1;j<atoms.length;j++){const a=atoms[i],b=atoms[j];if(Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z)<1.95){const m=new THREE.Mesh(gB,a.s||b.s?mSB:mB);scene.add(m);bonds.push([a,b,m])}}
+  const up=new THREE.Vector3(0,1,0),va=new THREE.Vector3(),vb=new THREE.Vector3();
+  update3d=()=>{
+    for(const a of atoms){const z=(a.s?siZ:a.z)*ex;a.m.position.set(a.x,a.y,z)}
+    for(const [a,b,m] of bonds){va.copy(a.m.position);vb.copy(b.m.position);const d=vb.clone().sub(va);m.position.copy(va).add(vb).multiplyScalar(.5);m.scale.set(1,d.length(),1);m.quaternion.setFromUnitVectors(up,d.normalize())}
+    $('tag').textContent=(top?'microscope top view':'3D view')+' · heights ×'+ex;
+  };
+  let top=false;
+  const setTop=t=>{top=t;$('btop').setAttribute('aria-pressed',t);$('b3d').setAttribute('aria-pressed',!t);
+    if(t){cam.position.set(0,0,32);ctl.target.set(0,0,0);spin=false;$('bspin').setAttribute('aria-pressed',false)}else{cam.position.set(0,-24,13);ctl.target.set(0,0,0.4)}update3d()};
+  $('btop').onclick=()=>setTop(true);$('b3d').onclick=()=>setTop(false);
+  $('bspin').onclick=()=>{spin=!spin;$('bspin').setAttribute('aria-pressed',spin)};
+  ctl.addEventListener('start',()=>{spin=false;$('bspin').setAttribute('aria-pressed',false)});
+  if(matchMedia('(prefers-reduced-motion: reduce)').matches){spin=false;$('bspin').setAttribute('aria-pressed',false)}
+  const fit=()=>{const w=view.clientWidth,h=view.clientHeight;ren.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix()};
+  const ro=new ResizeObserver(fit);ro.observe(view);fit();update3d();
+  const loop=()=>{if(spin){const a=0.003,x=cam.position.x,y=cam.position.y;cam.position.x=x*Math.cos(a)-y*Math.sin(a);cam.position.y=x*Math.sin(a)+y*Math.cos(a)}ctl.update();ren.render(scene,cam);requestAnimationFrame(loop)};
+  window.__step=()=>{ctl.update();ren.render(scene,cam)};
+  loop();
+}else{$('loading').textContent='The 3D viewer could not load.'}
+}
+</script>
+</body>
+</html>

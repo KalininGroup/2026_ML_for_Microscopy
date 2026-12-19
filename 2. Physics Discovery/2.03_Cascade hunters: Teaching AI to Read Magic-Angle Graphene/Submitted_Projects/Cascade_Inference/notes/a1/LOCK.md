@@ -1,0 +1,7 @@
+# Locked schedule • 17 December 2026 UTC
+
+Decision recorded after training 12–59, before diagnostics 60–107 or any canonical tuning. All scheduled mandatory controls to this point passed. The pilot found a maximum direct versus accelerated Pearson difference of 6.66 × 10⁻¹⁶ and no order change for affine or joint. The largest 240-map projection was 391.09 s for joint, far below the 1,440 s planning ceiling. At the lock, 443.37 s (rounded up) of 2,700 s were charged and the peak single-process RSS was below 0.8 GiB. All planned extensions fit.
+
+On 12–59, reg2 and reg3 tied at W 0.96875 and 41 exact. Choose reg2 by smaller penalty, λ = 0.001. All four extensions beat unpenalized affine (W 0.9375). Curve and joint tied at W 1.0. Choose curve by three coordinates versus five, despite the joint arm's 48 exact versus 42. No resampling for this choice. The other two extensions reached 0.96875. Alias files are byte-identical to their original specifications.
+
+Run exactly one diagnostic pass on all 13 training arms including the unselected ablations. Compute the harm and recovery screen for each but keep the tuning schedule independent of that screen. The [machine-readable order](lock.json) includes all seven looks. A failed or interrupted canonical attempt consumes that slot and precludes a complete recommendation. The registered screen and ordering in [PLAN.md](PLAN.md) and the [goal](GOAL.md) govern selection once, with no extra looks. The lead retains all independent checks.

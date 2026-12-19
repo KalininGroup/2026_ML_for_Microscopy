@@ -1,0 +1,84 @@
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=1.7cm,top=1.2cm,bottom=0.9cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,graphicx,booktabs,xcolor,enumitem,caption}
+\usepackage[hidelinks]{hyperref}
+\definecolor{accent}{HTML}{A31515}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\setlist{nosep,leftmargin=1.2em}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\section}[1]{\par\medskip{\large\bfseries\color{accent}#1}\par\smallskip}
+\newcommand{\todo}[1]{\colorbox{yellow}{\textbf{#1}}}
+\pagestyle{plain}
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}\setlength{\abovecaptionskip}{3pt}
+\begin{document}
+{\LARGE\bfseries A physics-based twin of an atomic force microscope}\par\smallskip
+{\small Challenge 2.7 (Boris Slautin, University of Tennessee) \quad Team: UCMerced-Team \quad Code: \href{https://github.com/teolima99/UCMerced-Team-microscopy-hackathon-3/tree/main/challenges/c2_07_afm_digital_twin}{GitHub folder}}\par
+\medskip
+\textbf{In one sentence:} a Python model of tapping and contact mode predicts the error signal of 20 held-out settings on a real grating with a median error of 0.39\,nm; the microscope repeats itself within 0.37, and predicting a perfect loop is off by 0.94. \textbf{The gain comes from the feedback loop, not the tip--sample force:} the loop on a hard wall, no force law, gives 0.43 (the force law adds about 10\,\%); the mean of the 6 most similar measured lines, 0.39. The phase is not predicted; the fitted tip is 6 times blunter than in the distance curves.
+
+\section{The problem}
+An atomic force microscope (AFM) feels a surface with a sharp tip on a small lever. In \emph{tapping mode} the lever vibrates and touches the surface once per cycle. A feedback loop moves the tip up and down to keep the vibration amplitude at a chosen value, the \emph{setpoint}. What the loop fails to correct is the \emph{error signal}. Setpoint, gain (how hard the loop reacts) and speed are chosen by trial; a \emph{digital twin}, a simulated microscope, lets one try them first.
+
+\section{What we did}
+\textbf{Force:} attraction, elastic contact, viscosity, and an energy lost at every touch. \textbf{Lever:} we follow the slow change of amplitude and phase, not each of the 300,000 oscillations per second. \textbf{Instrument:} feedback, limited speed of the lock-in (the amplifier that reads amplitude and phase) and of the piezo (the actuator that moves the tip), noise. Contact mode: checked against theory only. \textbf{Calibration:} 7 effective numbers of the force from 10 distance curves (force read while the tip approaches the surface); 6 of the instrument (loop gain per unit, piezo speed, tip bluntness, stripe width, two delays) from 37 scans, where we also measured depth, pitch, noise and free phase. \textbf{Test:} the 20 settings set aside by the authors of the data. Every method gets the position of the stripes and one shift, offset and slope per line.
+Data: 60 scan settings and 15 distance curves on a grating, 30 curves and a grid of scans on an AlScN film. The page \texttt{afm\_twin.html} runs in a browser without installation or network: change setpoint, gain, tip radius or speed.
+
+\section{Results}
+Median error over the 20 held-out settings, low is good (trace vs retrace: the two scan directions).
+
+\begin{center}\footnotesize\setlength{\tabcolsep}{5pt}\vspace{-4pt}
+\begin{tabular}{lcccc}
+\toprule
+ & Height (nm) & Error signal (nm) & Trace vs retrace (nm) & Phase (degrees)\\
+\midrule
+\textbf{Twin} & 2.8 & \textbf{0.39} & \textbf{0.4} & 9.9\\
+Same loop, hard wall, no force law & 3.0 & 0.43 & 1.1 & 12.9 (constant)\\
+Mean of the 6 most similar measured lines & 6.7 & \textbf{0.39} & 1.0 & 9.1\\
+Surface widened by the tip, perfect loop & \textbf{2.5} & 0.94 & 1.7 & 12.9 (constant)\\
+\emph{The microscope, one line earlier} & \emph{1.7} & \emph{0.37} & \emph{0.4} & \emph{2.8}\\
+\bottomrule
+\end{tabular}\vspace{-4pt}
+\end{center}
+
+\begin{itemize}
+\item \textbf{The loop does the work, the force law adds little:} the twin beats the hard wall in 15 of 20 settings (paired Wilcoxon test, p = 0.01), by about 10\,\%. With the tip as sharp as in the distance curves it is worse than the hard wall (0.48).
+\item \textbf{Against measured lines:} no difference in the error signal from the mean of 6 (11 of 20, p = 0.26). The twin is better in trace against retrace (14 of 20).
+\item \textbf{Height:} no gain over simple geometry. 
+\item \textbf{Phase:} no better than a constant (9 of 20) and worse than the mean of 6 lines; off by up to 112 degrees, at the lowest setpoint.
+\item \textbf{Unstable loop:} only 4 of the 60 settings oscillate (noise on the flat parts above 0.5\,nm). The twin finds the 2 held-out ones, misses the 2 calibration ones, no false alarm; too few to call it a warning system.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.67\linewidth]{grating.png}
+\vspace{-4pt}
+\caption{Twin against the grating. Top: the held-out setting with the median error. Bottom left: the gain read from the lines follows the typed one on the grating, not on AlScN. Bottom centre: error signal per held-out setting. Bottom right: errors with one correction taken back (1 = the twin). Measured lines: Liu, Slautin, Mercer, Maria, Kalinin 2026, Zenodo, CC BY 4.0.}
+\end{figure}
+
+\textbf{What limits the prediction?} One test per candidate. \emph{Feedback gain, the largest:} height and amplitude give it without a force model, 127\,nm/s per nm for each unit typed; one gain for all settings gives 0.53. \emph{Energy lost at touch, matters:} an energy balance on the curves gives about 16\,nN\,nm per touch, whatever the amplitude; phase error on 5 unseen curves goes from 8.2 to 5.3 degrees, while copying the nearest curve gives 1.8. \emph{Amplitude calibration, matters for the phase:} the recorded amplitude falls 1.2 to 1.45\,nm per nm of approach (fit: 1.35), where on a hard sample it should be 1; uncorrected, the phase error is 18 degrees.
+
+\textbf{AlScN film: the twin is worse than simple baselines.} Phase error on 20 unseen curves 6.5 degrees, against 5.5 for copying the nearest. With nothing fitted on the scans, the size of the error signal is wrong by a factor of 1.6--1.7, against 1.1 for a regression on measured scans. At 4 lines/s the loop ran at about 15,500\,nm/s per nm whether 10, 30 or 50 was typed. Either the typed gain was not applied or the file labels are wrong; at lower speeds the gain cannot be read.
+
+\begin{figure}[t]
+\begin{minipage}[c]{0.60\linewidth}\includegraphics[width=\linewidth]{twin.png}\end{minipage}\hfill
+\begin{minipage}[c]{0.38\linewidth}\caption{What the twin shows when a setting or the sample changes (simulation). Top: tapping. Bottom: contact mode. Grey: a flat patch, ten times softer and twice as sticky: visible in the phase when tapping (qualitative: phase not validated), a false hole in contact mode.}\end{minipage}
+\end{figure}
+
+\section{Why we believe it}
+The gain test finds the right value in simulated lines (1300 to 15,600, within 2\,\%). Resonance, ring-up, van der Waals force, jump to contact and pull-off agree with theory within 1\,\%, thermal motion within 3\,\%. Without the energy loss, the fast model agrees with the integration of every oscillation in 150 of 150 random cases. The authors of the data also find that the phase needs an extra loss, and that light tapping becomes unstable where their own twin stays stable (\href{https://arxiv.org/abs/2607.05758}{arXiv 2607.05758}).
+
+\section{Limits and open questions}
+\begin{enumerate}[itemsep=0pt]
+\item \textbf{Effective numbers, not physical properties}. This holds for the effective modulus, the attraction and the tip radius of the fit. The fit wants a tip 6 times blunter than in the curves, and 6 is the largest value we offered: with 13 the phase fits better still and the error signal worse. The change from attraction to contact moved from about 40\,nm to above 52\,nm, which by the exponent of a published rule (\href{https://arxiv.org/abs/1506.03584}{Santos 2015}, another lever, on mica) means only 1.2 to 2 times blunter. An image of the tip would tell. \textbf{Forces are not checked:} no instrument measured them. The fitted effective modulus (about 1\,GPa) is not that of the solid.
+\item \textbf{The loss is simplified.} Integrating every oscillation with a pull over 1\,nm gives the same regime (attractive or touching) in only 38 of 48 cases (grating) and 78 of 90 (AlScN). Water bridge or adhesion? Curves in dry nitrogen would tell.
+\item \textbf{Amplitude or height scale?} A height scale 25\,\% too short would give the same slope. We read a depth of 101.8\,nm: what is the nominal one? The real bandwidth of the piezo? From 4 to 24\,kHz the error signal fits equally well.
+\item \textbf{Not a blind test.} Some held-out lines were seen in plots during development. The hard wall, the mean of 6 lines and a corrected depth (101.8 instead of 98.4\,nm, from calibration lines) were added after the first test; the twin went from 0.37 to 0.39. No number was fitted on held-out lines.
+\item \textbf{Do the grating curves reach contact?} The data authors call all 15 ``far-field'', without contact numbers. In our reading of their files the phase falls below 90 degrees (repulsive side) in 10 of the 15, and our 7 force numbers rest on 10 of these curves. If the authors are right, those numbers mean little; the feedback result stays.
+\item \textbf{Which lever?} The paper calls the grating set Multi-75, a name that suggests about 75\,kHz; the file header gives 297\,kHz and 24.5\,N/m. We used the header. One grating, one lever, one speed (1 line/s); the test settings resemble the calibration ones.
+\end{enumerate}
+
+\section{Sources and credits}
+{\small Data, also the lines in the figures and the page: Liu, Slautin, Mercer, Maria, Kalinin 2026, \href{https://doi.org/10.5281/zenodo.25200872}{Zenodo 10.5281/zenodo.25200872}, \href{https://creativecommons.org/licenses/by/4.0/}{CC BY 4.0}. Loop: \href{https://doi.org/10.1007/s11071-019-05079-2}{Keyvani 2019}. Energy balance: \href{https://doi.org/10.1063/1.121434}{Cleveland 1998}, formula from \href{https://arxiv.org/abs/0910.4626}{Charlaix and Ciccotti}. Geometric image: \href{https://math.nist.gov/pub/spm_morph/paper.pdf}{Villarrubia 1997}.\par}
+ {\scriptsize\textit{Use of AI:} the code, the analyses and this text were written with an AI coding assistant (Claude Opus 5.5, Anthropic), directed by the team; the team set the goals, reviewed the results and approved this write-up.}
+\end{document}
