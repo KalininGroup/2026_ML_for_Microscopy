@@ -1,0 +1,172 @@
+{
+ "arm": "lit",
+ "rep": 1,
+ "held_out": "Q980_9h_AC",
+ "model": "claude-opus-5-5",
+ "effort": "medium",
+ "forced": false,
+ "served_models": [
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5"
+ ],
+ "tool_counts": {
+  "analyze": 7,
+  "evaluate_policy": 3
+ },
+ "design_notes": "How the policy works: it uses fixed thresholds and learns nothing at fit time. Accepting only pays off when P(correct) > 2/3, because the payoff is +1 against -2. A high-dwell view costs about 1 to 2.6 C, i.e. 0.1 to 0.26 utility.\n\nRule 0: never accept from bse_low alone. Evidence: in the per-cell tables, bse_low was within 5 pp only about 20-75% of the time. Even in its most confident std/uncertainty quintiles it was right only about 0.6-0.73 of the time, which is not safely above 2/3. The always_low reference scores -0.56 macro utility. Literature [segmenter_domain_shift]: confident-looking segmentations under domain shift should be distrusted. This shaped Rule 0 and the requirement that a view be confident (and agree with a second view where needed) before accepting.\n\nRule 1: acquire se_high first, then bse_high. Evidence: se_high's ensemble signals sort right from wrong answers better. In its lowest std/uncertainty quintiles it was right 0.93-1.00 of the time, versus 0.84-0.95 for bse_high. se_high is also never more expensive (on Zeiss 5 kV, bse_high can cost 2.57 C). Going in this order scored 0.32 in an offline simulation, against 0.25 for the reverse order.\n\nRule 2: accept a single view if fraction_std <= 0.01 and uncertain_px <= 0.10. Evidence: these quintile bins were 84-100% correct, and the result was flat for nearby thresholds (0.007/0.08 up to 0.015/0.12 gave macro 0.306-0.326). I chose the middle value rather than the best one.\n\nRule 3: if the first view fails the loose limits (std <= 0.03, uncertain_px <= 0.20), abstain without buying the second view. Rule 4 could never accept in that case, so the second view would be paid for nothing. This lowered mean cost from 1.72 to 1.38 C at the same coverage.\n\nRule 4: buy the second view and accept the mean if both views pass the loose limits and agree within 0.04. Evidence: how well the views agree predicts correctness. When |bse_high - se_high| < 0.02, bse_high was right 92-97% of the time; when the gap was > 0.056, it was right only 29-42%. Agreement windows of 0.03-0.05 gave nearly the same result.\n\nRejected options:\n(a) A gate learned in fit, deciding per microscope x kV whether to acquire at all. It did not carry over between specimens: per-condition biases even flip sign between AsCast and Q980. Cross-validated macro utility fell from 0.32 to 0.13.\n(b) Per-cell bias correction, rejected for the same sign-flip reason.\n(c) Skipping VEGA3 by hand: it fit only this data and did not improve the macro score.\n(d) Always requiring two views: too costly (macro 0.12).\n\nCross-validated result (fit on one specimen, evaluate on the other): macro utility 0.319, against -0.10 for always_high and -0.56 for always_low. Coverage was 0.52, wrong-stop rate 2.2%, and mean cost 1.38 C. By specimen: AsCast +0.02 and Q980 +0.61.\n\nCaveat: at deployment the segmenter is trained on both specimens, so it should be at least as well calibrated. Because the policy depends only on the ensemble's uncertainty signals and agreement between views, not on per-specimen statistics, it should carry over. However, I would expect the AsCast-like result (about zero utility) for a new specimen that is badly out of domain.",
+ "literature_used": [
+  "segmenter_domain_shift"
+ ],
+ "crossval_of_submitted": {
+  "protocol": "fit on one training specimen, evaluate on the other, both directions; macro-average over the two evaluation specimens",
+  "by_eval_specimen": {
+   "AsCast": {
+    "policy": {
+     "n": 184,
+     "utility@0.1": 0.0234,
+     "coverage": 0.234,
+     "wrong_stop_rate": 0.022,
+     "mean_cost_units": 1.45,
+     "mae_accepted_pp": 2.8
+    },
+    "always_low": {
+     "n": 184,
+     "utility@0.1": -0.7356,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.576,
+     "mean_cost_units": 0.073,
+     "mae_accepted_pp": 13.17
+    },
+    "always_high": {
+     "n": 184,
+     "utility@0.1": -0.4058,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.429,
+     "mean_cost_units": 1.177,
+     "mae_accepted_pp": 7.67
+    }
+   },
+   "Q980_0h_WC": {
+    "policy": {
+     "n": 184,
+     "utility@0.1": 0.6142,
+     "coverage": 0.81,
+     "wrong_stop_rate": 0.022,
+     "mean_cost_units": 1.304,
+     "mae_accepted_pp": 1.19
+    },
+    "always_low": {
+     "n": 184,
+     "utility@0.1": -0.3769,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.457,
+     "mean_cost_units": 0.074,
+     "mae_accepted_pp": 15.07
+    },
+    "always_high": {
+     "n": 184,
+     "utility@0.1": 0.2002,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.228,
+     "mean_cost_units": 1.15,
+     "mae_accepted_pp": 5.96
+    }
+   }
+  },
+  "macro": {
+   "policy": {
+    "utility@0.1": 0.3188,
+    "coverage": 0.522,
+    "wrong_stop_rate": 0.022,
+    "mean_cost_units": 1.377,
+    "mae_accepted_pp": 1.995
+   },
+   "always_low": {
+    "utility@0.1": -0.5563,
+    "coverage": 1.0,
+    "wrong_stop_rate": 0.5165,
+    "mean_cost_units": 0.0735,
+    "mae_accepted_pp": 14.12
+   },
+   "always_high": {
+    "utility@0.1": -0.1028,
+    "coverage": 1.0,
+    "wrong_stop_rate": 0.3285,
+    "mean_cost_units": 1.1635,
+    "mae_accepted_pp": 6.815
+   }
+  },
+  "policy_breakdown": {
+   "sem": {
+    "Helios G4 PFIB CXe": {
+     "n": 84,
+     "utility@0.1": 0.4843,
+     "coverage": 0.607,
+     "wrong_stop_rate": 0.0,
+     "mean_cost_units": 1.229,
+     "mae_accepted_pp": 1.1
+    },
+    "Helios NanoLab": {
+     "n": 96,
+     "utility@0.1": 0.3304,
+     "coverage": 0.552,
+     "wrong_stop_rate": 0.031,
+     "mean_cost_units": 1.28,
+     "mae_accepted_pp": 1.92
+    },
+    "VEGA3 XMH": {
+     "n": 92,
+     "utility@0.1": 0.0218,
+     "coverage": 0.315,
+     "wrong_stop_rate": 0.054,
+     "mean_cost_units": 1.304,
+     "mae_accepted_pp": 2.54
+    },
+    "Zeiss Gemini": {
+     "n": 96,
+     "utility@0.1": 0.447,
+     "coverage": 0.615,
+     "wrong_stop_rate": 0.0,
+     "mean_cost_units": 1.676,
+     "mae_accepted_pp": 1.13
+    }
+   },
+   "kv": {
+    "5000": {
+     "n": 120,
+     "utility@0.1": 0.2708,
+     "coverage": 0.483,
+     "wrong_stop_rate": 0.025,
+     "mean_cost_units": 1.375,
+     "mae_accepted_pp": 1.67
+    },
+    "10000": {
+     "n": 128,
+     "utility@0.1": 0.3668,
+     "coverage": 0.594,
+     "wrong_stop_rate": 0.031,
+     "mean_cost_units": 1.332,
+     "mae_accepted_pp": 1.61
+    },
+    "20000": {
+     "n": 120,
+     "utility@0.1": 0.3155,
+     "coverage": 0.483,
+     "wrong_stop_rate": 0.008,
+     "mean_cost_units": 1.428,
+     "mae_accepted_pp": 1.35
+    }
+   }
+  }
+ },
+ "crossval_error": null
+}

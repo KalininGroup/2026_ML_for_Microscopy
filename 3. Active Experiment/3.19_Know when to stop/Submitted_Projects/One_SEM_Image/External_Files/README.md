@@ -1,0 +1,1 @@
+To reproduce the scorecard and study, download the [original snapshot](https://github.com/camilomartinezm/know-when-to-stop/archive/8293c651787b850040341c1c1ba1347e3efdd4d6.zip) and copy `runs/` and `study/scale-direct/` to the same paths in this project.

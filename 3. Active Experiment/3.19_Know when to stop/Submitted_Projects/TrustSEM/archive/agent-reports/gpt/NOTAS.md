@@ -1,0 +1,24 @@
+# Candidato A — TrustSEM (gpt)
+- Idea: fracción Otsu; riesgo = máximo del desacuerdo con umbral ajustado y sensibilidad a ±0,05.
+- Aceptar si riesgo ≤ 0,05; en caso contrario adquirir SE baja y BSE alta.
+- SE solo añade desacuerdo al riesgo final; no modifica la fracción BSE.
+- Polaridades y umbrales se entrenan exclusivamente con las regiones recibidas por fit.
+- Verificado: 2 configuraciones ensayadas (original + 1 refinamiento), 3 ejecuciones internas contando la confirmación final.
+- Comando usado en las tres: `PYTHONDONTWRITEBYTECODE=1 .venvs/sem319/bin/python trabajo-3.19/harness.py borradores/gpt/candidato_gpt.py --interno --salida borradores/gpt`.
+- Intento 1, original: MAE(todas) 14,38 pp; cobertura 2/24 = 8,33 %; MAE(aceptadas) 51,05 pp.
+- Controles internos: training_mean 15,36 pp; always_low 15,67 pp; always_high 14,41 pp.
+- Aleatorio con presupuesto de mejoras equivalente: media 14,43 pp; SD impresa 0,13 pp (promedio de SD por pliegue).
+- Coste medio original: 10.424.593 unidades proxy; BSE alta en 22/24 decisiones.
+- Las 2 aceptaciones exceden 5 pp: paradas erróneas/todas 8,33 %; entre aceptadas 100 %.
+- MAE original por espécimen: AsCast 15,20; Q980_0h_WC 18,54; Q980_9h_AC 9,40 pp.
+- Intento 2: elegir polaridad Otsu y umbral ajustado por MAE de fracción de entrenamiento, no IoU; rejilla fija 0,1–0,9 (17 puntos).
+- Resultado intento 2: MAE 21,42 pp; cobertura 0 %; coste medio 11.324.621; BSE alta 24/24; MAE aceptadas indefinido.
+- Se descartó el refinamiento y se restauró el original; tercera ejecución confirmó exactamente las cifras del intento 1.
+- Verificado: ventaja de solo 0,03 pp frente a always_high y 0,98 pp frente a training_mean; no cumple el criterio de candidato prometedor.
+- Inferido: estabilidad y acuerdo entre umbrales no bastan para detectar sesgo compartido; SE puede añadir desacuerdo sistemático.
+- Límites: riesgo heurístico, no probabilidad ni garantía; vistas correlacionadas y etiquetas aproximadas.
+- El banco interno entrena con un espécimen y valida con otro: 24 decisiones sobre 12 regiones, no 24 regiones independientes.
+- Elegir entre configuraciones mirando estos resultados también adapta al banco interno; no demuestra generalización.
+- Desconocido: rendimiento externo y fiabilidad al entrenar con dos especímenes; no se ejecutó el modo externo.
+- Siguiente paso para el coordinador: revisar el fallo de fiabilidad antes de considerar integración; no ampliar la puerta para maquillar cobertura.
+- Los archivos auxiliares del banco se retiraron tras registrar resultados para entregar únicamente candidato y notas.

@@ -1,0 +1,171 @@
+{
+ "arm": "nolit",
+ "rep": 2,
+ "held_out": "Q980_0h_WC",
+ "model": "claude-opus-5-5",
+ "effort": "medium",
+ "forced": false,
+ "served_models": [
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5"
+ ],
+ "tool_counts": {
+  "analyze": 7,
+  "evaluate_policy": 4
+ },
+ "design_notes": "Rules:\n1) Plausibility veto: a view whose predicted fraction is <0.03 or >0.85 is never accepted (and excluded from training the calibrator). Evidence: most confident-but-wrong cases (std\u22480, uncertain_px\u22480) were collapsed segmentations (f\u22480, e.g. VEGA3/Zeiss 5 kV on Q980) or saturated ones (f\u22481.0, VEGA3 20 kV on AsCast). Reference fractions in training run 0 to 0.71. Without the veto, VEGA3 had a 20% wrong-stop rate.\n2) Calibrator: an L2-regularised logistic regression for P(|f - ref| <= 5 pp), pooled over all views. Features: one-hot view, log10 ensemble std, uncertain_px, |fraction - fraction_soft|, |f - f_bse_low| (set to a neutral value when bse_low itself fails the veto), and a seen-condition flag. Microscope and kV are deliberately left out because per-condition accuracy changed a lot between specimens (e.g. PFIB se_high 0.25 vs 1.0). The uncertainty signals carried over between specimens: accuracy fell steadily as ensemble std rose in both specimens.\n3) Acquisition: start with bse_low (already paid for). If P >= 0.67 (the break-even point for +1/-2), accept it. If not, acquire bse_high (about 1 C, costs 0.1 utility) if it exists, and accept whichever view has the higher P if that P >= 0.67. Otherwise abstain. Evidence: in offline cross-fitted simulation, adding se_high as a third step (with or without early skips) or ordering se_high first always lowered utility (0.15-0.22 vs 0.245). The extra view's cost is wasted on most abstentions.\n4) Threshold: 0.67 is the decision-theoretic break-even point. In simulation 0.65-0.70 gave similar results, and 0.75 was worse.\nCV (fit on one specimen, test on the other): macro utility 0.24 (AsCast 0.15, Q980 0.33). Comparisons: always_high -0.08, always_low -0.41. Coverage 40%, wrong-stop rate 2.5%, mean cost 0.9 C. Weakest cells are VEGA3 (utility about 0) and 5 kV, where the policy mostly abstains.",
+ "literature_used": [],
+ "crossval_of_submitted": {
+  "protocol": "fit on one training specimen, evaluate on the other, both directions; macro-average over the two evaluation specimens",
+  "by_eval_specimen": {
+   "AsCast": {
+    "policy": {
+     "n": 184,
+     "utility@0.1": 0.1468,
+     "coverage": 0.337,
+     "wrong_stop_rate": 0.033,
+     "mean_cost_units": 0.923,
+     "mae_accepted_pp": 2.76
+    },
+    "always_low": {
+     "n": 184,
+     "utility@0.1": -0.3117,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.435,
+     "mean_cost_units": 0.073,
+     "mae_accepted_pp": 8.92
+    },
+    "always_high": {
+     "n": 184,
+     "utility@0.1": -0.4221,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.435,
+     "mean_cost_units": 1.177,
+     "mae_accepted_pp": 11.96
+    }
+   },
+   "Q980_9h_AC": {
+    "policy": {
+     "n": 176,
+     "utility@0.1": 0.3331,
+     "coverage": 0.472,
+     "wrong_stop_rate": 0.017,
+     "mean_cost_units": 0.874,
+     "mae_accepted_pp": 1.59
+    },
+    "always_low": {
+     "n": 176,
+     "utility@0.1": -0.5073,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.5,
+     "mean_cost_units": 0.073,
+     "mae_accepted_pp": 11.44
+    },
+    "always_high": {
+     "n": 176,
+     "utility@0.1": 0.2718,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.205,
+     "mean_cost_units": 1.146,
+     "mae_accepted_pp": 4.25
+    }
+   }
+  },
+  "macro": {
+   "policy": {
+    "utility@0.1": 0.2399,
+    "coverage": 0.4045,
+    "wrong_stop_rate": 0.025,
+    "mean_cost_units": 0.8985,
+    "mae_accepted_pp": 2.175
+   },
+   "always_low": {
+    "utility@0.1": -0.4095,
+    "coverage": 1.0,
+    "wrong_stop_rate": 0.4675,
+    "mean_cost_units": 0.073,
+    "mae_accepted_pp": 10.18
+   },
+   "always_high": {
+    "utility@0.1": -0.0751,
+    "coverage": 1.0,
+    "wrong_stop_rate": 0.32,
+    "mean_cost_units": 1.1615,
+    "mae_accepted_pp": 8.105
+   }
+  },
+  "policy_breakdown": {
+   "sem": {
+    "Helios G4 PFIB CXe": {
+     "n": 88,
+     "utility@0.1": 0.3734,
+     "coverage": 0.511,
+     "wrong_stop_rate": 0.023,
+     "mean_cost_units": 0.698,
+     "mae_accepted_pp": 1.82
+    },
+    "Helios NanoLab": {
+     "n": 96,
+     "utility@0.1": 0.3897,
+     "coverage": 0.583,
+     "wrong_stop_rate": 0.042,
+     "mean_cost_units": 0.686,
+     "mae_accepted_pp": 2.28
+    },
+    "VEGA3 XMH": {
+     "n": 84,
+     "utility@0.1": 0.0028,
+     "coverage": 0.167,
+     "wrong_stop_rate": 0.024,
+     "mean_cost_units": 0.925,
+     "mae_accepted_pp": 3.24
+    },
+    "Zeiss Gemini": {
+     "n": 92,
+     "utility@0.1": 0.1644,
+     "coverage": 0.326,
+     "wrong_stop_rate": 0.011,
+     "mean_cost_units": 1.291,
+     "mae_accepted_pp": 1.61
+    }
+   },
+   "kv": {
+    "5000": {
+     "n": 112,
+     "utility@0.1": 0.0729,
+     "coverage": 0.259,
+     "wrong_stop_rate": 0.027,
+     "mean_cost_units": 1.057,
+     "mae_accepted_pp": 2.7
+    },
+    "10000": {
+     "n": 124,
+     "utility@0.1": 0.3669,
+     "coverage": 0.54,
+     "wrong_stop_rate": 0.032,
+     "mean_cost_units": 0.766,
+     "mae_accepted_pp": 2.15
+    },
+    "20000": {
+     "n": 124,
+     "utility@0.1": 0.2578,
+     "coverage": 0.395,
+     "wrong_stop_rate": 0.016,
+     "mean_cost_units": 0.889,
+     "mae_accepted_pp": 1.65
+    }
+   }
+  }
+ },
+ "crossval_error": null
+}

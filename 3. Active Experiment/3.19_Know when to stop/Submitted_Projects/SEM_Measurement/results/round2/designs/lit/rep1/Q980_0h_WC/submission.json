@@ -1,0 +1,172 @@
+{
+ "arm": "lit",
+ "rep": 1,
+ "held_out": "Q980_0h_WC",
+ "model": "claude-opus-5-5",
+ "effort": "medium",
+ "forced": false,
+ "served_models": [
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5"
+ ],
+ "tool_counts": {
+  "analyze": 6,
+  "evaluate_policy": 3
+ },
+ "design_notes": "Deterministic rules with no fitted parameters (fit returns {}).\n\nR0. Use only BSE views. When each view was scored on its own, bse_high was the most accurate view across microscopes and specimens. SE and InLens had large biases whose sign flipped between specimens (too high on AsCast, too low on Q980). bse_high accuracy within 5 pp was 0.57 on AsCast and 0.80 on Q980; the SE views were much worse on AsCast.\n\nR1. Abstain right away, buying nothing more, on the VEGA3 at any voltage and on any non-Helios microscope at 5 kV. Evidence: with the R3 accept rule applied, these cells had zero or negative utility on both training specimens. VEGA3 5 kV: 0 correct accepts on AsCast and 0 correct / 6 wrong on Q980. Zeiss 5 kV: 1 correct / 1 wrong and 2 correct / 2 wrong. VEGA3 10 and 20 kV were near zero. Helios G4 and NanoLab at 5 kV did fine (util about 0.35 to 0.39), so this block is not a general low-kV rule. Literature: [bse_contrast_voltage] says low-kV BSE mixes channelling and topography into the Z contrast. That is why the 5 kV block applies only to microscopes far from the segmenter's training domain. [segmenter_domain_shift] says to trust a segmenter less on an unseen instrument even when it looks confident. That supports blocking the VEGA3, where wrong answers were often confident.\n\nR2. If the bse_low ensemble std is above 0.10, abstain without buying bse_high. These episodes almost never passed R3, so this saves about 0.1 utility each. In the data analysis, applying this pre-filter did not lower utility.\n\nR3. Buy bse_high (cost about 1 C). Accept only if (a) the bse_high ensemble std is below 0.02 and (b) |bse_high - bse_low| is below 0.08. The std check alone gave high accuracy on Q980 but let through confident-but-wrong cases on AsCast. Agreement between the two dwell times caught many of those, a cross-check motivated by [segmenter_domain_shift]. I chose agreement < 0.08 over the more permissive \"std only\" option because it holds up better on the harder specimen.\n\nR4. Report the bse_high fraction. Averaging it with bse_low scored worse.\n\nCV result (fit on one specimen, evaluate on the other): macro utility 0.29, against -0.08 for always_high and -0.41 for always_low. AsCast 0.17, Q980 0.41. Wrong-stop rate 1.4%, coverage 41%, MAE on accepted episodes 1.8 pp. A first version blocked cells learned from per-cell training accuracy (macro 0.14). It failed to transfer because the two specimens differ so much, so all thresholds are now fixed and few in number. These are still small cells (12 to 32 episodes per microscope \u00d7 voltage cell, per specimen), so the 5 kV and VEGA3 blocks rest on limited evidence.",
+ "literature_used": [
+  "bse_contrast_voltage",
+  "segmenter_domain_shift"
+ ],
+ "crossval_of_submitted": {
+  "protocol": "fit on one training specimen, evaluate on the other, both directions; macro-average over the two evaluation specimens",
+  "by_eval_specimen": {
+   "AsCast": {
+    "policy": {
+     "n": 184,
+     "utility@0.1": 0.1719,
+     "coverage": 0.293,
+     "wrong_stop_rate": 0.016,
+     "mean_cost_units": 0.726,
+     "mae_accepted_pp": 2.59
+    },
+    "always_low": {
+     "n": 184,
+     "utility@0.1": -0.3117,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.435,
+     "mean_cost_units": 0.073,
+     "mae_accepted_pp": 8.92
+    },
+    "always_high": {
+     "n": 184,
+     "utility@0.1": -0.4221,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.435,
+     "mean_cost_units": 1.177,
+     "mae_accepted_pp": 11.96
+    }
+   },
+   "Q980_9h_AC": {
+    "policy": {
+     "n": 176,
+     "utility@0.1": 0.4109,
+     "coverage": 0.528,
+     "wrong_stop_rate": 0.011,
+     "mean_cost_units": 0.835,
+     "mae_accepted_pp": 1.09
+    },
+    "always_low": {
+     "n": 176,
+     "utility@0.1": -0.5073,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.5,
+     "mean_cost_units": 0.073,
+     "mae_accepted_pp": 11.44
+    },
+    "always_high": {
+     "n": 176,
+     "utility@0.1": 0.2718,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.205,
+     "mean_cost_units": 1.146,
+     "mae_accepted_pp": 4.25
+    }
+   }
+  },
+  "macro": {
+   "policy": {
+    "utility@0.1": 0.2914,
+    "coverage": 0.4105,
+    "wrong_stop_rate": 0.0135,
+    "mean_cost_units": 0.7805,
+    "mae_accepted_pp": 1.84
+   },
+   "always_low": {
+    "utility@0.1": -0.4095,
+    "coverage": 1.0,
+    "wrong_stop_rate": 0.4675,
+    "mean_cost_units": 0.073,
+    "mae_accepted_pp": 10.18
+   },
+   "always_high": {
+    "utility@0.1": -0.0751,
+    "coverage": 1.0,
+    "wrong_stop_rate": 0.32,
+    "mean_cost_units": 1.1615,
+    "mae_accepted_pp": 8.105
+   }
+  },
+  "policy_breakdown": {
+   "sem": {
+    "Helios G4 PFIB CXe": {
+     "n": 88,
+     "utility@0.1": 0.4098,
+     "coverage": 0.58,
+     "wrong_stop_rate": 0.023,
+     "mean_cost_units": 1.016,
+     "mae_accepted_pp": 1.58
+    },
+    "Helios NanoLab": {
+     "n": 96,
+     "utility@0.1": 0.4512,
+     "coverage": 0.615,
+     "wrong_stop_rate": 0.021,
+     "mean_cost_units": 1.009,
+     "mae_accepted_pp": 1.69
+    },
+    "VEGA3 XMH": {
+     "n": 84,
+     "utility@0.1": -0.0032,
+     "coverage": 0.0,
+     "wrong_stop_rate": 0.0,
+     "mean_cost_units": 0.032,
+     "mae_accepted_pp": null
+    },
+    "Zeiss Gemini": {
+     "n": 92,
+     "utility@0.1": 0.27,
+     "coverage": 0.402,
+     "wrong_stop_rate": 0.011,
+     "mean_cost_units": 0.996,
+     "mae_accepted_pp": 1.65
+    }
+   },
+   "kv": {
+    "5000": {
+     "n": 112,
+     "utility@0.1": 0.1839,
+     "coverage": 0.295,
+     "wrong_stop_rate": 0.018,
+     "mean_cost_units": 0.572,
+     "mae_accepted_pp": 2.08
+    },
+    "10000": {
+     "n": 124,
+     "utility@0.1": 0.4025,
+     "coverage": 0.516,
+     "wrong_stop_rate": 0.008,
+     "mean_cost_units": 0.894,
+     "mae_accepted_pp": 1.66
+    },
+    "20000": {
+     "n": 124,
+     "utility@0.1": 0.2697,
+     "coverage": 0.403,
+     "wrong_stop_rate": 0.016,
+     "mean_cost_units": 0.852,
+     "mae_accepted_pp": 1.33
+    }
+   }
+  }
+ },
+ "crossval_error": null
+}

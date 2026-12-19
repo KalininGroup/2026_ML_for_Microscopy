@@ -1,0 +1,107 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage[margin=0.43in,top=0.35in,bottom=0.35in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage[font=footnotesize,labelfont=bf,skip=2pt,hypcap=false]{caption}
+\usepackage[hidelinks]{hyperref}
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{2pt}
+\setlist[itemize]{leftmargin=1.15em,itemsep=1pt,topsep=1.5pt,parsep=0pt}
+\setlist[enumerate]{leftmargin=1.25em,itemsep=1pt,topsep=1.5pt,parsep=0pt}
+\titlespacing*{\section}{0pt}{5pt}{2pt}
+\titlespacing*{\subsection}{0pt}{3pt}{1pt}
+\titleformat{\section}{\bfseries\normalsize}{\thesection.}{0.4em}{}
+\titleformat{\subsection}{\bfseries\small}{\thesubsection}{0.4em}{}
+
+\begin{document}
+\fontsize{9pt}{10.6pt}\selectfont
+
+\begin{center}
+{\large\bfseries SE Before High Dwell: Uncertainty-Driven Stopping for SEM Carbide Measurement}\\[2pt]
+{\footnotesize Microscopy Hackathon 3 --- Challenge 3.19 (\textit{Know when to stop}) $\cdot$ Solo Entry $\cdot$ Dataset: HCCI SEM Subset (Zenodo 21931379, CC BY 4.0)}
+\end{center}
+\vspace{-4pt}
+\hrule
+\vspace{3pt}
+
+\section{Why Intensity Thresholds Fail on HCCI SEM}
+Carbide contrast in high-chromium cast iron (HCCI) varies sharply across detector modes and etching states. Inspection of the 12 public regions of interest (3 specimens $\times$ 4 views) reveals two physical failure modes compounded by a steep acquisition-cost asymmetry:
+\begin{itemize}
+  \item \textbf{Contrast polarity inversion (\texttt{AsCast\_Detail\_Nital}, GT 62.05\%):} Carbide interiors in BSE match matrix brightness, leaving only a dark etched boundary trench. Otsu predicts $\approx$11\% on both \texttt{bse\_low} ($-51.05$~pp error, IoU 0.13) and \texttt{bse\_high} ($-51.37$~pp at 33$\times$ dwell). Low-dwell secondary electrons (\texttt{se\_low}, 0.3~$\mu$s) restore topographic relief and drop Otsu error to $-3.71$~pp (IoU 0.589).
+  \item \textbf{Rough etched matrix (\texttt{Q980\_0h\_WC}, \texttt{Q980\_9h\_AC}):} Eutectic carbides form smooth islands, whereas the etched matrix has fine precipitates and dark pores that global gray-level thresholds over-segment by $+12$ to $+36$~pp.
+  \item \textbf{Acquisition cost asymmetry:} Under the starter \texttt{Replay} cost proxy ($\text{dwell\_us} \times \text{pixels}$), \texttt{bse\_low} and \texttt{se\_low} cost $0.42\text{M}$ each ($0.3\text{--}0.5~\mu\text{s}$), while \texttt{bse\_high} costs $10.49\text{M}$ ($10~\mu\text{s}$, 20--33$\times$ higher). Requesting \texttt{se\_low} before \texttt{bse\_high} supplies complementary contrast at $\approx 13\times$ lower cost than \texttt{bse\_low + bse\_high}.
+\end{itemize}
+
+\section{Method}
+\textbf{Per-image features and linear segmentation.} Each SEM view is downsampled $2\times$ ($512{\times}512$) and mapped to 32 per-image features: multi-scale Gaussian intensities ($\sigma{=}1,4,10,24$), image-wise CDF quantiles, Difference-of-Gaussians, shot-noise-corrected local standard deviations ($\sigma{=}2,5,12$ via Laplacian MAD), gradient magnitudes/quantiles, disk morphological closing/opening/top-hat/gradient ($r{=}5,14$), and Laplacian-of-Gaussian ($\sigma{=}2,6,14$). Multi-view stages add 5 BSE--SE cross-detector channels. Pixel probabilities come from L2-regularized logistic regression ($\alpha{=}20.0$, standardized features, \textbf{fixed Bayes threshold $0.50$}) with morphological cleanup ($\text{min\_area}{=}400$, $\text{hole\_area}{=}800$). In 3-fold Leave-One-Specimen-Out (LOSO) ablations (\texttt{bse\_low+se\_low} / \texttt{+bse\_high} MAE), fixed-0.50 \texttt{logreg} (\textbf{11.47 / 10.51~pp}) beat inner-CV threshold tuning (12.30 / 12.12~pp), \texttt{HistGradientBoosting} (14.84 / 12.95~pp), and a \texttt{logreg+hgb} ensemble (13.09 / 11.29~pp).
+
+\textbf{Uncertainty and sequential \texttt{Replay} controller.} Each training fold fits two single-specimen sub-models ($M_{\text{specA}}, M_{\text{specB}}$) inside each training fold. On a test ROI, Stage-1 risk combines boundary ambiguity ($r_{\text{band}} = 50\,P(0.30 < p < 0.70)$), inter-specimen spread ($r_{\text{epi}} = 100\,\mathrm{std}[f(M_A), f(M_B)]$), and trench geometry ($r_{\text{trench}} = \max(0, (\text{perim}/\text{area}-0.10)\cdot 150)$) as $R_1 = \sqrt{r_{\text{band}}^2 + r_{\text{epi}}^2 + r_{\text{trench}}^2}$. Stages 2 and 3 evaluate $R_k = \sqrt{r_{\text{band}}^2 + r_{\text{epi}}^2}$ on the fused predictor. Cross-detector disagreement ($\Delta_{\text{det}} = 100|f_{\text{bse}}-f_{\text{se}}|$) is kept out of $R_2$---including it lowered Stage-2 Spearman $\rho$ from $+0.68$ to $+0.24$---and used as a Stage $2{\rightarrow}3$ conflict guard: acquire \texttt{bse\_low}; accept if $R_1{\le}5.0$~pp; else acquire \texttt{se\_low} and accept if $R_2{\le}5.0$~pp; if $\Delta_{\text{det}} > 20$~pp abstain without spending $10.5\text{M}$ on \texttt{bse\_high}; else acquire \texttt{bse\_high} and accept if $R_3 \le \tau_{\text{abstain}}$ ($5.0$ or $6.5$~pp); otherwise abstain.
+
+\begin{center}
+\vspace{2pt}
+\scriptsize
+\setlength{\tabcolsep}{4.6pt}
+\renewcommand{\arraystretch}{1.03}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+\textbf{Policy / Method (3-Fold LOSO via \texttt{Replay}, $\text{tol}{=}5.0$~pp)} & \textbf{Cov.} & \textbf{Cost (M)} & \textbf{MAE (pp)} & \textbf{IoU} & \textbf{Wrong-Stop (Acc / All)} \\
+\midrule
+\texttt{starter\_training\_mean} & 1.00 & 0.42 & 14.26 & --- & 1.00 / 1.00 \\
+\texttt{starter\_otsu\_low} & 1.00 & 0.42 & 15.67 & 0.480 & 0.75 / 0.75 \\
+\texttt{starter\_otsu\_qgate} (50\% upgrade) & 1.00 & 5.66 & 15.09 & 0.525 & 0.75 / 0.75 \\
+\texttt{starter\_otsu\_qgate\_abstain} & 0.33 & 5.66 & 35.33 & 0.297 & 1.00 / 0.33 \\
+\texttt{starter\_otsu\_high} & 1.00 & 10.91 & 14.41 & 0.566 & 0.67 / 0.67 \\
+\midrule
+\texttt{ours\_bse\_low} / \texttt{ours\_se\_low} (single low-dwell) & 1.00 & 0.42 & 16.15 / 11.88 & 0.576 / 0.437 & 0.83 / 0.67 \\
+\texttt{ours\_low\_fused} (\texttt{bse\_low+se\_low}) & 1.00 & 0.84 & 11.47 & 0.633 & 0.50 / 0.50 \\
+\texttt{ours\_high\_fused} (\texttt{+bse\_high}) & 1.00 & 11.32 & 10.51 & 0.651 & 0.42 / 0.42 \\
+\midrule
+\texttt{seq\_low\_dwell\_strict} ($\tau{=}5.0$~pp) & 0.33 & \textbf{0.80} & \textbf{3.12} & \textbf{0.856} & \textbf{0.00 / 0.00} \\
+\texttt{seq\_low\_dwell\_abstain} ($\tau{=}6.5$~pp) & \textbf{0.58} & \textbf{0.80} & \textbf{3.64} & \textbf{0.818} & 0.12 / 0.08 \\
+\texttt{seq\_full\_strict} ($\tau{=}5.0$~pp, guard${=}20$) & 0.42 & 6.91 & \textbf{2.91} & 0.840 & \textbf{0.00 / 0.00} \\
+\texttt{seq\_full\_abstain} ($\tau{=}6.5$~pp, guard${=}20$ / noguard) & 0.50 & 6.91 / 7.79 & 3.40 & 0.817 & 0.17 / 0.08 \\
+\bottomrule
+\end{tabular}
+\par\vspace{2pt}
+{\footnotesize Table 1: 3-fold LOSO comparison. 20-seed 50\% equal-budget random upgrades ($5.66\text{M}$): Otsu $14.97{\pm}0.56$~pp (IoU 0.532), \texttt{logreg} $15.30{\pm}0.66$~pp (IoU 0.593).}
+\end{center}
+
+\begin{center}
+\vspace{1pt}
+\includegraphics[width=0.98\textwidth,height=2.22in,keepaspectratio]{figures/fig1_error_cost_pareto.png}
+\captionof{figure}{Measurement error (left) and segmentation IoU (right) versus mean acquisition cost proxy (log scale), benchmarked against starter controls and 20-seed equal-budget random upgrade bands.}
+\end{center}
+
+\newpage
+
+\section{3-Fold LOSO Results and Decision Traces}
+\begin{itemize}
+  \item \textbf{Error--cost--coverage trade-off (Fig.~1):} At full coverage, fusing \texttt{bse\_low+se\_low} lowers MAE from 16.15 to 11.47~pp (IoU 0.633) for $0.84\text{M}$, outperforming \texttt{training\_mean} (14.26~pp), \texttt{starter\_otsu\_high} (14.41~pp at $10.91\text{M}$), and 20-seed random upgrades at $5.66\text{M}$. With selective abstention at matching 33\% coverage, \texttt{seq\_low\_dwell\_strict} reaches \textbf{3.12~pp MAE}, \textbf{0.856 IoU}, and \textbf{0\% wrong stops} at $0.80\text{M}$ (7.1$\times$ cheaper and 11.3$\times$ lower MAE than \texttt{starter\_otsu\_qgate\_abstain}). Raising $\tau_{\text{abstain}}$ to 6.5~pp covers 58\% of ROIs (7/12) at 3.64~pp MAE (IoU 0.818, 1 wrong stop).
+  \item \textbf{Risk ranking across stages (Fig.~2):} The starter \texttt{QualityGate} score is negatively correlated with true held-out error (Spearman $\rho{=}{-}0.68, p{=}0.015$). Our score reverses this to $\rho{=}{+}0.64$ ($p{=}0.026$) at Stage~1, $+0.68$ ($p{=}0.015$) at Stage~2, $+0.88$ ($p{=}0.0002$) at Stage~3, and $+0.72$ ($p{=}0.008$) along the 3-stage policy.
+  \item \textbf{Representative ROI trajectories (Fig.~3):} Case~1 (\texttt{Q980\_0h\_WC\_Detail\_Vilella}) stops at \texttt{bse\_low} ($R_1{=}5.0\text{ pp}$, error 3.5~pp, IoU 0.91, cost $0.52\text{M}$, 96\% savings vs high dwell). Case~2 (\texttt{Q980\_9h\_AC\_Detail\_Nital}) requests cheap \texttt{se\_low}, cutting error from 9.2 to 1.5~pp (IoU 0.92, $0.63\text{M}$). Case~3 (\texttt{AsCast\_Detail\_Nital}) triggers the BSE/SE conflict guard ($\Delta_{\text{det}}{=}33.4$~pp) and abstains at $0.63\text{M}$, saving $10.5\text{M}$ (cutting 3-stage mean cost from 7.79M to 6.91M). Case~4 (\texttt{AsCast\_Overview\_Nital}) escalates to \texttt{bse\_high} ($11.11\text{M}$) and still abstains ($R_3{=}12.7\text{ pp}{>}6.5\text{ pp}$) instead of accepting a 19.4~pp error.
+\end{itemize}
+
+\begin{center}
+\vspace{1pt}
+\includegraphics[width=0.95\textwidth,height=2.00in,keepaspectratio]{figures/fig2_risk_coverage.png}
+\captionof{figure}{Selective risk--coverage curves: conditional MAE (left) and wrong-stop rate above 5~pp among accepted ROIs (right), with Spearman rank correlation $\rho$ across all 12 held-out ROIs.}
+\end{center}
+
+\begin{center}
+\vspace{1pt}
+\includegraphics[width=0.90\textwidth,height=3.35in,keepaspectratio]{figures/fig3_decision_traces.png}
+\captionof{figure}{Four held-out controller trajectories: early low-dwell acceptance (row 1), \texttt{se\_low} fusion rescue (row 2), BSE/SE polarity-conflict abstention before \texttt{bse\_high} (row 3), and high-dwell escalation followed by abstention (row 4).}
+\end{center}
+
+\section{Pre-Kickoff Disclosure and Attribution}
+When \texttt{AsCast} is held out, both training specimens (\texttt{Q980\_0h\_WC}, \texttt{Q980\_9h\_AC}) exhibit dark-carbide BSE contrast, so the controller abstains on polarity-inverted \texttt{AsCast} regions at $\tau_{\text{abstain}} \le 6.5$~pp rather than issuing high-error estimates. \textbf{Pre-kickoff disclosure:} Before kickoff (Dec~15, 10:00~AM~EST), I set up the environment, reproduced the starter baselines, diagnosed the failure modes, and drafted an initial feature-segmentation prototype; during the official window (Dec~15--17~EST), I completed the backbone and threshold ablations, uncertainty score, conflict-guarded sequential policy, 20-seed comparisons, unit tests (30/30 passing, 0 warnings), figures, and documentation. Code extends \texttt{DL4EM/michack3-reliable-sem} under MIT; dataset is CC~BY~4.0 (Bachmann, Stiefel, M\"uller, \& M\"ucklich, 2026, Zenodo \href{https://doi.org/10.5281/zenodo.21931379}{10.5281/zenodo.21931379}).
+
+\end{document}

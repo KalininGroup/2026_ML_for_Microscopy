@@ -1,0 +1,10 @@
+# Ronda 3 — @SaulCr0c0: notebook final, Colab limpio y cifras corregidas
+**Entrega:** jueves 17 dic **17:30 (Bolivia)**. **Dónde:** `archive/contributions/SaulCr0c0/ronda3/`. Todo en inglés (notebook, README, figuras). No cambies el método ni ejecutes evaluaciones; no toques `benchmark/` salvo para leer. Si algo no cuadra, **no lo corrijas tú**: anótalo en `NOTAS.md` y avísanos.
+## Fuente de verdad
+`submission/FROZEN_NUMBERS.md` (tabla única de cifras, estado confirmatorio/exploratorio y frases vetadas). Toda cifra del notebook, de las figuras y del README tiene que estar ahí. Si el notebook dice otra cosa, gana la tabla.
+## Qué hacer
+1. **Actualizar tu notebook** con las cifras congeladas y estas correcciones: promedio oficial por muestra de la política de 3 decisiones (13,46 y 75,0 %, además del agrupado 14,34); coste de la vista cara 10,49 M sola / 10,91 M con la barata (≈25×); medianas (no medias) en la física; 37,9 % en lugar de 37,8 %; separar siempre «prueba apartada (confirmatoria)» de «banco interno / 277 imágenes / teselas (exploratorio)».
+2. **Añadir una sección «Exploratory findings»** que lea los CSV ya guardados (sin ejecutar nada pesado): N1 contra B en las 277 imágenes por kV (`benchmark/results/robustez_n1/filas.csv`, `robustez/filas.csv`) y el techo / los oráculos de 136 pares (cifras 15 y 16 de la tabla; el script de apoyo es `benchmark/autonomy_hc_ha.py`). Cada figura con ejes, unidades y la etiqueta *exploratory*.
+3. **Colab limpio:** abre un runtime nuevo, ejecuta «Run all» **sin tocar nada** y apunta el tiempo y cualquier error. La primera celda debe clonar el repo en una variable `REF` (por ahora `main`; el día de la entrega será la etiqueta `v1.0-submission`: deja `REF` fácil de cambiar). Añade la insignia «Open in Colab» al README del notebook.
+4. **Reproducibilidad:** versiones fijadas en `requirements.txt`, semillas, rutas relativas, y una línea que diga cuánto tarda y qué se espera ver al final.
+5. **Notas** (`NOTAS.md`): qué hiciste · qué funciona · qué falla · qué falta · qué IA usaste y para qué.

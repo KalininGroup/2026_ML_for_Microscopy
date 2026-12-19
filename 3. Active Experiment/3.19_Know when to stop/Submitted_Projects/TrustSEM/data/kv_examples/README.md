@@ -1,0 +1,3 @@
+# kV examples (BSE at 5, 10 and 20 kV)
+For each specimen (AsCast, Q980_0h_WC, Q980_9h_AC): the same kind of image (Helios G4 PFIB CXe, Detail, Vilella etch, 5000x, high dwell, BSE) at 5, 10 and 20 kV, centre-cropped to 1024x1024, plus the expert carbide mask (`*_expert_mask.png`, white = carbide). Provenance (dataset ids and acquisition settings) in `INDEX.csv`.
+Images are different acquisitions of the same fields, not independent samples. Source: HCCI SEM dataset v1 (Zenodo 10.5281/zenodo.21931379), Bachmann, Stiefel, Mueller and Muecklich, CC BY 4.0. Use for visual, exploratory comparison only.

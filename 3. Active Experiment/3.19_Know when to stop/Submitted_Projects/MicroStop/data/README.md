@@ -1,0 +1,8 @@
+# Data
+**Source:** Bachmann, B.-I., Stiefel, M., Müller, M., & Mücklich, F. T. (2026). *A Systematically Designed Open-Access SEM Dataset and Robustness Benchmark for Machine Learning-Based Microstructure Segmentation: A High-Chromium Cast Iron Case Study* [Dataset]. Zenodo. https://doi.org/10.5281/zenodo.21931379. License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+The included `hcci_processed.zip` is a derived compact subset of the HCCI dataset: 12 registered ROIs × four recorded acquisition views, corresponding binary eutectic-carbide masks and acquisition metadata. The organizer starter selects/crops these images to 1024×1024. Original intensities and labels were stored as NumPy arrays. The compact archive is included for reproducibility (as 13 lossless chunks under `compact_parts/` in GitHub; run `python data/assemble_compact.py` from the repository root to reassemble and checksum-verify the original ZIP); its contents and the included micrograph figures remain under CC BY 4.0. Cyan overlays are derived visualizations, not additional expert annotations.
+
+For extended reproduction, separately download the 4.3 GB full archive from [Zenodo](https://zenodo.org/records/21931379). Place the original archive at `data/HCCI Dataset .zip` or point MICROSTOP_FULL at the file or containing directory. Expected original MD5: `ecd4e3bf92ebdf75b201f2ebd1b3e7ee`. The notebook verifies alignment and limits auxiliary images to training specimens; it does not expose additional held-out test acquisitions. Full archive is intentionally omitted from Git.
+
+Compact archive SHA-256: `c88b4342a12e29f1fb19c84bee20751cbafe9c5686658be5e4026b5ae1039258`.

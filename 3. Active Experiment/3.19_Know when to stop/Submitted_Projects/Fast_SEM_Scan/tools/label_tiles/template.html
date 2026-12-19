@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<!--
+  TEMPLATE for the P3 carbide-labelling page. Do not send this file: run
+  `python scripts/make_label_tiles.py`, which embeds the image tiles and writes index.html.
+  Plain HTML + JS + canvas; no external libraries, no network requests.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carbide labelling (P3 human benchmark)</title>
+<style>
+  :root { --accent: #a3146f; --line: #d4d4d4; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #222; background: #f2f2f2; }
+  header { background: #fff; border-bottom: 1px solid var(--line); padding: 8px 16px; }
+  h1 { font-size: 18px; margin: 2px 0 6px; }
+  details > summary { cursor: pointer; font-weight: 600; }
+  #instr ol { margin: 6px 0 4px; padding-left: 22px; max-width: 1100px; }
+  #instr li { margin: 2px 0; }
+  .rule { margin: 4px 0; color: #444; max-width: 1100px; font-size: 13px; }
+  main { display: flex; gap: 16px; padding: 12px 16px; align-items: flex-start; }
+  #panel { width: 310px; flex: none; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px 10px; }
+  #panel h2 { font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: #666; margin: 10px 0 4px; }
+  #panel h2:first-child { margin-top: 2px; }
+  .row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  button { font: inherit; padding: 3px 8px; border: 1px solid #b5b5b5; background: #f7f7f7; border-radius: 4px; cursor: pointer; }
+  button:hover { background: #ececec; }
+  button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #tiles { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; }
+  #tiles button { padding: 3px 0; font-size: 13px; }
+  #tiles button.done { border-color: #2f7d32; }
+  #tiles button.done:not(.on) { background: #e3f1e3; }
+  input[type=text] { font: inherit; width: 100%; padding: 4px 6px; border: 1px solid #b5b5b5; border-radius: 4px; }
+  input[type=range] { width: 150px; vertical-align: middle; }
+  label { user-select: none; }
+  #name.missing { border-color: #c00; background: #fff4f4; }
+  #progress, #frac, #tinfo, #ttime { font-size: 13px; }
+  #msg { min-height: 1.4em; font-size: 13px; margin-top: 6px; }
+  #saved { font-size: 12px; color: #555; }
+  .warn { color: #b00000 !important; font-weight: 600; }
+  #export { background: #1f5fa8; border-color: #1f5fa8; color: #fff; font-weight: 600; padding: 5px 12px; }
+  #export:hover { background: #184c86; }
+  #help { font-size: 12px; color: #444; margin: 0; padding-left: 16px; }
+  #help li { margin: 1px 0; }
+  kbd { font: 11px/1 ui-monospace, Consolas, monospace; border: 1px solid #bbb; border-bottom-width: 2px; border-radius: 3px; padding: 1px 4px; background: #fafafa; }
+  #stage { flex: 1; min-width: 0; }
+  #tinfo { margin: 0 0 6px; }
+  #wrap { position: relative; border: 1px solid #555; background: #000; touch-action: none; user-select: none; cursor: none; }
+  #wrap.fill { cursor: crosshair; }
+  #wrap canvas { position: absolute; left: 0; top: 0; display: block; }
+  #img, #ov { image-rendering: crisp-edges; image-rendering: pixelated; }
+  #cur { pointer-events: none; }
+  #nojs { color: #b00000; font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Eutectic-carbide labelling: P3 human benchmark</h1>
+  <details id="instr" open>
+    <summary>Instructions (please read once; click to collapse)</summary>
+    <ol>
+      <li><b>Task.</b> In each 256 &times; 256 px tile, paint every <b>eutectic carbide</b>: the large primary carbides.
+        Do <b>not</b> paint the small secondary carbide particles inside the matrix of the heat-treated specimens,
+        and do not paint pores, scratches, polishing marks or dirt. A carbide cut by the tile border: paint the part inside the tile.
+        A tile may be mostly carbide, partly carbide, or have none; if it has none, mark it done with nothing painted.</li>
+      <li><b>Views.</b> Each tile was recorded four ways (keys <kbd>1</kbd>&ndash;<kbd>4</kbd>): BSE and SE, each at low and high dwell.
+        BSE and SE look different; switch views as often as you like to decide what is carbide and where its edges are.
+        There is one mask per tile, shared by all four views (the views are aligned to within a few pixels, not perfectly).</li>
+      <li><b>Order and time.</b> Work through the tiles in order (T01, T02, ...) as far as time allows; please do <b>at least 6</b> of the 12.
+        Budget roughly <b>10 minutes per tile</b>. Tick <i>Tile done</i> when you finish one.</li>
+      <li><b>Independence.</b> Label from these images alone: do not look at the dataset's reference masks, model outputs or another
+        annotator's labels while you work, and don't compare notes until everyone has exported.</li>
+      <li><b>Saving and sending.</b> Your work autosaves in this browser, so a refresh loses nothing. When finished, type your name and press
+        <b>Export labels</b>; send the downloaded <code>.json</code> file back by email.</li>
+    </ol>
+    <p class="rule"><b>Tile rule (fixed in advance):</b> {{TILE_RULE}}</p>
+  </details>
+  <noscript><p id="nojs">This page needs JavaScript enabled.</p></noscript>
+</header>
+<main>
+  <aside id="panel">
+    <h2>Annotator</h2>
+    <input type="text" id="name" placeholder="Your name (required for export)" autocomplete="off" spellcheck="false">
+
+    <h2>Tiles (label in order)</h2>
+    <div id="tiles"></div>
+    <div id="progress"></div>
+    <div class="row" style="margin-top:4px">
+      <label><input type="checkbox" id="done"> Tile done</label>
+      <button id="donenext" title="Mark this tile done and open the next one">Done &rarr; next tile</button>
+    </div>
+
+    <h2>View</h2>
+    <div class="row" id="views"></div>
+
+    <h2>Zoom</h2>
+    <div class="row" id="zooms"></div>
+
+    <h2>Tool</h2>
+    <div class="row">
+      <button id="t_brush" data-tool="brush">Brush</button>
+      <button id="t_eraser" data-tool="eraser">Eraser</button>
+      <button id="t_fill" data-tool="fill">Fill</button>
+    </div>
+    <div class="row" style="margin-top:4px">
+      <label for="size">Size</label>
+      <input type="range" id="size" min="1" max="64" step="1">
+      <span id="sizev"></span>
+    </div>
+
+    <h2>Overlay</h2>
+    <div class="row">
+      <label for="opacity">Opacity</label>
+      <input type="range" id="opacity" min="0" max="100" step="5">
+      <span id="opv"></span>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="hide"> Hide (<kbd>H</kbd>)</label>
+      <label><input type="checkbox" id="outline"> Outline only (<kbd>O</kbd>)</label>
+    </div>
+
+    <h2>Edit</h2>
+    <div class="row">
+      <button id="undo">Undo</button>
+      <button id="redo">Redo</button>
+      <button id="clear" title="Empty this tile's mask (can be undone)">Clear tile</button>
+    </div>
+    <div id="frac"></div>
+    <div id="ttime"></div>
+
+    <h2>Save</h2>
+    <div class="row">
+      <button id="export">Export labels</button>
+      <button id="importbtn" title="Restore labels from a JSON file exported earlier from this page">Load export&hellip;</button>
+      <input type="file" id="importfile" accept=".json,application/json" style="display:none">
+    </div>
+    <div id="saved"></div>
+    <div id="msg"></div>
+
+    <h2>Keys and mouse</h2>
+    <ul id="help">
+      <li>Left-drag paints (eraser tool: erases); right-drag always erases</li>
+      <li><kbd>B</kbd> brush, <kbd>E</kbd> eraser, <kbd>F</kbd> fill: click inside a closed outline to fill it; <kbd>Shift</kbd>+click or right-click empties a painted region</li>
+      <li><kbd>[</kbd> <kbd>]</kbd> brush size, <kbd>1</kbd>&ndash;<kbd>4</kbd> view, <kbd>Z</kbd> zoom</li>
+      <li><kbd>H</kbd> hide overlay, <kbd>O</kbd> outline only</li>
+      <li><kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Ctrl</kbd>+<kbd>Y</kbd> or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> redo</li>
+    </ul>
+  </aside>
+  <section id="stage">
+    <div id="tinfo"></div>
+    <div id="wrap">
+      <canvas id="img"></canvas>
+      <canvas id="ov"></canvas>
+      <canvas id="cur"></canvas>
+    </div>
+  </section>
+</main>
+<script>
+var TILESET = /*__TILESET__*/null;
+
+// BEGIN CODEC
+// Mask encoding shared with scripts/compare_labels.py (keep both in step).
+//   mask_encoding "rle-rowmajor-start0": the tile_size x tile_size binary mask
+//   (1 = eutectic carbide) is flattened row by row (row 0 first, left to right within a
+//   row) and stored as a list of run lengths alternating 0-runs and 1-runs, starting with
+//   a 0-run (length 0 if the first pixel is 1). The runs sum to tile_size * tile_size.
+// buildExport() makes the object the Export button downloads (format michack3-label-tiles/v1).
+var CODEC = (function () {
+  'use strict';
+  var FORMAT = 'michack3-label-tiles/v1';
+  var ENCODING = 'rle-rowmajor-start0';
+  var LAYOUT = 'row-major (row 0 first, left to right); value 1 = eutectic carbide; ' +
+    'run lengths alternate 0-runs and 1-runs starting with a 0-run (may be 0); runs sum to tile_size^2';
+
+  function rleEncode(mask) {
+    var runs = [], cur = 0, n = 0;
+    for (var i = 0; i < mask.length; i++) {
+      var v = mask[i] ? 1 : 0;
+      if (v === cur) { n++; } else { runs.push(n); cur = v; n = 1; }
+    }
+    runs.push(n);
+    return runs;
+  }
+
+  function rleDecode(runs, size) {
+    var out = new Uint8Array(size), pos = 0, v = 0;
+    for (var i = 0; i < runs.length; i++) {
+      var len = runs[i];
+      if (typeof len !== 'number' || len < 0 || len !== Math.floor(len) || pos + len > size) {
+        throw new Error('bad run length at index ' + i);
+      }
+      if (v) { out.fill(1, pos, pos + len); }
+      pos += len;
+      v = 1 - v;
+    }
+    if (pos !== size) { throw new Error('runs sum to ' + pos + ', expected ' + size); }
+    return out;
+  }
+
+  function countOnes(mask) {
+    var n = 0;
+    for (var i = 0; i < mask.length; i++) { if (mask[i]) { n++; } }
+    return n;
+  }
+
+  // o = {annotator, exportedAt (ISO string), tileset (TILESET), masks {id: Uint8Array},
+  //      done {id: bool}, activeSeconds {id: number}, viewSeconds {id: {view: number}}}
+  function buildExport(o) {
+    var name = String(o.annotator || '').trim();
+    if (!name) { throw new Error('annotator name is required'); }
+    var ts = o.tileset, size = ts.tile_size * ts.tile_size;
+    var out = {
+      format: FORMAT,
+      annotator: name,
+      exported_at: o.exportedAt,
+      tile_set_id: ts.set_id,
+      tile_rule: ts.tile_rule,
+      tile_size: ts.tile_size,
+      mask_encoding: ENCODING,
+      mask_layout: LAYOUT,
+      tile_ids: [],
+      tiles: {}
+    };
+    ts.tiles.forEach(function (t, k) {
+      var m = o.masks[t.id];
+      if (!m || m.length !== size) { throw new Error('mask for ' + t.id + ' missing or wrong size'); }
+      var ones = countOnes(m);
+      out.tile_ids.push(t.id);
+      out.tiles[t.id] = {
+        roi: t.roi,
+        order: k + 1,
+        window_rows: t.window_rows,
+        window_cols: t.window_cols,
+        done: !!(o.done && o.done[t.id]),
+        labelled_pixels: ones,
+        labelled_fraction: ones / size,
+        active_seconds: (o.activeSeconds && o.activeSeconds[t.id]) || 0,
+        view_seconds: (o.viewSeconds && o.viewSeconds[t.id]) || {},
+        rle: rleEncode(m)
+      };
+    });
+    return out;
+  }
+
+  return { FORMAT: FORMAT, ENCODING: ENCODING, rleEncode: rleEncode, rleDecode: rleDecode,
+           countOnes: countOnes, buildExport: buildExport };
+})();
+// END CODEC
+
+(function () {
+  'use strict';
+  if (!TILESET) { document.body.innerHTML = '<p style="padding:20px">This is the page template. Run scripts/make_label_tiles.py and open index.html.</p>'; return; }
+  var TS = TILESET, T = TS.tile_size, N = T * T, TILES = TS.tiles, VIEWS = TS.views;
+  var KEY = 'michack3_label_tiles_' + TS.set_id;
+  var ZOOMS = [1, 2, 3];
+  var OV_RGB = [255, 0, 170];
+  var IDLE_MS = 60000;
+  var MAX_UNDO = 60;
+  function $(id) { return document.getElementById(id); }
+
+  var st = { tile: 0, view: TS.default_view, zoom: 2, tool: 'brush', size: 8, opacity: 0.45,
+             hidden: false, outline: false, masks: {}, done: {}, active: {}, viewSec: {} };
+  var undoStack = {}, redoStack = {};
+  TILES.forEach(function (t) {
+    st.masks[t.id] = new Uint8Array(N); st.done[t.id] = false; st.active[t.id] = 0; st.viewSec[t.id] = {};
+    undoStack[t.id] = []; redoStack[t.id] = [];
+  });
+  function cur() { return TILES[st.tile]; }
+  function mask() { return st.masks[cur().id]; }
+
+  // ---------- canvases ----------
+  var wrap = $('wrap'), cImg = $('img'), cOv = $('ov'), cCur = $('cur');
+  cImg.width = cImg.height = cOv.width = cOv.height = T;
+  var gImg = cImg.getContext('2d'), gOv = cOv.getContext('2d'), gCur = cCur.getContext('2d');
+  var ovData = gOv.createImageData(T, T);
+
+  var imgs = {};
+  TILES.forEach(function (t) {
+    imgs[t.id] = {};
+    VIEWS.forEach(function (v) {
+      var im = new Image();
+      im.onload = function () { if (cur().id === t.id && st.view === v.key) { drawImage(); } };
+      im.src = t.images[v.key];
+      imgs[t.id][v.key] = im;
+    });
+  });
+
+  function drawImage() {
+    var im = imgs[cur().id][st.view];
+    gImg.imageSmoothingEnabled = false;
+    gImg.clearRect(0, 0, T, T);
+    if (im.complete && im.naturalWidth) { gImg.drawImage(im, 0, 0, T, T); }
+  }
+
+  function renderOverlay() {
+    var m = mask(), d = ovData.data, outline = st.outline, i = 0;
+    for (var y = 0; y < T; y++) {
+      for (var x = 0; x < T; x++, i++) {
+        var on = m[i] === 1;
+        if (on && outline) {
+          on = x === 0 || x === T - 1 || y === 0 || y === T - 1 ||
+               !m[i - 1] || !m[i + 1] || !m[i - T] || !m[i + T];
+        }
+        var j = i * 4;
+        d[j] = OV_RGB[0]; d[j + 1] = OV_RGB[1]; d[j + 2] = OV_RGB[2]; d[j + 3] = on ? 255 : 0;
+      }
+    }
+    gOv.putImageData(ovData, 0, 0);
+  }
+
+  var ovPending = false;
+  function queueOverlay() {
+    if (ovPending) { return; }
+    ovPending = true;
+    requestAnimationFrame(function () { ovPending = false; renderOverlay(); updateFraction(); });
+  }
+
+  function applyZoom() {
+    var px = T * st.zoom, dpr = window.devicePixelRatio || 1;
+    wrap.style.width = wrap.style.height = px + 'px';
+    [cImg, cOv, cCur].forEach(function (c) { c.style.width = c.style.height = px + 'px'; });
+    cCur.width = cCur.height = Math.round(px * dpr);
+    gCur.setTransform(cCur.width / px, 0, 0, cCur.height / px, 0, 0);
+    drawCursor();
+  }
+
+  function applyOverlayStyle() {
+    cOv.style.opacity = String(st.opacity);
+    cOv.style.visibility = st.hidden ? 'hidden' : 'visible';
+  }
+
+  // ---------- brush ----------
+  var pointer = null;
+  function snapCenter(x, y) {
+    if (st.size % 2) { return [Math.floor(x) + 0.5, Math.floor(y) + 0.5]; }
+    return [Math.round(x), Math.round(y)];
+  }
+
+  function drawCursor() {
+    var px = T * st.zoom, z = st.zoom;
+    gCur.clearRect(0, 0, px, px);
+    if (!pointer || st.tool === 'fill') { return; }
+    var c = snapCenter(pointer.x, pointer.y), r = Math.max(st.size / 2 * z, 2);
+    gCur.beginPath();
+    gCur.arc(c[0] * z, c[1] * z, r, 0, 2 * Math.PI);
+    gCur.lineWidth = 2.5; gCur.strokeStyle = 'rgba(0,0,0,0.85)'; gCur.stroke();
+    gCur.lineWidth = 1.2; gCur.strokeStyle = st.tool === 'eraser' ? '#3df0ff' : '#ffffff'; gCur.stroke();
+  }
+
+  var strokeChanged = false;
+  function stamp(px, py, val) {
+    var m = mask(), d = st.size, h = d / 2, r2 = h * h + 1e-6, c = snapCenter(px, py), cx = c[0], cy = c[1];
+    var x0 = Math.max(0, Math.floor(cx - h)), x1 = Math.min(T - 1, Math.ceil(cx + h));
+    var y0 = Math.max(0, Math.floor(cy - h)), y1 = Math.min(T - 1, Math.ceil(cy + h));
+    for (var y = y0; y <= y1; y++) {
+      var dy = y + 0.5 - cy;
+      for (var x = x0; x <= x1; x++) {
+        var dx = x + 0.5 - cx;
+        if (dx * dx + dy * dy <= r2) {
+          var i = y * T + x;
+          if (m[i] !== val) { m[i] = val; strokeChanged = true; }
+        }
+      }
+    }
+  }
+
+  var painting = false, paintVal = 1, last = null, strokeSnap = null;
+  function strokeTo(x, y) {
+    var dx = x - last.x, dy = y - last.y, dist = Math.sqrt(dx * dx + dy * dy);
+    var n = Math.max(1, Math.ceil(dist / Math.max(0.5, st.size / 4)));
+    for (var k = 1; k <= n; k++) { stamp(last.x + dx * k / n, last.y + dy * k / n, paintVal); }
+    last = { x: x, y: y };
+  }
+
+  var fillStack = new Int32Array(N);
+  function floodFill(x, y, val) {
+    var m = mask(), target = 1 - val, start = y * T + x;
+    if (m[start] !== target) { return 0; }
+    var sp = 0, n = 1;
+    m[start] = val; fillStack[sp++] = start;
+    while (sp > 0) {
+      var i = fillStack[--sp], xi = i % T;
+      if (xi > 0 && m[i - 1] === target) { m[i - 1] = val; fillStack[sp++] = i - 1; n++; }
+      if (xi < T - 1 && m[i + 1] === target) { m[i + 1] = val; fillStack[sp++] = i + 1; n++; }
+      if (i >= T && m[i - T] === target) { m[i - T] = val; fillStack[sp++] = i - T; n++; }
+      if (i < N - T && m[i + T] === target) { m[i + T] = val; fillStack[sp++] = i + T; n++; }
+    }
+    return n;
+  }
+
+  // ---------- undo ----------
+  function commitUndo(id, snap) {
+    var u = undoStack[id];
+    u.push(snap);
+    if (u.length > MAX_UNDO) { u.shift(); }
+    redoStack[id] = [];
+  }
+  function undo() {
+    var id = cur().id, u = undoStack[id];
+    if (painting || !u.length) { setMsg('Nothing to undo on this tile.'); return; }
+    redoStack[id].push(st.masks[id]);
+    st.masks[id] = u.pop();
+    changed(); setMsg('Undone.');
+  }
+  function redo() {
+    var id = cur().id, r = redoStack[id];
+    if (painting || !r.length) { setMsg('Nothing to redo on this tile.'); return; }
+    undoStack[id].push(st.masks[id]);
+    st.masks[id] = r.pop();
+    changed(); setMsg('Redone.');
+  }
+
+  function changed() { queueOverlay(); renderTiles(); scheduleSave(); }
+
+  // ---------- pointer ----------
+  var lastInput = Date.now();
+  function noteInput() { lastInput = Date.now(); }
+  function toImg(e) {
+    var r = wrap.getBoundingClientRect();
+    return { x: (e.clientX - r.left) / r.width * T, y: (e.clientY - r.top) / r.height * T };
+  }
+
+  wrap.addEventListener('pointerdown', function (e) {
+    noteInput();
+    if (e.button !== 0 && e.button !== 2) { return; }
+    e.preventDefault();
+    var p = toImg(e);
+    pointer = p;
+    if (st.tool === 'fill') {
+      var xi = Math.floor(p.x), yi = Math.floor(p.y);
+      if (xi < 0 || yi < 0 || xi >= T || yi >= T) { return; }
+      var erase = e.button === 2 || e.shiftKey, snap = mask().slice();
+      var n = floodFill(xi, yi, erase ? 0 : 1);
+      if (!n) { setMsg(erase ? 'Shift/right-click a painted region to empty it.' : 'That pixel is already painted. Click inside an unpainted region.'); return; }
+      commitUndo(cur().id, snap);
+      changed();
+      var pct = 100 * n / N;
+      setMsg((erase ? 'Emptied ' : 'Filled ') + n + ' px (' + pct.toFixed(1) + '% of tile).' +
+        (!erase && pct > 50 ? ' If that leaked outside your outline, press Ctrl+Z.' : ''), !erase && pct > 50);
+      return;
+    }
+    strokeSnap = mask().slice();
+    strokeChanged = false;
+    painting = true;
+    paintVal = (st.tool === 'eraser' || e.button === 2) ? 0 : 1;
+    last = p;
+    stamp(p.x, p.y, paintVal);
+    queueOverlay();
+    try { wrap.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+  });
+  wrap.addEventListener('pointermove', function (e) {
+    noteInput();
+    var p = toImg(e);
+    pointer = p;
+    drawCursor();
+    if (painting) { strokeTo(p.x, p.y); queueOverlay(); }
+  });
+  function endStroke() {
+    if (!painting) { return; }
+    painting = false;
+    if (strokeChanged) { commitUndo(cur().id, strokeSnap); changed(); }
+    strokeSnap = null;
+  }
+  wrap.addEventListener('pointerup', endStroke);
+  wrap.addEventListener('pointercancel', endStroke);
+  wrap.addEventListener('lostpointercapture', endStroke);
+  wrap.addEventListener('pointerleave', function () { if (!painting) { pointer = null; drawCursor(); } });
+  wrap.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  // ---------- UI ----------
+  function setMsg(text, warn) { var el = $('msg'); el.textContent = text || ''; el.className = warn ? 'warn' : ''; }
+
+  function renderTiles() {
+    var box = $('tiles'), nDone = 0, html = '';
+    TILES.forEach(function (t, k) {
+      var done = st.done[t.id], started = !done && CODEC.countOnes(st.masks[t.id]) > 0;
+      if (done) { nDone++; }
+      var cls = (k === st.tile ? 'on ' : '') + (done ? 'done' : '');
+      var mark = done ? ' ✓' : (started ? ' •' : '');
+      var tip = t.id + (done ? ' (done)' : started ? ' (started)' : ' (not started)');
+      html += '<button class="' + cls + '" data-k="' + k + '" title="' + tip + '">' + t.id.slice(1) + mark + '</button>';
+    });
+    box.innerHTML = html;
+    var need = TS.min_tiles;
+    var p = $('progress');
+    p.textContent = nDone + ' of ' + TILES.length + ' tiles done' +
+      (nDone < need ? ' (please do at least ' + need + ', in order)' : ' (minimum of ' + need + ' reached; more is welcome)');
+    p.className = '';
+    $('done').checked = !!st.done[cur().id];
+  }
+  $('tiles').addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (b) { selectTile(parseInt(b.getAttribute('data-k'), 10)); }
+  });
+
+  function renderTileInfo() {
+    var t = cur(), w = t.window_rows;
+    $('tinfo').innerHTML = '<b>' + t.id + '</b> (tile ' + (st.tile + 1) + ' of ' + TILES.length + '): ' +
+      t.specimen + ', ' + t.kind + ', ' + t.etching + ' etch &mdash; rows/cols ' + w[0] + ':' + w[1] +
+      ' of the 1024 &times; 1024 crop &mdash; view: <b>' + viewLabel(st.view) + '</b>';
+  }
+  function viewLabel(key) { for (var i = 0; i < VIEWS.length; i++) { if (VIEWS[i].key === key) { return VIEWS[i].label; } } return key; }
+
+  function updateFraction() {
+    var n = CODEC.countOnes(mask());
+    $('frac').textContent = 'Painted: ' + (100 * n / N).toFixed(1) + '% of this tile (' + n + ' px)';
+  }
+  function updateTime() {
+    var s = st.active[cur().id] || 0;
+    $('ttime').textContent = 'Active time on this tile: ' + Math.floor(s / 60) + ' min ' + (s % 60) + ' s';
+  }
+
+  function selectTile(k) {
+    if (k < 0 || k >= TILES.length) { return; }
+    endStroke();
+    st.tile = k;
+    drawImage(); queueOverlay(); renderTiles(); renderTileInfo(); updateTime();
+    scheduleSave();
+  }
+
+  var viewBox = $('views');
+  VIEWS.forEach(function (v, k) {
+    var b = document.createElement('button');
+    b.textContent = (k + 1) + ' ' + v.label;
+    b.setAttribute('data-view', v.key);
+    b.addEventListener('click', function () { setView(v.key); });
+    viewBox.appendChild(b);
+  });
+  function setView(key) {
+    st.view = key;
+    Array.prototype.forEach.call(viewBox.children, function (b) { b.classList.toggle('on', b.getAttribute('data-view') === key); });
+    drawImage(); renderTileInfo(); scheduleSave();
+  }
+
+  var zoomBox = $('zooms');
+  ZOOMS.forEach(function (z) {
+    var b = document.createElement('button');
+    b.textContent = z + '×';
+    b.setAttribute('data-z', String(z));
+    b.addEventListener('click', function () { setZoom(z); });
+    zoomBox.appendChild(b);
+  });
+  function setZoom(z) {
+    st.zoom = z;
+    Array.prototype.forEach.call(zoomBox.children, function (b) { b.classList.toggle('on', b.getAttribute('data-z') === String(z)); });
+    applyZoom(); scheduleSave();
+  }
+
+  ['brush', 'eraser', 'fill'].forEach(function (t) { $('t_' + t).addEventListener('click', function () { setTool(t); }); });
+  function setTool(t) {
+    st.tool = t;
+    ['brush', 'eraser', 'fill'].forEach(function (x) { $('t_' + x).classList.toggle('on', x === t); });
+    wrap.classList.toggle('fill', t === 'fill');
+    drawCursor(); scheduleSave();
+  }
+
+  function setSize(s) {
+    st.size = Math.max(1, Math.min(64, Math.round(s)));
+    $('size').value = String(st.size);
+    $('sizev').textContent = st.size + ' px';
+    drawCursor(); scheduleSave();
+  }
+  $('size').addEventListener('input', function () { setSize(parseInt(this.value, 10)); });
+
+  function setOpacity(o) {
+    st.opacity = Math.max(0, Math.min(1, o));
+    $('opacity').value = String(Math.round(st.opacity * 100));
+    $('opv').textContent = Math.round(st.opacity * 100) + '%';
+    applyOverlayStyle(); scheduleSave();
+  }
+  $('opacity').addEventListener('input', function () { setOpacity(parseInt(this.value, 10) / 100); });
+
+  function setHidden(h) { st.hidden = !!h; $('hide').checked = st.hidden; applyOverlayStyle(); scheduleSave(); }
+  function setOutline(o) { st.outline = !!o; $('outline').checked = st.outline; queueOverlay(); scheduleSave(); }
+  $('hide').addEventListener('change', function () { setHidden(this.checked); });
+  $('outline').addEventListener('change', function () { setOutline(this.checked); });
+
+  $('undo').addEventListener('click', undo);
+  $('redo').addEventListener('click', redo);
+  $('clear').addEventListener('click', function () {
+    var id = cur().id;
+    if (!CODEC.countOnes(st.masks[id])) { setMsg('This tile is already empty.'); return; }
+    commitUndo(id, st.masks[id]);
+    st.masks[id] = new Uint8Array(N);
+    changed(); setMsg('Tile cleared (Ctrl+Z to undo).');
+  });
+  $('done').addEventListener('change', function () { st.done[cur().id] = this.checked; renderTiles(); scheduleSave(); });
+  $('donenext').addEventListener('click', function () {
+    st.done[cur().id] = true;
+    if (st.tile < TILES.length - 1) { selectTile(st.tile + 1); } else { renderTiles(); scheduleSave(); setMsg('That was the last tile. Please export your labels.'); }
+  });
+  $('name').addEventListener('input', function () { this.classList.remove('missing'); scheduleSave(); });
+
+  // ---------- keys ----------
+  document.addEventListener('keydown', function (e) {
+    var tag = e.target && e.target.tagName;
+    if (tag === 'TEXTAREA' || (tag === 'INPUT' && e.target.type === 'text')) { return; }
+    noteInput();
+    var k = e.key;
+    if (e.ctrlKey || e.metaKey) {
+      if (k === 'z' || k === 'Z') { e.preventDefault(); if (e.shiftKey) { redo(); } else { undo(); } }
+      else if (k === 'y' || k === 'Y') { e.preventDefault(); redo(); }
+      return;
+    }
+    if (e.altKey) { return; }
+    var handled = true;
+    if (k >= '1' && k <= String(VIEWS.length)) { setView(VIEWS[parseInt(k, 10) - 1].key); }
+    else if (k === '[') { setSize(st.size <= 10 ? st.size - 1 : st.size / 1.25); }
+    else if (k === ']') { setSize(st.size < 10 ? st.size + 1 : st.size * 1.25); }
+    else if (k === 'b' || k === 'B') { setTool('brush'); }
+    else if (k === 'e' || k === 'E') { setTool('eraser'); }
+    else if (k === 'f' || k === 'F') { setTool('fill'); }
+    else if (k === 'h' || k === 'H') { setHidden(!st.hidden); }
+    else if (k === 'o' || k === 'O') { setOutline(!st.outline); }
+    else if (k === 'z' || k === 'Z') { setZoom(ZOOMS[(ZOOMS.indexOf(st.zoom) + 1) % ZOOMS.length]); }
+    else { handled = false; }
+    if (handled) { e.preventDefault(); }
+  });
+
+  // ---------- active time ----------
+  var ticks = 0;
+  setInterval(function () {
+    if (document.hidden || Date.now() - lastInput > IDLE_MS) { return; }
+    var id = cur().id;
+    st.active[id] = (st.active[id] || 0) + 1;
+    st.viewSec[id][st.view] = (st.viewSec[id][st.view] || 0) + 1;
+    updateTime();
+    if (++ticks % 15 === 0) { save(); }
+  }, 1000);
+
+  // ---------- autosave ----------
+  var storageOK = true;
+  try { localStorage.setItem(KEY + '_probe', '1'); localStorage.removeItem(KEY + '_probe'); } catch (err) { storageOK = false; }
+
+  var saveTimer = null;
+  function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(save, 250); }
+  function save() {
+    clearTimeout(saveTimer);
+    if (!storageOK) { return; }
+    var masks = {};
+    TILES.forEach(function (t) { masks[t.id] = CODEC.rleEncode(st.masks[t.id]); });
+    var obj = { v: 1, set_id: TS.set_id, saved_at: new Date().toISOString(), annotator: $('name').value,
+                tile: st.tile, view: st.view, zoom: st.zoom, tool: st.tool, size: st.size, opacity: st.opacity,
+                hidden: st.hidden, outline: st.outline, masks: masks, done: st.done, active: st.active, viewSec: st.viewSec };
+    var el = $('saved');
+    try {
+      localStorage.setItem(KEY, JSON.stringify(obj));
+      el.textContent = 'Autosaved in this browser at ' + new Date().toLocaleTimeString();
+      el.className = '';
+    } catch (err) {
+      el.textContent = 'Autosave FAILED (' + err.name + '). Export your labels now so nothing is lost.';
+      el.className = 'warn';
+    }
+  }
+  window.addEventListener('pagehide', save);
+  window.addEventListener('beforeunload', save);
+
+  function load() {
+    if (!storageOK) { return false; }
+    var raw = localStorage.getItem(KEY);
+    if (!raw) { return false; }
+    try {
+      var o = JSON.parse(raw);
+      var masks = {};
+      TILES.forEach(function (t) { if (o.masks && o.masks[t.id]) { masks[t.id] = CODEC.rleDecode(o.masks[t.id], N); } });
+      TILES.forEach(function (t) {
+        if (masks[t.id]) { st.masks[t.id] = masks[t.id]; }
+        if (o.done && typeof o.done[t.id] === 'boolean') { st.done[t.id] = o.done[t.id]; }
+        if (o.active && typeof o.active[t.id] === 'number') { st.active[t.id] = o.active[t.id]; }
+        if (o.viewSec && o.viewSec[t.id] && typeof o.viewSec[t.id] === 'object') { st.viewSec[t.id] = o.viewSec[t.id]; }
+      });
+      $('name').value = o.annotator || '';
+      if (typeof o.tile === 'number' && o.tile >= 0 && o.tile < TILES.length) { st.tile = o.tile; }
+      if (VIEWS.some(function (v) { return v.key === o.view; })) { st.view = o.view; }
+      if (ZOOMS.indexOf(o.zoom) >= 0) { st.zoom = o.zoom; }
+      if (['brush', 'eraser', 'fill'].indexOf(o.tool) >= 0) { st.tool = o.tool; }
+      if (typeof o.size === 'number') { st.size = o.size; }
+      if (typeof o.opacity === 'number') { st.opacity = o.opacity; }
+      st.hidden = !!o.hidden; st.outline = !!o.outline;
+      return true;
+    } catch (err) {
+      try { localStorage.setItem(KEY + '_unreadable_' + Date.now(), raw); } catch (e2) { /* ignore */ }
+      setMsg('Could not read the autosaved labels (' + err.message + '); starting empty. The old data was kept aside in localStorage.', true);
+      return false;
+    }
+  }
+
+  // ---------- export / import ----------
+  function makeExport() {
+    return CODEC.buildExport({ annotator: $('name').value, exportedAt: new Date().toISOString(), tileset: TS,
+                               masks: st.masks, done: st.done, activeSeconds: st.active, viewSeconds: st.viewSec });
+  }
+  function exportFileName(name) {
+    var d = new Date(), p = function (x) { return (x < 10 ? '0' : '') + x; };
+    var safe = name.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'annotator';
+    return 'carbide_labels_' + safe + '_' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.json';
+  }
+  $('export').addEventListener('click', function () {
+    var name = $('name').value.trim();
+    if (!name) { $('name').classList.add('missing'); $('name').focus(); setMsg('Please type your name first.', true); return; }
+    var nDone = 0, undone = [];
+    TILES.forEach(function (t) {
+      if (st.done[t.id]) { nDone++; } else if (CODEC.countOnes(st.masks[t.id]) > 0) { undone.push(t.id); }
+    });
+    var notes = [];
+    if (nDone < TS.min_tiles) { notes.push('Only ' + nDone + ' tiles are marked done (at least ' + TS.min_tiles + ' requested).'); }
+    if (undone.length) { notes.push('These tiles have paint but are not marked done, so they will not be counted: ' + undone.join(', ') + '.'); }
+    if (notes.length && !confirm(notes.join('\n') + '\n\nExport anyway?')) { return; }
+    var obj = makeExport(), fname = exportFileName(name);
+    save();
+    var blob = new Blob([JSON.stringify(obj)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = fname;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+    setMsg('Exported ' + fname + ' (' + nDone + ' tiles done). Send this file by email.');
+  });
+
+  $('importbtn').addEventListener('click', function () { $('importfile').click(); });
+  $('importfile').addEventListener('change', function (e) {
+    var input = e.target, f = input.files && input.files[0];
+    if (!f) { return; }
+    var rd = new FileReader();
+    rd.onload = function () {
+      try {
+        var o = JSON.parse(rd.result);
+        if (o.format !== CODEC.FORMAT || o.mask_encoding !== CODEC.ENCODING || o.tile_size !== T || !o.tiles) {
+          throw new Error('this is not a labels file exported from this page');
+        }
+        if (o.tile_set_id !== TS.set_id && !confirm('This file comes from a different build of the page (tile set ' +
+            o.tile_set_id + ', this page ' + TS.set_id + '). Load the tiles whose id and region match?')) { return; }
+        var any = TILES.some(function (t) { return CODEC.countOnes(st.masks[t.id]) > 0; });
+        if (any && !confirm('Replace your current labels with the ones in ' + f.name + '? (Ctrl+Z undoes it per tile.)')) { return; }
+        var n = 0;
+        TILES.forEach(function (t) {
+          var r = o.tiles[t.id];
+          if (!r || r.roi !== t.roi) { return; }
+          var m = CODEC.rleDecode(r.rle, N);
+          commitUndo(t.id, st.masks[t.id]);
+          st.masks[t.id] = m;
+          st.done[t.id] = !!r.done;
+          if (typeof r.active_seconds === 'number') { st.active[t.id] = Math.max(st.active[t.id], r.active_seconds); }
+          if (r.view_seconds && typeof r.view_seconds === 'object') { st.viewSec[t.id] = r.view_seconds; }
+          n++;
+        });
+        if (!$('name').value.trim() && o.annotator) { $('name').value = o.annotator; }
+        changed(); renderTileInfo(); updateTime();
+        setMsg('Loaded ' + n + ' tiles from ' + f.name + '.');
+      } catch (err) {
+        setMsg('Could not load ' + f.name + ': ' + err.message, true);
+      } finally {
+        input.value = '';
+      }
+    };
+    rd.readAsText(f);
+  });
+
+  // ---------- start ----------
+  var restored = load();
+  if (!storageOK) {
+    $('saved').textContent = 'Autosave is not available in this browser (opened from a mail preview or private mode?). Save index.html to disk and open it in Chrome, Edge or Firefox, or export before closing.';
+    $('saved').className = 'warn';
+  } else if (restored) {
+    setMsg('Restored your autosaved labels.');
+  }
+  setSize(st.size); setOpacity(st.opacity); setHidden(st.hidden); setOutline(st.outline);
+  setTool(st.tool); setZoom(st.zoom); setView(st.view);
+  selectTile(st.tile);
+  applyOverlayStyle();
+
+  // For inspection and automated checks only (no effect on labelling).
+  window.LABEL_APP = { makeExport: makeExport, state: st, save: save };
+})();
+</script>
+</body>
+</html>

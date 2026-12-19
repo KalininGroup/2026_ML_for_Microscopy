@@ -1,0 +1,173 @@
+{
+ "arm": "lit",
+ "rep": 0,
+ "held_out": "AsCast",
+ "model": "claude-opus-5-5",
+ "effort": "medium",
+ "forced": false,
+ "served_models": [
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5"
+ ],
+ "tool_counts": {
+  "analyze": 7,
+  "evaluate_policy": 3
+ },
+ "design_notes": "Policy: try the cheap SE view first, step up to high-dwell SE only when the cheap view isn't trustworthy, and abstain when even that isn't confident. All thresholds are fixed constants taken from pooled training evidence. Nothing is tuned per microscope or per voltage, because cells are small (12-16 episodes) and there are only two specimens.\n\nEvidence from the training data:\n- Per-cell accuracy (within 5 pp): se_high is the most reliable view in nearly every microscope x kV cell (about 0.94-1.00). The exception is VEGA3, where it is 0.67-1.00. se_low is the next best and costs only about 0.03-0.17 C. bse_low, inlens_low and bse_high fail badly in some cells, for example Zeiss and VEGA3 at 5 kV, where bse_low accuracy is about 0 and its bias is +0.44 to +0.76. The Helios NanoLab (the segmenter's training microscope) was NOT clearly more reliable than the other microscopes, so the condition_seen flag is not used.\n- Ensemble std of the fraction (fraction_std) was the strongest correctness signal. se_low with std < 0.01 was correct 0.98 of the time on both Helios microscopes and Zeiss, and 0.94 on VEGA3. se_high with std < 0.01 was correct 0.96-1.00 of the time. Accuracy fell off sharply in the top quartile of std.\n\nRules:\n- R1: acquire se_low. Accept it if its std is below 0.01. For the low view the bar is p >= about 0.92, not 2/3, because falling back to se_high is worth about 0.75.\n- R2: otherwise, if se_low std is below 0.03 and se_low is within 0.02 of bse_low (already paid for), accept se_low. Evidence: 16/16 such cases were correct in training. This saves one high-dwell view (about 0.1 utility) per case.\n- R3: otherwise acquire se_high. If se_high is missing, use inlens_high, then bse_high. Accept the first one whose std is below its threshold: 0.02 for se_high, 0.01 for the others.\n- R4: otherwise abstain. Most remaining cases are VEGA3 Detail tiles where every view has high std or the views disagree. Adding a bse_high fallback there would have been about 4 correct to 2 wrong, so it is not worth the risk or the cost.\n\nThresholds: I first let fit learn thresholds per view from the data. That chose looser thresholds that did not transfer across specimens (CV utility 0.757, wrong stops 5.6%). Fixed thresholds did better (0.799, wrong stops 2.8%), so the final policy uses fixed constants.\n\nCross-validated result of the final policy: macro utility 0.803, against 0.348 for always_high and -0.10 for always_low. Coverage 0.93, wrong-stop rate 2.8%, mean cost 0.47 C.\n\nKnown residual risk: a few tiles where every view, SE and BSE alike, confidently underestimates the fraction (9h_AC Overview at 20 kV on Helios and VEGA3). No uncertainty signal catches these. The deployment segmenter is trained on both specimens, so its std calibration may shift slightly. The fixed, conservative thresholds were chosen with that in mind.\n\nLiterature:\n- bse_contrast_voltage: supported the decision never to use bse_low as the estimate. It is only a cross-check in R2, and BSE views are last in the R3 fallback order. This matches the observed bse_low failures at low kV.\n- segmenter_domain_shift: supported relying on ensemble disagreement plus cross-view agreement rather than on whether the condition was seen in training, and abstaining when the uncertainty is high (R4).",
+ "literature_used": [
+  "bse_contrast_voltage",
+  "segmenter_domain_shift"
+ ],
+ "crossval_of_submitted": {
+  "protocol": "fit on one training specimen, evaluate on the other, both directions; macro-average over the two evaluation specimens",
+  "by_eval_specimen": {
+   "Q980_0h_WC": {
+    "policy": {
+     "n": 184,
+     "utility@0.1": 0.8354,
+     "coverage": 0.897,
+     "wrong_stop_rate": 0.005,
+     "mean_cost_units": 0.45,
+     "mae_accepted_pp": 1.39
+    },
+    "always_low": {
+     "n": 184,
+     "utility@0.1": 0.0633,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.31,
+     "mean_cost_units": 0.074,
+     "mae_accepted_pp": 9.82
+    },
+    "always_high": {
+     "n": 184,
+     "utility@0.1": 0.51,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.125,
+     "mean_cost_units": 1.15,
+     "mae_accepted_pp": 3.41
+    }
+   },
+   "Q980_9h_AC": {
+    "policy": {
+     "n": 176,
+     "utility@0.1": 0.77,
+     "coverage": 0.972,
+     "wrong_stop_rate": 0.051,
+     "mean_cost_units": 0.482,
+     "mae_accepted_pp": 1.41
+    },
+    "always_low": {
+     "n": 176,
+     "utility@0.1": -0.2686,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.42,
+     "mean_cost_units": 0.073,
+     "mae_accepted_pp": 14.38
+    },
+    "always_high": {
+     "n": 176,
+     "utility@0.1": 0.1865,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.233,
+     "mean_cost_units": 1.146,
+     "mae_accepted_pp": 3.23
+    }
+   }
+  },
+  "macro": {
+   "policy": {
+    "utility@0.1": 0.8027,
+    "coverage": 0.9345,
+    "wrong_stop_rate": 0.028,
+    "mean_cost_units": 0.466,
+    "mae_accepted_pp": 1.4
+   },
+   "always_low": {
+    "utility@0.1": -0.1027,
+    "coverage": 1.0,
+    "wrong_stop_rate": 0.365,
+    "mean_cost_units": 0.0735,
+    "mae_accepted_pp": 12.1
+   },
+   "always_high": {
+    "utility@0.1": 0.3483,
+    "coverage": 1.0,
+    "wrong_stop_rate": 0.179,
+    "mean_cost_units": 1.148,
+    "mae_accepted_pp": 3.32
+   }
+  },
+  "policy_breakdown": {
+   "sem": {
+    "Helios G4 PFIB CXe": {
+     "n": 92,
+     "utility@0.1": 0.9161,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.022,
+     "mean_cost_units": 0.187,
+     "mae_accepted_pp": 1.48
+    },
+    "Helios NanoLab": {
+     "n": 96,
+     "utility@0.1": 0.8639,
+     "coverage": 0.969,
+     "wrong_stop_rate": 0.021,
+     "mean_cost_units": 0.424,
+     "mae_accepted_pp": 1.5
+    },
+    "VEGA3 XMH": {
+     "n": 80,
+     "utility@0.1": 0.5024,
+     "coverage": 0.75,
+     "wrong_stop_rate": 0.062,
+     "mean_cost_units": 0.602,
+     "mae_accepted_pp": 2.0
+    },
+    "Zeiss Gemini": {
+     "n": 92,
+     "utility@0.1": 0.8894,
+     "coverage": 0.989,
+     "wrong_stop_rate": 0.011,
+     "mean_cost_units": 0.671,
+     "mae_accepted_pp": 0.81
+    }
+   },
+   "kv": {
+    "5000": {
+     "n": 120,
+     "utility@0.1": 0.8842,
+     "coverage": 0.925,
+     "wrong_stop_rate": 0.0,
+     "mean_cost_units": 0.408,
+     "mae_accepted_pp": 1.18
+    },
+    "10000": {
+     "n": 124,
+     "utility@0.1": 0.8116,
+     "coverage": 0.927,
+     "wrong_stop_rate": 0.024,
+     "mean_cost_units": 0.432,
+     "mae_accepted_pp": 1.29
+    },
+    "20000": {
+     "n": 116,
+     "utility@0.1": 0.711,
+     "coverage": 0.948,
+     "wrong_stop_rate": 0.06,
+     "mean_cost_units": 0.562,
+     "mae_accepted_pp": 1.73
+    }
+   }
+  }
+ },
+ "crossval_error": null
+}

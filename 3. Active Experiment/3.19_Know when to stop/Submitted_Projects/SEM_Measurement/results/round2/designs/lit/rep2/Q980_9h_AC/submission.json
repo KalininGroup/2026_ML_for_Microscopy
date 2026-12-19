@@ -1,0 +1,175 @@
+{
+ "arm": "lit",
+ "rep": 2,
+ "held_out": "Q980_9h_AC",
+ "model": "claude-opus-5-5",
+ "effort": "medium",
+ "forced": false,
+ "served_models": [
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5"
+ ],
+ "tool_counts": {
+  "analyze": 7,
+  "evaluate_policy": 3
+ },
+ "design_notes": "Utility math: accepting only pays off if P(within 5 pp) > 2/3. One high-dwell view costs about 0.1 to 0.13 utility. The policy uses the same rules for every condition and keeps the cheap view first. It does not use a per-(microscope, kV) table, because the per-cell biases flip sign between AsCast and Q980 (for example Helios 20 kV se_low is +0.18 on AsCast and -0.31 on Q980). With that sign flip, cell-level learning or bias correction would not carry over to a new specimen.\n\nRules and evidence:\nR0 Validity: a view with a predicted fraction below 0.03 (or above 0.97) is never trusted. Evidence: many cells show bias of about -0.325 with sd 0.218 on Q980 (VEGA bse_low at 5 and 10 kV, Zeiss bse_low at 5 kV, inlens_low). This is the segmenter collapsing to \"no carbide\", often with near-zero ensemble std (confident but wrong). In Q980, the lowest-std quartile of bse_low was only 43% correct. Literature: [segmenter_domain_shift], since confidence is unreliable off-domain.\nR1 Stage 1 (cheap): accept the mean of bse_low and se_low if both have ensemble std \u2264 0.015 and they agree within 2 pp. se_low costs only 0.03 to 0.17 C. In training this fired on 29 episodes with 97% accuracy.\nR2 Pre-gate: if bse_low uncertain_px > 0.30, abstain without buying high-dwell views. The bse_low uncertain_px quartiles track error: AsCast accuracy fell from 74% to 15% in the top half. Mostly low-kV and non-Helios conditions trigger this gate (62 episodes, cost about 0.1 C each). Literature: [bse_contrast_voltage], since low-kV BSE mixes Z, channeling and topography contrast. This explains why a noisy bse_low marks a poor phase-contrast condition. Also [bse_defect_contrast]: matrix brightness can vary for reasons unrelated to carbides.\nR3 Stage 2: buy bse_high. If it is invalid or its ensemble std is > 0.03, stop at once and do not pay for the second view. Otherwise buy se_high (or inlens_high if se_high is missing) under the same check. Evidence: high-dwell views are the most accurate in every microscope, and ensemble std above about 0.015 to 0.05 marked the worst quartile.\nR4 Cross-detector agreement: accept the mean of the two high-dwell views only if they agree within 5 pp; otherwise abstain. Evidence: when bse_high and se_high agree within 2 to 4 pp, accuracy is 84 to 96% on both specimens, against 30 to 100% for single views depending on the cell. Detectors with different contrast mechanisms rarely fail in the same way. The thresholds came from a small sweep. The utility surface was flat (about 0.24 to 0.25), so I took middle values rather than the in-sample best. Literature: [grey_value_overlap] and [secondary_carbides_hcci]. A single view can mislabel matrix features (for example fine secondary carbides in destabilised states) with confidence, so the policy requires independent detectors to agree before stopping. This matters for an unseen heat-treatment state.\n\nCross-validation result (macro over the two specimens): utility 0.236, against -0.10 for always_high and -0.56 for always_low. Coverage was 40%, wrong-stop rate 0.8% and mean cost 1.39 C. By specimen: AsCast 0.05, Q980 0.42.\n\nCaveats:\n- The wrong-stop rate is low, which leaves room if the new specimen is harder.\n- The deployment ensemble is trained on both training specimens, so it should be at least as good as the one in cross-validation.\n- A fitted per-condition skip gate scored worse in cross-validation (0.22), so I dropped it.\n- fit() just returns the fixed thresholds.",
+ "literature_used": [
+  "segmenter_domain_shift",
+  "bse_contrast_voltage",
+  "bse_defect_contrast",
+  "grey_value_overlap",
+  "secondary_carbides_hcci"
+ ],
+ "crossval_of_submitted": {
+  "protocol": "fit on one training specimen, evaluate on the other, both directions; macro-average over the two evaluation specimens",
+  "by_eval_specimen": {
+   "AsCast": {
+    "policy": {
+     "n": 184,
+     "utility@0.1": 0.0515,
+     "coverage": 0.207,
+     "wrong_stop_rate": 0.011,
+     "mean_cost_units": 1.224,
+     "mae_accepted_pp": 2.41
+    },
+    "always_low": {
+     "n": 184,
+     "utility@0.1": -0.7356,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.576,
+     "mean_cost_units": 0.073,
+     "mae_accepted_pp": 13.17
+    },
+    "always_high": {
+     "n": 184,
+     "utility@0.1": -0.4058,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.429,
+     "mean_cost_units": 1.177,
+     "mae_accepted_pp": 7.67
+    }
+   },
+   "Q980_0h_WC": {
+    "policy": {
+     "n": 184,
+     "utility@0.1": 0.4203,
+     "coverage": 0.592,
+     "wrong_stop_rate": 0.005,
+     "mean_cost_units": 1.558,
+     "mae_accepted_pp": 1.29
+    },
+    "always_low": {
+     "n": 184,
+     "utility@0.1": -0.3769,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.457,
+     "mean_cost_units": 0.074,
+     "mae_accepted_pp": 15.07
+    },
+    "always_high": {
+     "n": 184,
+     "utility@0.1": 0.2002,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.228,
+     "mean_cost_units": 1.15,
+     "mae_accepted_pp": 5.96
+    }
+   }
+  },
+  "macro": {
+   "policy": {
+    "utility@0.1": 0.2359,
+    "coverage": 0.3995,
+    "wrong_stop_rate": 0.008,
+    "mean_cost_units": 1.391,
+    "mae_accepted_pp": 1.85
+   },
+   "always_low": {
+    "utility@0.1": -0.5563,
+    "coverage": 1.0,
+    "wrong_stop_rate": 0.5165,
+    "mean_cost_units": 0.0735,
+    "mae_accepted_pp": 14.12
+   },
+   "always_high": {
+    "utility@0.1": -0.1028,
+    "coverage": 1.0,
+    "wrong_stop_rate": 0.3285,
+    "mean_cost_units": 1.1635,
+    "mae_accepted_pp": 6.815
+   }
+  },
+  "policy_breakdown": {
+   "sem": {
+    "Helios G4 PFIB CXe": {
+     "n": 84,
+     "utility@0.1": 0.4902,
+     "coverage": 0.619,
+     "wrong_stop_rate": 0.0,
+     "mean_cost_units": 1.289,
+     "mae_accepted_pp": 1.22
+    },
+    "Helios NanoLab": {
+     "n": 96,
+     "utility@0.1": 0.2633,
+     "coverage": 0.448,
+     "wrong_stop_rate": 0.01,
+     "mean_cost_units": 1.534,
+     "mae_accepted_pp": 1.89
+    },
+    "VEGA3 XMH": {
+     "n": 92,
+     "utility@0.1": 0.0258,
+     "coverage": 0.207,
+     "wrong_stop_rate": 0.022,
+     "mean_cost_units": 1.155,
+     "mae_accepted_pp": 2.56
+    },
+    "Zeiss Gemini": {
+     "n": 96,
+     "utility@0.1": 0.1874,
+     "coverage": 0.344,
+     "wrong_stop_rate": 0.0,
+     "mean_cost_units": 1.563,
+     "mae_accepted_pp": 1.19
+    }
+   },
+   "kv": {
+    "5000": {
+     "n": 120,
+     "utility@0.1": 0.0966,
+     "coverage": 0.233,
+     "wrong_stop_rate": 0.008,
+     "mean_cost_units": 1.117,
+     "mae_accepted_pp": 1.85
+    },
+    "10000": {
+     "n": 128,
+     "utility@0.1": 0.3246,
+     "coverage": 0.523,
+     "wrong_stop_rate": 0.016,
+     "mean_cost_units": 1.519,
+     "mae_accepted_pp": 1.68
+    },
+    "20000": {
+     "n": 120,
+     "utility@0.1": 0.2805,
+     "coverage": 0.433,
+     "wrong_stop_rate": 0.0,
+     "mean_cost_units": 1.528,
+     "mae_accepted_pp": 1.31
+    }
+   }
+  }
+ },
+ "crossval_error": null
+}

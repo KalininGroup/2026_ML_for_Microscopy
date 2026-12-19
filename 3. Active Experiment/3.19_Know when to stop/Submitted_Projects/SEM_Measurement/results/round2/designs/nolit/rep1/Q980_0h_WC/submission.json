@@ -1,0 +1,173 @@
+{
+ "arm": "nolit",
+ "rep": 1,
+ "held_out": "Q980_0h_WC",
+ "model": "claude-opus-5-5",
+ "effort": "medium",
+ "forced": false,
+ "served_models": [
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5"
+ ],
+ "tool_counts": {
+  "analyze": 8,
+  "evaluate_policy": 5
+ },
+ "design_notes": "Break-even: accepting only pays off when P(correct) > 2/3 (+1 against -2), and each high-dwell view costs about 0.1\u20130.26 in utility.\n\nRules:\n1) Free triage on bse_low. If its ensemble std is above 0.06, abstain right away without buying anything. Evidence: when bse_low std > 0.08, the bse_high view was usually wrong when it looked confident (AsCast: 0 confident-and-correct vs 10% confident-and-wrong; Q980: 29% vs 36%), so buying it has negative expected value. Below 0.04, P(bse_high confident and correct) was 0.10\u20130.90 with few wrong stops. The cut-off of 0.06 sits between these. On its own this gate raised CV macro utility from 0.187 to 0.225.\n2) Use only bse_high. bse_low alone is not reliable enough: 53% accurate, and only 71% even at std \u2264 0.005. bse_high is the most reliable view (68% overall, 87\u201393% when std \u2264 0.01\u20130.02), and its std separates right from wrong well (AUC 0.84). Escalating to se_high was tested and removed: on AsCast it was almost never confident (about 6%), and it added cost. Removing it raised CV utility from 0.225 to 0.264.\n3) Condition trust gate, learned in fit. For each (microscope, kV) cell, estimate how accurate the accepted predictions are, shrunk toward the pooled accuracy with 4 pseudo-counts. If a cell has no confident training examples, use that cell's raw bse_high accuracy instead. Only buy bse_high if the estimate is \u2265 0.8. Evidence: VEGA3 at 5 kV gives bse_high predictions near 0 with very low std while the true fraction is 0.13\u20130.34 (0 of 4 correct). This is exactly the \"confident but unreliable outside the training domain\" failure. The raw-accuracy fallback stops a condition with no evidence from being trusted by default.\n4) Accept bse_high if its std is \u2264 0.02 and the fraction is \u2264 0.9. Evidence: the extra accepts between std 0.01 and 0.02 were about 74% correct, which is still positive in expected value (CV utility 0.264 \u2192 0.287). Saturated predictions near 1.0 with zero std appeared on VEGA3 at 20 kV (AsCast) and were all wrong. No reference fraction is above 0.71, so 0.9 removes no correct accepts. Predictions near 0 are not rejected, because carbide-free tiles exist (22 references < 0.03) and are predicted correctly.\n5) Otherwise abstain.\n\nCV result (fit on one specimen, test on the other, macro over both): utility 0.347 (always_low \u22120.41, always_high \u22120.08), coverage 0.52, wrong-stop rate 3.1%, mean cost 0.85 C. By specimen: AsCast 0.17, Q980 0.52. Utility is positive for every microscope and voltage.\n\nLimitations: cross-validation used only two specimens, and per-condition cells hold only 1\u201316 examples, so the trust table is coarse. Conservative choices (pseudo-count shrinkage, fixed thresholds, a single extra view) were made to protect generalization. The fixed thresholds (std 0.02, low_gate 0.06, saturation 0.9) were picked from patterns across the whole training set, which makes the CV numbers somewhat optimistic. At deployment, fit uses both specimens, so the trust table rests on more evidence than in CV.",
+ "literature_used": [],
+ "crossval_of_submitted": {
+  "protocol": "fit on one training specimen, evaluate on the other, both directions; macro-average over the two evaluation specimens",
+  "by_eval_specimen": {
+   "AsCast": {
+    "policy": {
+     "n": 184,
+     "utility@0.1": 0.1721,
+     "coverage": 0.37,
+     "wrong_stop_rate": 0.038,
+     "mean_cost_units": 0.833,
+     "mae_accepted_pp": 2.94
+    },
+    "always_low": {
+     "n": 184,
+     "utility@0.1": -0.3117,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.435,
+     "mean_cost_units": 0.073,
+     "mae_accepted_pp": 8.92
+    },
+    "always_high": {
+     "n": 184,
+     "utility@0.1": -0.4221,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.435,
+     "mean_cost_units": 1.177,
+     "mae_accepted_pp": 11.96
+    }
+   },
+   "Q980_9h_AC": {
+    "policy": {
+     "n": 176,
+     "utility@0.1": 0.5211,
+     "coverage": 0.676,
+     "wrong_stop_rate": 0.023,
+     "mean_cost_units": 0.869,
+     "mae_accepted_pp": 1.33
+    },
+    "always_low": {
+     "n": 176,
+     "utility@0.1": -0.5073,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.5,
+     "mean_cost_units": 0.073,
+     "mae_accepted_pp": 11.44
+    },
+    "always_high": {
+     "n": 176,
+     "utility@0.1": 0.2718,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.205,
+     "mean_cost_units": 1.146,
+     "mae_accepted_pp": 4.25
+    }
+   }
+  },
+  "macro": {
+   "policy": {
+    "utility@0.1": 0.3466,
+    "coverage": 0.523,
+    "wrong_stop_rate": 0.0305,
+    "mean_cost_units": 0.851,
+    "mae_accepted_pp": 2.135
+   },
+   "always_low": {
+    "utility@0.1": -0.4095,
+    "coverage": 1.0,
+    "wrong_stop_rate": 0.4675,
+    "mean_cost_units": 0.073,
+    "mae_accepted_pp": 10.18
+   },
+   "always_high": {
+    "utility@0.1": -0.0751,
+    "coverage": 1.0,
+    "wrong_stop_rate": 0.32,
+    "mean_cost_units": 1.1615,
+    "mae_accepted_pp": 8.105
+   }
+  },
+  "policy_breakdown": {
+   "sem": {
+    "Helios G4 PFIB CXe": {
+     "n": 88,
+     "utility@0.1": 0.4734,
+     "coverage": 0.67,
+     "wrong_stop_rate": 0.034,
+     "mean_cost_units": 0.948,
+     "mae_accepted_pp": 1.68
+    },
+    "Helios NanoLab": {
+     "n": 96,
+     "utility@0.1": 0.5002,
+     "coverage": 0.688,
+     "wrong_stop_rate": 0.031,
+     "mean_cost_units": 0.936,
+     "mae_accepted_pp": 1.83
+    },
+    "VEGA3 XMH": {
+     "n": 84,
+     "utility@0.1": 0.073,
+     "coverage": 0.226,
+     "wrong_stop_rate": 0.036,
+     "mean_cost_units": 0.461,
+     "mae_accepted_pp": 3.12
+    },
+    "Zeiss Gemini": {
+     "n": 92,
+     "utility@0.1": 0.2998,
+     "coverage": 0.467,
+     "wrong_stop_rate": 0.022,
+     "mean_cost_units": 1.024,
+     "mae_accepted_pp": 1.85
+    }
+   },
+   "kv": {
+    "5000": {
+     "n": 112,
+     "utility@0.1": 0.2367,
+     "coverage": 0.402,
+     "wrong_stop_rate": 0.036,
+     "mean_cost_units": 0.58,
+     "mae_accepted_pp": 2.26
+    },
+    "10000": {
+     "n": 124,
+     "utility@0.1": 0.5146,
+     "coverage": 0.694,
+     "wrong_stop_rate": 0.024,
+     "mean_cost_units": 1.064,
+     "mae_accepted_pp": 1.92
+    },
+    "20000": {
+     "n": 124,
+     "utility@0.1": 0.2667,
+     "coverage": 0.452,
+     "wrong_stop_rate": 0.032,
+     "mean_cost_units": 0.882,
+     "mae_accepted_pp": 1.64
+    }
+   }
+  }
+ },
+ "crossval_error": null
+}

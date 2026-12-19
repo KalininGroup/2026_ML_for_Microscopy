@@ -1,0 +1,7 @@
+
+
+1) **La más sólida es D.** Distingue entre existencia de un corte favorable e identificación sin etiquetas; advierte que acertar la fracción no garantiza segmentar correctamente y propone una comparación sobre los mismos casos de desarrollo, sin reutilizar la evaluación final. Su recomendación de priorizar error-coste-cobertura es proporcionada al plazo. Su idea de bordes sigue siendo exploratoria: contraste no equivale a identidad de fase.
+
+2) **El mayor punto ciego está en E.** Minimizar la variación de la fracción ante perturbaciones favorece soluciones triviales: máscaras vacías o completas pueden ser perfectamente estables y completamente erróneas. No impone restricciones contra esa degeneración y, además, propone convertir estabilidad en confianza sin demostrar su relación con el error. A también incurre en un problema grave: usa el resultado final como listón y propone volver a evaluar los tres especímenes pese a la prohibición de ajustar con esa evaluación.
+
+3) **Todas omiten explicitar la unidad efectiva de evidencia:** las doce regiones no son doce réplicas independientes de generalización; están agrupadas en solo tres especímenes. Correlaciones sobre doce imágenes, victorias en ocho regiones o mejoras medias no bastan. Habría que presentar resultados por espécimen y reconocer que ninguna regla nueva puede recibir validación independiente convincente con estos datos ya explorados.

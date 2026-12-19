@@ -1,0 +1,170 @@
+{
+ "arm": "nolit",
+ "rep": 0,
+ "held_out": "Q980_0h_WC",
+ "model": "claude-opus-5-5",
+ "effort": "medium",
+ "forced": false,
+ "served_models": [
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5"
+ ],
+ "tool_counts": {
+  "analyze": 7,
+  "evaluate_policy": 3
+ },
+ "design_notes": "Break-even: accepting is worth it only when P(within 5 pp) > 2/3, because a correct accept earns +1 and a wrong one costs -2. Each high-dwell view also costs about 0.10\u20130.13 utility. Low-dwell views cost 0.003\u20130.017.\n\nRules:\nR1 (accept bse_low early): accept bse_low if fraction_std < 0.01, uncertain_px < 0.10 and 0.02 < f < 0.90. Evidence: precision was 0.92 on AsCast (37 eps) and 0.98 on Q980 (46 eps). This skips buying bse_high (about 0.1 utility) for roughly a quarter of the episodes. A looser version that used per-cell priors and the wide gate hurt badly (CV 0.20), so this gate is kept strict.\nR2 (skip when saturated): if the bse_low fraction is > 0.90, abstain without buying bse_high. Evidence: in those 9 AsCast episodes, gated bse_high would have had zero value. Predictions near 1.0 are a confident-but-wrong failure: 26 of 26 bse_high predictions above 0.9 were wrong.\nR3 (bse_high gate): otherwise acquire bse_high. Accept it if fraction_std < 0.05, uncertain_px < 0.20 and 0.02 < f < 0.90; otherwise abstain. Evidence:\n- bse_high is the most accurate view in almost every microscope \u00d7 kV cell.\n- The ensemble's std and uncertain_px track errors in both specimens.\n- The extreme-fraction exclusion catches confident failures: saturation to 1.0 (VEGA3 20 kV) and collapse to 0 (bse_high < 0.02 was correct only 18 of 29 times, below break-even).\n- Gated precision is about 0.85 in each specimen. A grid search showed that tighter gates remove mostly correct accepts (for example, 16 of 17 removed AsCast accepts were correct), so the loose gate was kept. Most remaining wrong stops miss by only 6\u201310 pp.\nR4 (no SE/InLens): SE and InLens views are never acquired. Evidence: as a fallback after bse_high fails the gate, gated se_high precision was 0.34 on AsCast but 0.89 on Q980, and InLens was 0.16 vs 0.92. That is inconsistent across specimens, so these views are not trusted for a new specimen.\n\nGeneralisation: there are no per-microscope or per-kV parameters, because an earlier version with per-cell Bayesian reliability estimates scored worse in CV (0.20 vs 0.32). There are only five thresholds, and they rely on the ensemble's own disagreement signals.\n\nCross-validation (fit on one specimen, evaluate on the other):\n- Macro utility 0.333 (AsCast 0.230, Q980 0.436).\n- Coverage 0.66, wrong-stop rate 0.08, mean cost 0.89 C.\n- Baselines: always_high -0.075, always_low -0.41.\n\nCaveat: thresholds were chosen by looking at both training specimens, so the CV figure is somewhat optimistic.",
+ "literature_used": [],
+ "crossval_of_submitted": {
+  "protocol": "fit on one training specimen, evaluate on the other, both directions; macro-average over the two evaluation specimens",
+  "by_eval_specimen": {
+   "AsCast": {
+    "policy": {
+     "n": 184,
+     "utility@0.1": 0.2295,
+     "coverage": 0.565,
+     "wrong_stop_rate": 0.082,
+     "mean_cost_units": 0.912,
+     "mae_accepted_pp": 2.87
+    },
+    "always_low": {
+     "n": 184,
+     "utility@0.1": -0.3117,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.435,
+     "mean_cost_units": 0.073,
+     "mae_accepted_pp": 8.92
+    },
+    "always_high": {
+     "n": 184,
+     "utility@0.1": -0.4221,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.435,
+     "mean_cost_units": 1.177,
+     "mae_accepted_pp": 11.96
+    }
+   },
+   "Q980_9h_AC": {
+    "policy": {
+     "n": 176,
+     "utility@0.1": 0.4361,
+     "coverage": 0.761,
+     "wrong_stop_rate": 0.08,
+     "mean_cost_units": 0.866,
+     "mae_accepted_pp": 2.07
+    },
+    "always_low": {
+     "n": 176,
+     "utility@0.1": -0.5073,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.5,
+     "mean_cost_units": 0.073,
+     "mae_accepted_pp": 11.44
+    },
+    "always_high": {
+     "n": 176,
+     "utility@0.1": 0.2718,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.205,
+     "mean_cost_units": 1.146,
+     "mae_accepted_pp": 4.25
+    }
+   }
+  },
+  "macro": {
+   "policy": {
+    "utility@0.1": 0.3328,
+    "coverage": 0.663,
+    "wrong_stop_rate": 0.081,
+    "mean_cost_units": 0.889,
+    "mae_accepted_pp": 2.47
+   },
+   "always_low": {
+    "utility@0.1": -0.4095,
+    "coverage": 1.0,
+    "wrong_stop_rate": 0.4675,
+    "mean_cost_units": 0.073,
+    "mae_accepted_pp": 10.18
+   },
+   "always_high": {
+    "utility@0.1": -0.0751,
+    "coverage": 1.0,
+    "wrong_stop_rate": 0.32,
+    "mean_cost_units": 1.1615,
+    "mae_accepted_pp": 8.105
+   }
+  },
+  "policy_breakdown": {
+   "sem": {
+    "Helios G4 PFIB CXe": {
+     "n": 88,
+     "utility@0.1": 0.445,
+     "coverage": 0.716,
+     "wrong_stop_rate": 0.068,
+     "mean_cost_units": 0.664,
+     "mae_accepted_pp": 2.14
+    },
+    "Helios NanoLab": {
+     "n": 96,
+     "utility@0.1": 0.5106,
+     "coverage": 0.771,
+     "wrong_stop_rate": 0.062,
+     "mean_cost_units": 0.727,
+     "mae_accepted_pp": 2.13
+    },
+    "VEGA3 XMH": {
+     "n": 84,
+     "utility@0.1": 0.0837,
+     "coverage": 0.464,
+     "wrong_stop_rate": 0.095,
+     "mean_cost_units": 0.949,
+     "mae_accepted_pp": 3.13
+    },
+    "Zeiss Gemini": {
+     "n": 92,
+     "utility@0.1": 0.2584,
+     "coverage": 0.674,
+     "wrong_stop_rate": 0.098,
+     "mean_cost_units": 1.22,
+     "mae_accepted_pp": 2.6
+    }
+   },
+   "kv": {
+    "5000": {
+     "n": 112,
+     "utility@0.1": 0.1455,
+     "coverage": 0.598,
+     "wrong_stop_rate": 0.116,
+     "mean_cost_units": 1.045,
+     "mae_accepted_pp": 2.86
+    },
+    "10000": {
+     "n": 124,
+     "utility@0.1": 0.554,
+     "coverage": 0.806,
+     "wrong_stop_rate": 0.056,
+     "mean_cost_units": 0.831,
+     "mae_accepted_pp": 2.2
+    },
+    "20000": {
+     "n": 124,
+     "utility@0.1": 0.2741,
+     "coverage": 0.573,
+     "wrong_stop_rate": 0.073,
+     "mean_cost_units": 0.807,
+     "mae_accepted_pp": 2.31
+    }
+   }
+  }
+ },
+ "crossval_error": null
+}

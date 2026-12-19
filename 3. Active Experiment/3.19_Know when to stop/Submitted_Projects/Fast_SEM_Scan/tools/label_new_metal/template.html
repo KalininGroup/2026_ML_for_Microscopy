@@ -1,0 +1,1082 @@
+<!DOCTYPE html>
+<!--
+  TEMPLATE for the E19 carbide-labelling page. Do not send this file: run
+  `python scripts/e19_make_label_page.py`, which embeds the eight images and writes index.html.
+  Plain HTML + JS + canvas; no external libraries, no network requests.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carbide labelling: 8 SEM images</title>
+<style>
+  :root { --line: #d0d0d0; --accent: #1f5fa8; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; display: flex; flex-direction: column; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #222; background: #ececec; }
+  header { flex: none; background: #fff; border-bottom: 1px solid var(--line); padding: 6px 14px 7px; }
+  h1 { font-size: 17px; margin: 0 0 3px; }
+  #instr { margin: 0; max-width: 1300px; font-size: 13.5px; }
+  #instr b { font-weight: 650; }
+  main { flex: 1; min-height: 0; display: flex; gap: 10px; padding: 8px 10px; }
+  #panel { width: 300px; flex: none; overflow-y: auto; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px 10px; }
+  #panel h2 { font-size: 11.5px; letter-spacing: .05em; text-transform: uppercase; color: #666; margin: 10px 0 4px; }
+  .row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 2px 0; }
+  button { font: inherit; padding: 3px 8px; border: 1px solid #b5b5b5; background: #f7f7f7; border-radius: 4px; cursor: pointer; }
+  button:hover { background: #e9e9e9; }
+  button.on { background: #333; border-color: #333; color: #fff; }
+  #imgs { display: grid; grid-template-columns: repeat(8, 1fr); gap: 3px; }
+  #imgs button { padding: 3px 0; }
+  #imgs button.done { border-color: #2f7d32; }
+  #imgs button.done:not(.on) { background: #e3f1e3; }
+  .cls { display: flex; align-items: center; gap: 5px; }
+  .sw { display: inline-block; width: 13px; height: 13px; border-radius: 2px; border: 1px solid #0006; }
+  input[type=text] { font: inherit; width: 100%; padding: 4px 6px; border: 1px solid #b5b5b5; border-radius: 4px; }
+  input[type=range] { width: 140px; vertical-align: middle; }
+  label { user-select: none; }
+  #name.missing { border-color: #c00; background: #fff4f4; }
+  #msg { flex: none; min-height: 1.45em; font-size: 13px; margin: 0 0 4px; color: #1d4f86; }
+  #saved { font-size: 12px; color: #555; }
+  .warn { color: #b00000 !important; font-weight: 600; }
+  #banner { display: none; background: #b00000; color: #fff; padding: 4px 14px; font-weight: 600; }
+  #export { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; padding: 4px 12px; }
+  #export:hover { background: #184c86; }
+  #accept { background: #2f7d32; border-color: #2f7d32; color: #fff; }
+  #help { font-size: 12px; color: #444; margin: 0; padding-left: 16px; }
+  #help li { margin: 1px 0; }
+  kbd { font: 11px/1 ui-monospace, Consolas, monospace; border: 1px solid #bbb; border-bottom-width: 2px; border-radius: 3px; padding: 1px 4px; background: #fafafa; }
+  #stage { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  #info { flex: none; margin: 0 0 2px; font-size: 13.5px; }
+  #vp { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #202020; border: 1px solid #555; touch-action: none; user-select: none; outline: none; }
+  #vp.t-fill, #vp.t-lasso { cursor: crosshair; }
+  #vp.t-brush { cursor: none; }
+  #vp.panning, #vp.space { cursor: grab; }
+  #world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+  #world canvas { position: absolute; left: 0; top: 0; display: block; }
+  #vp.pix #world canvas { image-rendering: pixelated; }
+  #cui { position: absolute; left: 0; top: 0; pointer-events: none; }
+  #loading { position: absolute; left: 12px; top: 10px; color: #fff; font-size: 14px; pointer-events: none; }
+  #nojs { color: #b00000; font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Carbide labelling: 8 SEM images</h1>
+  <p id="instr">
+    <b>Carbide (key C):</b> paint only the big, smooth eutectic carbides; leave the many tiny dots and short rods in the bright matrix between them empty.
+     Big carbides have clean, sharp edges. Large grey patches with fuzzy or ragged edges in the middle of the bright metal are metal, not carbide: leave them empty. Leave round black pores empty too.<b>Shell (key S):</b> if a big carbide has a separate band running along its edge that looks different from both the carbide and the matrix, paint that band as shell.
+    <b>Unsure (key U):</b> use it only for areas you still cannot decide after zooming in.
+    Fastest way: with Fill (F) click inside a carbide, check the coloured preview, make it bigger or smaller with the <kbd>,</kbd> and <kbd>.</kbd> keys, press <kbd>Enter</kbd>, then tidy the edges with Brush (B) or Lasso (L).
+    Do the images in order and tick <b>Done</b> for each one you finish; four finished images are already useful.
+    Label from the picture alone: do not ask for, or look at, any computer or model result for these images.
+    Your work saves itself in this browser; press <b>Export</b> when you stop and send the downloaded file back.
+  </p>
+  <noscript><p id="nojs">This page needs JavaScript enabled.</p></noscript>
+</header>
+<div id="banner"></div>
+<main>
+  <aside id="panel">
+    <h2>Your name</h2>
+    <input type="text" id="name" placeholder="Needed for export" autocomplete="off" spellcheck="false">
+
+    <h2>Images</h2>
+    <div id="imgs"></div>
+    <div id="progress" style="font-size:13px;margin-top:3px"></div>
+    <div class="row" style="margin-top:3px">
+      <label><input type="checkbox" id="done"> Done</label>
+      <button id="donenext" title="Mark this image done and open the next unfinished one">Done &rarr; next image</button>
+    </div>
+    <div id="ttime" style="font-size:13px"></div>
+
+    <h2>Label</h2>
+    <div class="row">
+      <button class="cls" data-cls="1" title="Carbide (C or 1)"><span class="sw" id="sw1"></span>Carbide</button>
+      <button class="cls" data-cls="2" title="Shell (S or 2)"><span class="sw" id="sw2"></span>Shell</button>
+      <button class="cls" data-cls="3" title="Unsure (U or 3)"><span class="sw" id="sw3"></span>Unsure</button>
+      <button class="cls" data-cls="0" title="Erase (E or 4)"><span class="sw" style="background:#fff"></span>Erase</button>
+    </div>
+
+    <h2>Tool</h2>
+    <div class="row">
+      <button data-tool="fill" title="Click-to-fill (F)">Fill</button>
+      <button data-tool="lasso" title="Lasso or polygon (L)">Lasso</button>
+      <button data-tool="brush" title="Brush (B)">Brush</button>
+    </div>
+    <div class="row"><label for="tol" style="width:72px">Tolerance</label><input type="range" id="tol" min="1" max="90" step="1"><span id="tolv"></span></div>
+    <div class="row"><label><input type="checkbox" id="holes"> Fill holes</label>
+      <button id="accept" title="Accept the preview (Enter)">Accept</button><button id="cancel" title="Cancel (Esc)">Cancel</button></div>
+    <div class="row"><label for="size" style="width:72px">Brush size</label><input type="range" id="size" min="1" max="200" step="1"><span id="sizev"></span></div>
+    <div class="row"><label><input type="checkbox" id="onlyempty"> Paint only on unlabelled pixels</label></div>
+
+    <h2>Overlay and view</h2>
+    <div class="row"><label for="opacity" style="width:72px">Opacity</label><input type="range" id="opacity" min="0" max="100" step="5"><span id="opv"></span></div>
+    <div class="row">
+      <label><input type="checkbox" id="hide"> Hide (<kbd>H</kbd>)</label>
+      <label><input type="checkbox" id="outline"> Outline only (<kbd>O</kbd>)</label>
+    </div>
+    <div class="row"><label for="contrast" style="width:72px">Contrast</label><input type="range" id="contrast" min="50" max="300" step="10"><span id="conv"></span></div>
+    <div class="row"><label for="bright" style="width:72px">Brightness</label><input type="range" id="bright" min="50" max="150" step="5"><span id="briv"></span></div>
+    <div class="row">
+      <button data-zoom="fit" title="Whole image (0)">Fit</button>
+      <button data-zoom="1">100%</button><button data-zoom="2">200%</button><button data-zoom="4">400%</button>
+    </div>
+
+    <h2>Edit</h2>
+    <div class="row">
+      <button id="undo" title="Ctrl+Z">Undo</button>
+      <button id="redo" title="Ctrl+Y">Redo</button>
+      <button id="clear" title="Remove every label on this image (can be undone)">Clear image</button>
+    </div>
+
+    <h2>Save and send</h2>
+    <div class="row">
+      <button id="export">Export</button>
+      <button id="importbtn" title="Continue from a file exported earlier, for example on another computer">Load export&hellip;</button>
+      <input type="file" id="importfile" accept=".json,application/json" style="display:none">
+    </div>
+    <div id="saved"></div>
+
+    <h2>Keys and mouse</h2>
+    <ul id="help">
+      <li>Wheel: zoom at the pointer. Right or middle drag, or <kbd>Space</kbd> + drag: move the image. <kbd>0</kbd> whole image, <kbd>+</kbd> <kbd>-</kbd> zoom</li>
+      <li><kbd>C</kbd> carbide, <kbd>S</kbd> shell, <kbd>U</kbd> unsure, <kbd>E</kbd> erase (or <kbd>1</kbd>&ndash;<kbd>4</kbd>)</li>
+      <li><b>Fill</b> <kbd>F</kbd>: click shows a preview; <kbd>,</kbd> <kbd>.</kbd> tolerance; <kbd>Shift</kbd>+click adds another piece; <kbd>Enter</kbd> or a click inside the preview accepts; <kbd>Esc</kbd> cancels. Untick <i>Fill holes</i> when a carbide wraps around a piece of matrix. With Erase, a click removes the labelled patch under it</li>
+      <li><b>Lasso</b> <kbd>L</kbd>: drag around an area, or click corner by corner and finish with <kbd>Enter</kbd>, a double-click or a click on the first corner; <kbd>Backspace</kbd> removes the last corner</li>
+      <li><b>Brush</b> <kbd>B</kbd>: <kbd>[</kbd> <kbd>]</kbd> size</li>
+      <li><kbd>H</kbd> hide or show labels, <kbd>O</kbd> outline only, <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo, <kbd>Ctrl</kbd>+<kbd>Y</kbd> redo</li>
+    </ul>
+  </aside>
+  <section id="stage">
+    <div id="info"></div>
+    <div id="msg"></div>
+    <div id="vp" tabindex="0">
+      <div id="world">
+        <canvas id="cimg"></canvas>
+        <canvas id="cov"></canvas>
+        <canvas id="cpv"></canvas>
+      </div>
+      <canvas id="cui"></canvas>
+      <div id="loading">Loading image&hellip;</div>
+    </div>
+  </section>
+</main>
+<script>
+var PAGE = /*__PAGE__*/null;
+
+// BEGIN CODEC
+// Mask encoding shared with scripts/e19_labels.py (keep both in step).
+//   Each image has one height x width mask of uint8 values: 0 none, 1 carbide, 2 shell, 3 unsure.
+//   "mask_encoding": "rle-value-length-rowmajor": the mask is flattened row by row (row 0 first,
+//   left to right within a row) and stored in "rle" as a flat list [value, length, value, length, ...];
+//   every length is > 0 and the lengths sum to height * width.
+//   "mask_crc32": CRC-32 (zlib polynomial) of the flattened mask bytes, 8 hex digits.
+//   "mask_sha256": SHA-256 of the same bytes (null if the browser could not compute it).
+var CODEC = (function () {
+  'use strict';
+  var FORMAT = 'michack3-e19-labels/v1';
+  var ENCODING = 'rle-value-length-rowmajor';
+  var LAYOUT = 'height x width uint8 mask flattened row by row (row 0 first, left to right); ' +
+    'rle = [value, length, value, length, ...], lengths > 0, summing to height*width; ' +
+    'values 0 none, 1 carbide, 2 shell, 3 unsure';
+  var CLASSES = { '0': 'none', '1': 'carbide', '2': 'shell', '3': 'unsure' };
+
+  function rleEncode(m) {
+    var out = [], v = m[0], n = 0, len = m.length;
+    for (var i = 0; i < len; i++) {
+      var x = m[i];
+      if (x === v) { n++; } else { out.push(v, n); v = x; n = 1; }
+    }
+    out.push(v, n);
+    return out;
+  }
+
+  function rleDecode(r, size, into) {
+    if (!r || r.length % 2) { throw new Error('run list has odd length'); }
+    var m = into || new Uint8Array(size), pos = 0;
+    for (var i = 0; i < r.length; i += 2) {
+      var v = r[i], n = r[i + 1];
+      if (!(v === 0 || v === 1 || v === 2 || v === 3)) { throw new Error('bad value at run ' + i / 2); }
+      if (!(n > 0 && n === Math.floor(n)) || pos + n > size) { throw new Error('bad length at run ' + i / 2); }
+      m.fill(v, pos, pos + n);
+      pos += n;
+    }
+    if (pos !== size) { throw new Error('runs cover ' + pos + ' pixels, expected ' + size); }
+    return m;
+  }
+
+  function counts(m) {
+    var c = [0, 0, 0, 0];
+    for (var i = 0; i < m.length; i++) { c[m[i]]++; }
+    return c;
+  }
+
+  var CRC_TABLE = (function () {
+    var t = new Int32Array(256);
+    for (var n = 0; n < 256; n++) {
+      var c = n;
+      for (var k = 0; k < 8; k++) { c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); }
+      t[n] = c;
+    }
+    return t;
+  })();
+  function crc32(m) {
+    var c = -1;
+    for (var i = 0; i < m.length; i++) { c = CRC_TABLE[(c ^ m[i]) & 0xFF] ^ (c >>> 8); }
+    return ('00000000' + ((c ^ -1) >>> 0).toString(16)).slice(-8);
+  }
+
+  return { FORMAT: FORMAT, ENCODING: ENCODING, LAYOUT: LAYOUT, CLASSES: CLASSES,
+           rleEncode: rleEncode, rleDecode: rleDecode, counts: counts, crc32: crc32 };
+})();
+// END CODEC
+
+(function () {
+  'use strict';
+  if (!PAGE) { document.body.innerHTML = '<p style="padding:20px">This is the page template. Run scripts/e19_make_label_page.py and open index.html.</p>'; return; }
+  var W = PAGE.width, H = PAGE.height, N = W * H, IMGS = PAGE.images, NI = IMGS.length;
+  var RGB = { 1: [0, 114, 178], 2: [230, 159, 0], 3: [204, 121, 167] };   // Okabe-Ito blue, orange, reddish purple
+  var CLASS_NAMES = ['erase', 'carbide', 'shell', 'unsure'];
+  var IDLE_MS = 60000, MAX_UNDO = 40, MAXZ = 4, LEAK_FRAC = 0.4;
+  function $(id) { return document.getElementById(id); }
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+
+  var st = { cur: 0, cls: 1, tool: 'fill', size: 14, tol: 20, holes: true, onlyEmpty: false,
+             opacity: 0.5, hidden: false, outline: false, contrast: 100, bright: 100 };
+  var masks = [], done = [], active = [], firstEdit = [], doneAt = [], ver = [], savedVer = [];
+  var undoS = [], redoS = [], hasLab = [];
+  function refreshLab(k) { hasLab[k] = CODEC.counts(masks[k])[0] !== N; }
+  for (var k0 = 0; k0 < NI; k0++) {
+    masks.push(new Uint8Array(N)); done.push(false); active.push(0); firstEdit.push(null); doneAt.push(null);
+    ver.push(0); savedVer.push(0); undoS.push([]); redoS.push([]); hasLab.push(false);
+  }
+  function mask() { return masks[st.cur]; }
+
+  // ---------- canvases ----------
+  var vp = $('vp'), world = $('world'), cImg = $('cimg'), cOv = $('cov'), cPv = $('cpv'), cUi = $('cui');
+  world.style.width = W + 'px'; world.style.height = H + 'px';
+  [cImg, cOv, cPv].forEach(function (c) { c.width = W; c.height = H; c.style.width = W + 'px'; c.style.height = H + 'px'; });
+  var gImg = cImg.getContext('2d'), gOv = cOv.getContext('2d'), gPv = cPv.getContext('2d'), gUi = cUi.getContext('2d');
+  var ovData = gOv.createImageData(W, H), ov32 = new Uint32Array(ovData.data.buffer);
+  function pack(r, g, b, a) { return ((a << 24) | (b << 16) | (g << 8) | r) >>> 0; }
+  var PAL = new Uint32Array(4);
+  [1, 2, 3].forEach(function (c) { PAL[c] = pack(RGB[c][0], RGB[c][1], RGB[c][2], 255); $('sw' + c).style.background = 'rgb(' + RGB[c].join(',') + ')'; });
+
+  function paintRect(x0, y0, x1, y1) {   // half-open [x0,x1) x [y0,y1)
+    x0 = clamp(x0 | 0, 0, W); x1 = clamp(Math.ceil(x1), 0, W); y0 = clamp(y0 | 0, 0, H); y1 = clamp(Math.ceil(y1), 0, H);
+    if (x1 <= x0 || y1 <= y0) { return; }
+    var m = mask(), o = st.outline;
+    for (var y = y0; y < y1; y++) {
+      var i = y * W + x0;
+      for (var x = x0; x < x1; x++, i++) {
+        var v = m[i];
+        if (v && o && x > 0 && x < W - 1 && y > 0 && y < H - 1 &&
+            m[i - 1] === v && m[i + 1] === v && m[i - W] === v && m[i + W] === v) { v = 0; }
+        ov32[i] = v ? PAL[v] : 0;
+      }
+    }
+    gOv.putImageData(ovData, 0, 0, x0, y0, x1 - x0, y1 - y0);
+  }
+  var dirtyBox = null;
+  function markDirty(x0, y0, x1, y1) {
+    if (!dirtyBox) { dirtyBox = [x0, y0, x1, y1]; requestAnimationFrame(flushDirty); }
+    else { dirtyBox[0] = Math.min(dirtyBox[0], x0); dirtyBox[1] = Math.min(dirtyBox[1], y0); dirtyBox[2] = Math.max(dirtyBox[2], x1); dirtyBox[3] = Math.max(dirtyBox[3], y1); }
+  }
+  function flushDirty() { var b = dirtyBox; dirtyBox = null; if (b) { paintRect(b[0] - 1, b[1] - 1, b[2] + 2, b[3] + 2); } }
+  function repaintAll() { dirtyBox = null; paintRect(0, 0, W, H); }
+
+  // ---------- images ----------
+  var imgEls = {};
+  function imgEl(k) {
+    if (!imgEls[k]) { var e = new Image(); e.decoding = 'async'; e.src = IMGS[k].src; imgEls[k] = e; }
+    return imgEls[k];
+  }
+  function drawImage() {
+    var k = st.cur, e = imgEl(k);
+    gImg.clearRect(0, 0, W, H);
+    if (e.complete && e.naturalWidth) { gImg.drawImage(e, 0, 0, W, H); $('loading').style.display = 'none'; }
+    else {
+      $('loading').style.display = '';
+      e.addEventListener('load', function () { if (st.cur === k) { drawImage(); } }, { once: true });
+    }
+    if (k + 1 < NI) { imgEl(k + 1); }
+  }
+  function applyFilter() { cImg.style.filter = 'contrast(' + st.contrast + '%) brightness(' + st.bright + '%)'; }
+
+  // smoothed grey copy for click-to-fill (two passes of a 3 x 3 box blur on the displayed image)
+  var smooth = null, smoothFor = -1;
+  function getSmooth() {
+    if (smooth && smoothFor === st.cur) { return smooth; }
+    var e = imgEl(st.cur);
+    if (!e.complete || !e.naturalWidth) { return null; }
+    var c = document.createElement('canvas'); c.width = W; c.height = H;
+    var g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(e, 0, 0, W, H);
+    var d = g.getImageData(0, 0, W, H).data, a = new Uint8Array(N), b = new Uint8Array(N), t = new Uint16Array(N);
+    for (var i = 0; i < N; i++) { a[i] = d[i * 4]; }
+    d = null; c.width = c.height = 1;
+    boxBlur3(a, b, t); boxBlur3(b, a, t);
+    smooth = a; smoothFor = st.cur;
+    return smooth;
+  }
+  function boxBlur3(src, dst, tmp) {
+    var x, y, i;
+    for (y = 0; y < H; y++) {
+      i = y * W;
+      tmp[i] = 2 * src[i] + src[i + 1];
+      for (x = 1; x < W - 1; x++) { tmp[i + x] = src[i + x - 1] + src[i + x] + src[i + x + 1]; }
+      tmp[i + W - 1] = src[i + W - 2] + 2 * src[i + W - 1];
+    }
+    for (y = 0; y < H; y++) {
+      var up = (y > 0 ? y - 1 : 0) * W, me = y * W, dn = (y < H - 1 ? y + 1 : H - 1) * W;
+      for (x = 0; x < W; x++) { dst[me + x] = ((tmp[up + x] + tmp[me + x] + tmp[dn + x]) / 9 + 0.5) | 0; }
+    }
+  }
+
+  // ---------- region grow (fill tool) ----------
+  var mark = new Uint32Array(N), gen = 1, queue = new Int32Array(N), queue2 = new Int32Array(N);
+  function nextGen() { gen++; if (gen > 0xFFFFFFF0) { mark.fill(0); gen = 1; } return gen; }
+  var pend = null;   // pending preview {seeds, gen, idx, box, leaked}
+
+  function grow(S, g, sx, sy, tol, qt, box) {
+    var sum = 0, n = 0;
+    for (var dy = -2; dy <= 2; dy++) {
+      for (var dx = -2; dx <= 2; dx++) {
+        var xx = sx + dx, yy = sy + dy;
+        if (xx >= 0 && yy >= 0 && xx < W && yy < H) { sum += S[yy * W + xx]; n++; }
+      }
+    }
+    var sv = sum / n, lo = sv - tol, hi = sv + tol, cap = Math.floor(N * LEAK_FRAC);
+    var s0 = sy * W + sx;
+    if (mark[s0] === g) { return { qt: qt, leaked: false }; }
+    var qh = qt;
+    mark[s0] = g; queue[qt++] = s0;
+    while (qh < qt) {
+      var i = queue[qh++], x = i % W, y = (i - x) / W, j, v;
+      if (x < box[0]) { box[0] = x; } if (x > box[2]) { box[2] = x; }
+      if (y < box[1]) { box[1] = y; } if (y > box[3]) { box[3] = y; }
+      if (x > 0) { j = i - 1; if (mark[j] !== g) { v = S[j]; if (v >= lo && v <= hi) { mark[j] = g; queue[qt++] = j; } } }
+      if (x < W - 1) { j = i + 1; if (mark[j] !== g) { v = S[j]; if (v >= lo && v <= hi) { mark[j] = g; queue[qt++] = j; } } }
+      if (y > 0) { j = i - W; if (mark[j] !== g) { v = S[j]; if (v >= lo && v <= hi) { mark[j] = g; queue[qt++] = j; } } }
+      if (y < H - 1) { j = i + W; if (mark[j] !== g) { v = S[j]; if (v >= lo && v <= hi) { mark[j] = g; queue[qt++] = j; } } }
+      if (qt > cap) { return { qt: qt, leaked: true }; }
+    }
+    return { qt: qt, leaked: false };
+  }
+
+  function fillHoles(g, box, qt) {
+    var x0 = Math.max(0, box[0] - 1), y0 = Math.max(0, box[1] - 1), x1 = Math.min(W - 1, box[2] + 1), y1 = Math.min(H - 1, box[3] + 1);
+    var og = nextGen(), qh = 0, q = 0, x, y, i;
+    function seed(i) { if (mark[i] !== g && mark[i] !== og) { mark[i] = og; queue2[q++] = i; } }
+    for (x = x0; x <= x1; x++) { seed(y0 * W + x); seed(y1 * W + x); }
+    for (y = y0; y <= y1; y++) { seed(y * W + x0); seed(y * W + x1); }
+    while (qh < q) {
+      i = queue2[qh++]; x = i % W; y = (i - x) / W;
+      if (x > x0) { seed(i - 1); } if (x < x1) { seed(i + 1); }
+      if (y > y0) { seed(i - W); } if (y < y1) { seed(i + W); }
+    }
+    for (y = y0; y <= y1; y++) {
+      for (x = x0, i = y * W + x0; x <= x1; x++, i++) {
+        if (mark[i] !== g && mark[i] !== og) { mark[i] = g; queue[qt++] = i; }
+      }
+    }
+    return qt;
+  }
+
+  function computePending(seeds) {
+    var S = getSmooth();
+    if (!S) { setMsg('The image is still loading; try again in a moment.'); return; }
+    clearPreview();
+    var g = nextGen(), qt = 0, box = [W, H, -1, -1], leaked = false;
+    for (var s = 0; s < seeds.length && !leaked; s++) {
+      var r = grow(S, g, seeds[s][0], seeds[s][1], st.tol, qt, box);
+      qt = r.qt; leaked = r.leaked;
+    }
+    if (st.holes && !leaked) { qt = fillHoles(g, box, qt); }
+    pend = { seeds: seeds, gen: g, idx: queue.slice(0, qt), box: box, leaked: leaked };
+    renderPreview();
+    var t = 'Preview (tolerance ' + st.tol + '): Enter or a click inside it accepts, Esc cancels; , and . change the tolerance; Shift+click adds a piece.';
+    setMsg(leaked ? 'The fill ran into the matrix and was stopped. Press , to lower the tolerance (now ' + st.tol + ') or Esc.' : t, leaked);
+  }
+
+  var pvBox = null;
+  function clearPreview() {
+    if (pvBox) { gPv.clearRect(pvBox[0], pvBox[1], pvBox[2] - pvBox[0] + 1, pvBox[3] - pvBox[1] + 1); pvBox = null; }
+    pend = null;
+  }
+  function renderPreview() {
+    if (!pend || pend.box[2] < 0) { return; }
+    var b = pend.box, w = b[2] - b[0] + 1, h = b[3] - b[1] + 1, g = pend.gen, idx = pend.idx;
+    var im = gPv.createImageData(w, h), d32 = new Uint32Array(im.data.buffer);
+    var c = st.cls ? RGB[st.cls] : [255, 255, 255];
+    var FILL = pack(c[0], c[1], c[2], 150), EDGE = pack(0, 0, 0, 255);
+    for (var k = 0; k < idx.length; k++) {
+      var i = idx[k], x = i % W, y = (i - x) / W;
+      var edge = x === 0 || y === 0 || x === W - 1 || y === H - 1 ||
+                 mark[i - 1] !== g || mark[i + 1] !== g || mark[i - W] !== g || mark[i + W] !== g;
+      d32[(y - b[1]) * w + (x - b[0])] = edge ? EDGE : FILL;
+    }
+    gPv.putImageData(im, b[0], b[1]);
+    pvBox = b.slice();
+  }
+
+  function acceptPending() {
+    if (!pend) { setMsg('Nothing to accept: click inside a carbide first.'); return; }
+    if (pend.leaked) { setMsg('This preview ran into the matrix; lower the tolerance with , first (or Esc).', true); return; }
+    var p = pend, v = st.cls, m = mask(), only = st.onlyEmpty && v !== 0, n = 0;
+    var snap = beginEdit();
+    for (var k = 0; k < p.idx.length; k++) {
+      var i = p.idx[k];
+      if (only && m[i] !== 0 && m[i] !== v) { continue; }
+      if (m[i] !== v) { m[i] = v; n++; }
+    }
+    clearPreview();
+    endEdit(snap, n > 0, p.box[0], p.box[1], p.box[2] + 1, p.box[3] + 1);
+    setMsg(n ? 'Added ' + CLASS_NAMES[v] + '.' : 'Nothing changed.');
+  }
+
+  function erasePatch(x, y) {
+    var m = mask(), s0 = y * W + x, v = m[s0];
+    if (!v) { setMsg('Nothing is labelled under the pointer.'); return; }
+    var snap = beginEdit(), qh = 0, qt = 0, box = [x, y, x, y];
+    m[s0] = 0; queue[qt++] = s0;
+    while (qh < qt) {
+      var i = queue[qh++], xx = i % W, yy = (i - xx) / W;
+      if (xx < box[0]) { box[0] = xx; } if (xx > box[2]) { box[2] = xx; }
+      if (yy < box[1]) { box[1] = yy; } if (yy > box[3]) { box[3] = yy; }
+      if (xx > 0 && m[i - 1] === v) { m[i - 1] = 0; queue[qt++] = i - 1; }
+      if (xx < W - 1 && m[i + 1] === v) { m[i + 1] = 0; queue[qt++] = i + 1; }
+      if (yy > 0 && m[i - W] === v) { m[i - W] = 0; queue[qt++] = i - W; }
+      if (yy < H - 1 && m[i + W] === v) { m[i + W] = 0; queue[qt++] = i + W; }
+    }
+    endEdit(snap, true, box[0], box[1], box[2] + 1, box[3] + 1);
+    setMsg('Removed that ' + CLASS_NAMES[v] + ' patch (Ctrl+Z undoes it).');
+  }
+
+  // ---------- polygon fill ----------
+  function fillPolygon(pts, v) {
+    var m = mask(), only = st.onlyEmpty && v !== 0, n = pts.length, changed = 0;
+    var ymin = Infinity, ymax = -Infinity, xmin = Infinity, xmax = -Infinity, k;
+    for (k = 0; k < n; k++) {
+      ymin = Math.min(ymin, pts[k].y); ymax = Math.max(ymax, pts[k].y);
+      xmin = Math.min(xmin, pts[k].x); xmax = Math.max(xmax, pts[k].x);
+    }
+    var ya = clamp(Math.floor(ymin), 0, H - 1), yb = clamp(Math.ceil(ymax), 0, H - 1), xs = [];
+    for (var y = ya; y <= yb; y++) {
+      var yc = y + 0.5;
+      xs.length = 0;
+      for (k = 0; k < n; k++) {
+        var a = pts[k], b = pts[(k + 1) % n];
+        if ((a.y <= yc && b.y > yc) || (b.y <= yc && a.y > yc)) { xs.push(a.x + (yc - a.y) * (b.x - a.x) / (b.y - a.y)); }
+      }
+      xs.sort(function (p, q) { return p - q; });
+      for (var j = 0; j + 1 < xs.length; j += 2) {
+        var x0 = Math.max(0, Math.ceil(xs[j] - 0.5)), x1 = Math.min(W - 1, Math.ceil(xs[j + 1] - 0.5) - 1);
+        for (var x = x0, i = y * W + x0; x <= x1; x++, i++) {
+          if (only && m[i] !== 0 && m[i] !== v) { continue; }
+          if (m[i] !== v) { m[i] = v; changed++; }
+        }
+      }
+    }
+    return { n: changed, box: [Math.floor(xmin), ya, Math.ceil(xmax) + 1, yb + 1] };
+  }
+
+  // ---------- brush ----------
+  var stroke = null;
+  function stamp(px, py) {
+    var m = mask(), v = st.cls, only = st.onlyEmpty && v !== 0, d = st.size, h = d / 2, r2 = h * h + 1e-6;
+    var cx = d % 2 ? Math.floor(px) + 0.5 : Math.round(px), cy = d % 2 ? Math.floor(py) + 0.5 : Math.round(py);
+    var x0 = Math.max(0, Math.floor(cx - h)), x1 = Math.min(W - 1, Math.ceil(cx + h));
+    var y0 = Math.max(0, Math.floor(cy - h)), y1 = Math.min(H - 1, Math.ceil(cy + h));
+    for (var y = y0; y <= y1; y++) {
+      var dy = y + 0.5 - cy;
+      for (var x = x0; x <= x1; x++) {
+        var dx = x + 0.5 - cx;
+        if (dx * dx + dy * dy <= r2) {
+          var i = y * W + x;
+          if (only && m[i] !== 0 && m[i] !== v) { continue; }
+          if (m[i] !== v) { m[i] = v; stroke.changed = true; }
+        }
+      }
+    }
+    if (x1 >= x0 && y1 >= y0) {
+      var b = stroke.box;
+      b[0] = Math.min(b[0], x0); b[1] = Math.min(b[1], y0); b[2] = Math.max(b[2], x1 + 1); b[3] = Math.max(b[3], y1 + 1);
+      markDirty(x0, y0, x1 + 1, y1 + 1);
+    }
+  }
+  function strokeTo(p) {
+    var l = stroke.last, dx = p.x - l.x, dy = p.y - l.y, dist = Math.sqrt(dx * dx + dy * dy);
+    var n = Math.max(1, Math.ceil(dist / Math.max(0.5, st.size / 4)));
+    for (var k = 1; k <= n; k++) { stamp(l.x + dx * k / n, l.y + dy * k / n); }
+    stroke.last = p;
+  }
+  function endStroke() {
+    if (!stroke) { return; }
+    var s = stroke; stroke = null;
+    endEdit(s.snap, s.changed, s.box[0], s.box[1], s.box[2], s.box[3]);
+  }
+
+  // ---------- undo (whole-mask run-length snapshots, per image) ----------
+  function beginEdit() { return Uint32Array.from(CODEC.rleEncode(mask())); }
+  function endEdit(snap, changed, x0, y0, x1, y1) {
+    if (!changed) { return; }
+    var k = st.cur;
+    undoS[k].push(snap); if (undoS[k].length > MAX_UNDO) { undoS[k].shift(); }
+    redoS[k] = [];
+    touched(k);
+    markDirty(x0, y0, x1, y1);
+  }
+  function touched(k) {
+    refreshLab(k);
+    ver[k]++;
+    if (!firstEdit[k]) { firstEdit[k] = new Date().toISOString(); }
+    renderImgList(); scheduleSave();
+  }
+  function undo() {
+    var k = st.cur;
+    if (stroke) { return; }
+    if (pend) { clearPreview(); setMsg('Preview cancelled.'); return; }
+    if (poly) { poly = null; drawUi(); setMsg('Lasso cancelled.'); return; }
+    if (!undoS[k].length) { setMsg('Nothing to undo on this image.'); return; }
+    redoS[k].push(Uint32Array.from(CODEC.rleEncode(masks[k])));
+    CODEC.rleDecode(undoS[k].pop(), N, masks[k]);
+    touched(k); repaintAll(); setMsg('Undone.');
+  }
+  function redo() {
+    var k = st.cur;
+    if (stroke || !redoS[k].length) { setMsg('Nothing to redo on this image.'); return; }
+    undoS[k].push(Uint32Array.from(CODEC.rleEncode(masks[k])));
+    CODEC.rleDecode(redoS[k].pop(), N, masks[k]);
+    touched(k); repaintAll(); setMsg('Redone.');
+  }
+
+  // ---------- view: zoom and pan ----------
+  var view = { s: 1, tx: 0, ty: 0, atFit: true }, vpW = 1, vpH = 1;
+  function fitScale() { return Math.min(vpW / W, vpH / H); }
+  function minScale() { return Math.min(1, fitScale()); }
+  function clampPan() {
+    var w = W * view.s, h = H * view.s;
+    view.tx = w <= vpW ? (vpW - w) / 2 : clamp(view.tx, vpW - w, 0);
+    view.ty = h <= vpH ? (vpH - h) / 2 : clamp(view.ty, vpH - h, 0);
+  }
+  function applyView() {
+    world.style.transform = 'translate(' + view.tx + 'px,' + view.ty + 'px) scale(' + view.s + ')';
+    vp.classList.toggle('pix', view.s >= 1.5);
+    renderInfo(); drawUi();
+  }
+  function zoomAt(ns, mx, my) {
+    ns = clamp(ns, minScale(), MAXZ);
+    view.tx = mx - (mx - view.tx) * ns / view.s; view.ty = my - (my - view.ty) * ns / view.s; view.s = ns;
+    view.atFit = Math.abs(ns - fitScale()) < 1e-9;
+    clampPan(); applyView();
+  }
+  function zoomTo(z) { if (z === 'fit') { view.s = fitScale(); view.atFit = true; clampPan(); applyView(); } else { zoomAt(z, vpW / 2, vpH / 2); } }
+  function resizeVp() {
+    var r = vp.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    vpW = Math.max(1, r.width); vpH = Math.max(1, r.height);
+    cUi.width = Math.round(vpW * dpr); cUi.height = Math.round(vpH * dpr);
+    cUi.style.width = vpW + 'px'; cUi.style.height = vpH + 'px';
+    gUi.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (view.atFit || view.s < minScale()) { view.s = fitScale(); view.atFit = true; }
+    clampPan(); applyView();
+  }
+  window.addEventListener('resize', resizeVp);
+  vp.addEventListener('wheel', function (e) {
+    e.preventDefault(); noteInput();
+    var r = vp.getBoundingClientRect(), dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+    zoomAt(view.s * Math.exp(-dy * 0.0018), e.clientX - r.left, e.clientY - r.top);
+  }, { passive: false });
+
+  // ---------- pointer ----------
+  var pointer = null, panning = null, spaceDown = false, poly = null, lasso = null, lastInput = 0;
+  function noteInput() { lastInput = Date.now(); }
+  function toImg(e) { var r = vp.getBoundingClientRect(); return { x: (e.clientX - r.left - view.tx) / view.s, y: (e.clientY - r.top - view.ty) / view.s, sx: e.clientX - r.left, sy: e.clientY - r.top }; }
+  function toScr(p) { return [view.tx + p.x * view.s, view.ty + p.y * view.s]; }
+
+  function drawUi() {
+    gUi.clearRect(0, 0, vpW, vpH);
+    if (poly && poly.pts.length) {
+      gUi.beginPath();
+      poly.pts.forEach(function (p, k) { var s = toScr(p); if (k) { gUi.lineTo(s[0], s[1]); } else { gUi.moveTo(s[0], s[1]); } });
+      if (pointer && !(lasso && lasso.free)) { gUi.lineTo(pointer.sx, pointer.sy); }
+      if (lasso && lasso.free) { gUi.closePath(); }
+      var c = st.cls ? RGB[st.cls] : [255, 255, 255];
+      gUi.lineWidth = 3; gUi.strokeStyle = 'rgba(0,0,0,0.8)'; gUi.stroke();
+      gUi.lineWidth = 1.5; gUi.strokeStyle = 'rgb(' + c.join(',') + ')'; gUi.stroke();
+      if (!(lasso && lasso.free)) {
+        var f = toScr(poly.pts[0]);
+        gUi.beginPath(); gUi.arc(f[0], f[1], 6, 0, 2 * Math.PI);
+        gUi.lineWidth = 2; gUi.strokeStyle = '#fff'; gUi.stroke();
+      }
+    }
+    if (pointer && st.tool === 'brush' && !panning) {
+      var r = Math.max(st.size / 2 * view.s, 2);
+      gUi.beginPath(); gUi.arc(pointer.sx, pointer.sy, r, 0, 2 * Math.PI);
+      gUi.lineWidth = 2.5; gUi.strokeStyle = 'rgba(0,0,0,0.85)'; gUi.stroke();
+      gUi.lineWidth = 1.2; gUi.strokeStyle = st.cls ? 'rgb(' + RGB[st.cls].join(',') + ')' : '#fff'; gUi.stroke();
+    }
+  }
+
+  function closePoly() {
+    if (!poly) { return; }
+    var pts = [];
+    poly.pts.forEach(function (p) {
+      var l = pts[pts.length - 1];
+      if (!l || Math.abs(l.x - p.x) > 0.25 || Math.abs(l.y - p.y) > 0.25) { pts.push(p); }
+    });
+    poly = null; lasso = null; drawUi();
+    if (pts.length < 3) { setMsg('A lasso needs at least three corners.'); return; }
+    var snap = beginEdit(), r = fillPolygon(pts, st.cls);
+    endEdit(snap, r.n > 0, r.box[0], r.box[1], r.box[2], r.box[3]);
+    setMsg(r.n ? (st.cls ? 'Added ' + CLASS_NAMES[st.cls] + '.' : 'Erased.') : 'Nothing changed.');
+  }
+
+  vp.addEventListener('pointerdown', function (e) {
+    noteInput(); vp.focus({ preventScroll: true });
+    var p = toImg(e); pointer = p;
+    if (e.button === 1 || e.button === 2 || (e.button === 0 && spaceDown)) {
+      e.preventDefault();
+      panning = { x: e.clientX, y: e.clientY, tx: view.tx, ty: view.ty };
+      vp.classList.add('panning');
+      try { vp.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      return;
+    }
+    if (e.button !== 0) { return; }
+    e.preventDefault();
+    var x = Math.floor(p.x), y = Math.floor(p.y), inside = x >= 0 && y >= 0 && x < W && y < H;
+    if (st.tool === 'fill') {
+      if (!inside) { return; }
+      if (st.cls === 0) { clearPreview(); erasePatch(x, y); return; }
+      if (pend && !e.shiftKey && mark[y * W + x] === pend.gen && !pend.leaked) { acceptPending(); return; }
+      var seeds = (e.shiftKey && pend && !pend.leaked) ? pend.seeds.concat([[x, y]]) : [[x, y]];
+      computePending(seeds);
+    } else if (st.tool === 'brush') {
+      if (pend) { clearPreview(); }
+      stroke = { snap: beginEdit(), changed: false, last: p, box: [W, H, 0, 0] };
+      stamp(p.x, p.y);
+      try { vp.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    } else if (st.tool === 'lasso') {
+      if (pend) { clearPreview(); }
+      var q = { x: clamp(p.x, 0, W), y: clamp(p.y, 0, H) };
+      if (!poly) {
+        poly = { pts: [q] };
+        lasso = { x: e.clientX, y: e.clientY, free: false, first: true };
+      } else {
+        var f = toScr(poly.pts[0]);
+        if (poly.pts.length >= 3 && Math.hypot(f[0] - p.sx, f[1] - p.sy) < 9) { closePoly(); return; }
+        poly.pts.push(q);
+        lasso = { x: e.clientX, y: e.clientY, free: false, first: false };
+      }
+      try { vp.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+      drawUi();
+    }
+  });
+  vp.addEventListener('pointermove', function (e) {
+    noteInput();
+    var p = toImg(e); pointer = p;
+    if (panning) {
+      view.tx = panning.tx + e.clientX - panning.x; view.ty = panning.ty + e.clientY - panning.y;
+      clampPan(); applyView(); return;
+    }
+    if (stroke) { strokeTo(p); }
+    if (lasso && poly) {
+      if (!lasso.free && lasso.first && Math.hypot(e.clientX - lasso.x, e.clientY - lasso.y) > 6) { lasso.free = true; }
+      if (lasso.free) {
+        var l = poly.pts[poly.pts.length - 1], q = { x: clamp(p.x, 0, W), y: clamp(p.y, 0, H) };
+        if (Math.hypot((q.x - l.x) * view.s, (q.y - l.y) * view.s) >= 3) { poly.pts.push(q); }
+      }
+    }
+    drawUi();
+  });
+  function pointerEnd() {
+    if (panning) { panning = null; vp.classList.remove('panning'); return; }
+    endStroke();
+    if (lasso) { var free = lasso.free; lasso = null; if (free) { closePoly(); } }
+  }
+  vp.addEventListener('pointerup', pointerEnd);
+  vp.addEventListener('pointercancel', pointerEnd);
+  vp.addEventListener('lostpointercapture', pointerEnd);
+  vp.addEventListener('pointerleave', function () { if (!stroke && !panning) { pointer = null; drawUi(); } });
+  vp.addEventListener('dblclick', function (e) { if (st.tool === 'lasso' && poly) { e.preventDefault(); closePoly(); } });
+  vp.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  // ---------- panel ----------
+  function setMsg(text, warn) { var el = $('msg'); el.textContent = text || ''; el.className = warn ? 'warn' : ''; }
+
+  function renderImgList() {
+    var html = '', nDone = 0;
+    for (var k = 0; k < NI; k++) {
+      var started = !done[k] && hasLab[k];
+      if (done[k]) { nDone++; }
+      html += '<button class="' + (k === st.cur ? 'on ' : '') + (done[k] ? 'done' : '') + '" data-k="' + k + '" title="' +
+        IMGS[k].name + (done[k] ? ' (done)' : started ? ' (started)' : '') + '">' + (k + 1) + (done[k] ? '✓' : started ? '•' : '') + '</button>';
+    }
+    $('imgs').innerHTML = html;
+    $('progress').textContent = nDone + ' of ' + NI + ' images done' + (nDone < 4 ? ' (four is already useful)' : '');
+    $('done').checked = done[st.cur];
+  }
+  $('imgs').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { selectImage(parseInt(b.getAttribute('data-k'), 10)); } });
+
+  function renderInfo() {
+    var um = PAGE.pixel_nm ? ' (' + (W * PAGE.pixel_nm / 1000).toFixed(1) + ' &micro;m across, ' + PAGE.pixel_nm + ' nm per pixel)' : '';
+    $('info').innerHTML = '<b>' + IMGS[st.cur].name + '</b> of ' + NI + um + ' &nbsp;&middot;&nbsp; zoom ' + Math.round(view.s * 100) + '% &nbsp;&middot;&nbsp; ' +
+      CLASS_NAMES[st.cls] + ' &middot; ' + st.tool + (done[st.cur] ? ' &nbsp;&middot;&nbsp; <span style="color:#2f7d32">done</span>' : '');
+  }
+  function updateTime() {
+    var s = active[st.cur] || 0;
+    $('ttime').textContent = 'Time on this image: ' + Math.floor(s / 60) + ' min ' + (s % 60) + ' s';
+  }
+
+  function selectImage(k) {
+    if (k < 0 || k >= NI) { return; }
+    endStroke(); clearPreview(); poly = null; lasso = null;
+    st.cur = k; smooth = null; smoothFor = -1;
+    drawImage(); repaintAll(); renderImgList(); updateTime();
+    view.s = fitScale(); view.atFit = true; clampPan(); applyView();
+    scheduleSave();
+  }
+
+  function setCls(c) {
+    st.cls = c;
+    Array.prototype.forEach.call(document.querySelectorAll('button.cls'), function (b) { b.classList.toggle('on', +b.getAttribute('data-cls') === c); });
+    if (pend) { if (c === 0) { clearPreview(); } else { renderPreview(); } }
+    renderInfo(); drawUi(); scheduleSave();
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('button.cls'), function (b) { b.addEventListener('click', function () { setCls(+b.getAttribute('data-cls')); }); });
+
+  function setTool(t) {
+    if (t !== st.tool) { endStroke(); if (t !== 'fill') { clearPreview(); } if (t !== 'lasso') { poly = null; lasso = null; } }
+    st.tool = t;
+    Array.prototype.forEach.call(document.querySelectorAll('button[data-tool]'), function (b) { b.classList.toggle('on', b.getAttribute('data-tool') === t); });
+    vp.classList.remove('t-fill', 't-lasso', 't-brush'); vp.classList.add('t-' + t);
+    renderInfo(); drawUi(); scheduleSave();
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('button[data-tool]'), function (b) { b.addEventListener('click', function () { setTool(b.getAttribute('data-tool')); }); });
+
+  function setTol(t) {
+    st.tol = clamp(Math.round(t), 1, 90); $('tol').value = String(st.tol); $('tolv').textContent = String(st.tol);
+    if (pend) { computePending(pend.seeds); }
+    scheduleSave();
+  }
+  $('tol').addEventListener('input', function () { setTol(+this.value); });
+  function setSize(s) { st.size = clamp(Math.round(s), 1, 200); $('size').value = String(st.size); $('sizev').textContent = st.size + ' px'; drawUi(); scheduleSave(); }
+  $('size').addEventListener('input', function () { setSize(+this.value); });
+  function setHoles(h) { st.holes = !!h; $('holes').checked = st.holes; if (pend) { computePending(pend.seeds); } scheduleSave(); }
+  $('holes').addEventListener('change', function () { setHoles(this.checked); });
+  $('onlyempty').addEventListener('change', function () { st.onlyEmpty = this.checked; scheduleSave(); });
+  $('accept').addEventListener('click', acceptPending);
+  $('cancel').addEventListener('click', function () { clearPreview(); poly = null; lasso = null; drawUi(); setMsg('Cancelled.'); });
+
+  function setOpacity(o) { st.opacity = clamp(o, 0, 1); $('opacity').value = String(Math.round(st.opacity * 100)); $('opv').textContent = Math.round(st.opacity * 100) + '%'; cOv.style.opacity = String(st.opacity); scheduleSave(); }
+  $('opacity').addEventListener('input', function () { setOpacity(+this.value / 100); });
+  function setHidden(h) { st.hidden = !!h; $('hide').checked = st.hidden; cOv.style.visibility = st.hidden ? 'hidden' : 'visible'; scheduleSave(); }
+  $('hide').addEventListener('change', function () { setHidden(this.checked); });
+  function setOutline(o) { st.outline = !!o; $('outline').checked = st.outline; repaintAll(); scheduleSave(); }
+  $('outline').addEventListener('change', function () { setOutline(this.checked); });
+  function setContrast(c) { st.contrast = clamp(c, 50, 300); $('contrast').value = String(st.contrast); $('conv').textContent = st.contrast + '%'; applyFilter(); scheduleSave(); }
+  $('contrast').addEventListener('input', function () { setContrast(+this.value); });
+  function setBright(b) { st.bright = clamp(b, 50, 150); $('bright').value = String(st.bright); $('briv').textContent = st.bright + '%'; applyFilter(); scheduleSave(); }
+  $('bright').addEventListener('input', function () { setBright(+this.value); });
+  Array.prototype.forEach.call(document.querySelectorAll('button[data-zoom]'), function (b) {
+    b.addEventListener('click', function () { var z = b.getAttribute('data-zoom'); zoomTo(z === 'fit' ? 'fit' : +z); });
+  });
+
+  $('undo').addEventListener('click', undo);
+  $('redo').addEventListener('click', redo);
+  $('clear').addEventListener('click', function () {
+    var c = CODEC.counts(mask());
+    if (c[0] === N) { setMsg('This image has no labels.'); return; }
+    if (!confirm('Remove every label on ' + IMGS[st.cur].name + '? (Ctrl+Z undoes it.)')) { return; }
+    var snap = beginEdit(); mask().fill(0); endEdit(snap, true, 0, 0, W, H); setMsg('Image cleared (Ctrl+Z undoes it).');
+  });
+  function setDone(k, d) { done[k] = !!d; doneAt[k] = d ? new Date().toISOString() : null; renderImgList(); renderInfo(); scheduleSave(); }
+  $('done').addEventListener('change', function () { setDone(st.cur, this.checked); });
+  $('donenext').addEventListener('click', function () {
+    setDone(st.cur, true);
+    for (var j = 1; j <= NI; j++) { var k = (st.cur + j) % NI; if (!done[k]) { selectImage(k); return; } }
+    setMsg('All images are done. Please press Export and send the file.');
+  });
+  $('name').addEventListener('input', function () { this.classList.remove('missing'); scheduleSave(); });
+
+  // ---------- keys ----------
+  document.addEventListener('keydown', function (e) {
+    var tag = e.target && e.target.tagName;
+    if (tag === 'TEXTAREA' || (tag === 'INPUT' && e.target.type === 'text')) { return; }
+    noteInput();
+    var k = e.key;
+    if (e.ctrlKey || e.metaKey) {
+      if (k === 'z' || k === 'Z') { e.preventDefault(); if (e.shiftKey) { redo(); } else { undo(); } }
+      else if (k === 'y' || k === 'Y') { e.preventDefault(); redo(); }
+      return;
+    }
+    if (e.altKey) { return; }
+    var handled = true, lk = k.length === 1 ? k.toLowerCase() : k;
+    if (k === ' ') { if (!spaceDown) { spaceDown = true; vp.classList.add('space'); } }
+    else if (lk === 'c' || k === '1') { setCls(1); }
+    else if (lk === 's' || k === '2') { setCls(2); }
+    else if (lk === 'u' || k === '3') { setCls(3); }
+    else if (lk === 'e' || k === '4') { setCls(0); }
+    else if (lk === 'f') { setTool('fill'); }
+    else if (lk === 'l') { setTool('lasso'); }
+    else if (lk === 'b') { setTool('brush'); }
+    else if (lk === 'h') { setHidden(!st.hidden); }
+    else if (lk === 'o') { setOutline(!st.outline); }
+    else if (k === '[') { setSize(st.size <= 10 ? st.size - 1 : st.size / 1.25); }
+    else if (k === ']') { setSize(st.size < 10 ? st.size + 1 : st.size * 1.25); }
+    else if (k === ',' || k === '<') { setTol(st.tol - (st.tol > 20 ? 3 : st.tol > 8 ? 2 : 1)); }
+    else if (k === '.' || k === '>') { setTol(st.tol + (st.tol >= 20 ? 3 : st.tol >= 8 ? 2 : 1)); }
+    else if (k === 'Enter') { if (poly) { closePoly(); } else { acceptPending(); } }
+    else if (k === 'Escape') { clearPreview(); poly = null; lasso = null; drawUi(); setMsg('Cancelled.'); }
+    else if (k === 'Backspace') { if (poly && poly.pts.length > 1) { poly.pts.pop(); drawUi(); } else if (poly) { poly = null; drawUi(); } }
+    else if (k === '0') { zoomTo('fit'); }
+    else if (k === '+' || k === '=') { zoomAt(view.s * 1.25, vpW / 2, vpH / 2); }
+    else if (k === '-' || k === '_') { zoomAt(view.s / 1.25, vpW / 2, vpH / 2); }
+    else if (k === 'ArrowLeft') { view.tx += 120; clampPan(); applyView(); }
+    else if (k === 'ArrowRight') { view.tx -= 120; clampPan(); applyView(); }
+    else if (k === 'ArrowUp') { view.ty += 120; clampPan(); applyView(); }
+    else if (k === 'ArrowDown') { view.ty -= 120; clampPan(); applyView(); }
+    else { handled = false; }
+    if (handled) { e.preventDefault(); }
+  });
+  document.addEventListener('keyup', function (e) { if (e.key === ' ') { spaceDown = false; vp.classList.remove('space'); } });
+  window.addEventListener('blur', function () { spaceDown = false; vp.classList.remove('space'); });
+
+  // ---------- active time ----------
+  setInterval(function () {
+    if (document.hidden || Date.now() - lastInput > IDLE_MS) { return; }
+    active[st.cur] = (active[st.cur] || 0) + 1;
+    updateTime();
+    if (active[st.cur] % 15 === 0) { scheduleSave(); }
+  }, 1000);
+
+  // ---------- autosave: IndexedDB, falling back to localStorage ----------
+  var DBNAME = 'michack3_e19_labels_' + PAGE.set_id, LSKEY = DBNAME, db = null, mode = 'none', saveTimer = null, saving = false, again = false, failed = false;
+
+  function b64FromRuns(runs) {   // LEB128 varints, then base64 (localStorage fallback only)
+    var bytes = [], s = '';
+    for (var i = 0; i < runs.length; i++) { var v = runs[i]; while (v >= 128) { bytes.push((v & 127) | 128); v = Math.floor(v / 128); } bytes.push(v); }
+    for (var j = 0; j < bytes.length; j += 8192) { s += String.fromCharCode.apply(null, bytes.slice(j, j + 8192)); }
+    return btoa(s);
+  }
+  function runsFromB64(b) {
+    var s = atob(b), out = [], v = 0, mul = 1;
+    for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i); v += (c & 127) * mul; if (c & 128) { mul *= 128; } else { out.push(v); v = 0; mul = 1; } }
+    return out;
+  }
+  function metaObj() {
+    return { v: 1, set_id: PAGE.set_id, saved_at: new Date().toISOString(), annotator: $('name').value,
+             settings: st, done: done, active: active, firstEdit: firstEdit, doneAt: doneAt };
+  }
+  function banner(text) { var b = $('banner'); b.textContent = text || ''; b.style.display = text ? 'block' : 'none'; }
+  function savedOK(when) {
+    failed = false; banner('');
+    $('saved').textContent = 'Autosaved in this browser at ' + when.toLocaleTimeString() + (mode === 'ls' ? ' (small storage)' : '');
+    $('saved').className = '';
+  }
+  function saveFailed(err) {
+    failed = true;
+    var t = 'Autosave failed (' + (err && (err.name || err.message) || 'unknown') + '). Press Export now so nothing is lost.';
+    banner(t); $('saved').textContent = t; $('saved').className = 'warn';
+  }
+  function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(save, 600); }
+  function save() {
+    clearTimeout(saveTimer);
+    if (saving) { again = true; return; }
+    var vers = ver.slice(), meta = metaObj();
+    if (mode === 'idb') {
+      saving = true;
+      try {
+        var tx = db.transaction('kv', 'readwrite'), os = tx.objectStore('kv');
+        os.put(meta, 'meta');
+        for (var k = 0; k < NI; k++) {
+          if (vers[k] !== savedVer[k]) { var m = masks[k]; os.put({ runs: Uint32Array.from(CODEC.rleEncode(m)), crc: CODEC.crc32(m), id: IMGS[k].id }, 'mask_' + IMGS[k].id); }
+        }
+        tx.oncomplete = function () { saving = false; for (var k = 0; k < NI; k++) { savedVer[k] = Math.max(savedVer[k], vers[k]); } savedOK(new Date()); if (again) { again = false; save(); } };
+        tx.onerror = tx.onabort = function () { saving = false; var err = tx.error; if (lsSave(meta)) { mode = 'ls'; } else { saveFailed(err); } };
+      } catch (err) { saving = false; if (lsSave(meta)) { mode = 'ls'; } else { saveFailed(err); } }
+    } else if (mode === 'ls') {
+      if (!lsSave(meta)) { saveFailed({ name: 'storage full' }); }
+    } else {
+      saveFailed({ name: 'no browser storage' });
+    }
+  }
+  function lsSave(meta) {
+    try {
+      var o = JSON.parse(JSON.stringify(meta));
+      o.masks = {};
+      for (var k = 0; k < NI; k++) { o.masks[IMGS[k].id] = b64FromRuns(CODEC.rleEncode(masks[k])); }
+      localStorage.setItem(LSKEY, JSON.stringify(o));
+      for (var j = 0; j < NI; j++) { savedVer[j] = ver[j]; }
+      savedOK(new Date());
+      return true;
+    } catch (err) { return false; }
+  }
+  function applyMeta(o) {
+    if (!o || o.set_id !== PAGE.set_id) { return; }
+    $('name').value = o.annotator || '';
+    for (var k = 0; k < NI; k++) {
+      if (o.done && typeof o.done[k] === 'boolean') { done[k] = o.done[k]; }
+      if (o.active && typeof o.active[k] === 'number') { active[k] = o.active[k]; }
+      if (o.firstEdit && o.firstEdit[k]) { firstEdit[k] = o.firstEdit[k]; }
+      if (o.doneAt && o.doneAt[k]) { doneAt[k] = o.doneAt[k]; }
+    }
+    var s = o.settings || {};
+    ['cur', 'cls', 'size', 'tol', 'opacity', 'contrast', 'bright'].forEach(function (key) { if (typeof s[key] === 'number') { st[key] = s[key]; } });
+    ['holes', 'onlyEmpty', 'hidden', 'outline'].forEach(function (key) { if (typeof s[key] === 'boolean') { st[key] = s[key]; } });
+    if (['fill', 'lasso', 'brush'].indexOf(s.tool) >= 0) { st.tool = s.tool; }
+    if (!(st.cur >= 0 && st.cur < NI)) { st.cur = 0; }
+    if ([0, 1, 2, 3].indexOf(st.cls) < 0) { st.cls = 1; }
+  }
+  function restoreMask(k, runs, crc) {
+    var m = CODEC.rleDecode(runs, N);
+    if (crc && CODEC.crc32(m) !== crc) { throw new Error('checksum mismatch for ' + IMGS[k].name); }
+    masks[k] = m;
+    refreshLab(k);
+  }
+  function loadAll(cb) {
+    var restored = false, problems = [];
+    function fromLS() {
+      try {
+        var raw = localStorage.getItem(LSKEY);
+        if (!raw) { return; }
+        var o = JSON.parse(raw);
+        applyMeta(o);
+        IMGS.forEach(function (im, k) { if (o.masks && o.masks[im.id]) { try { restoreMask(k, runsFromB64(o.masks[im.id])); } catch (err) { problems.push(err.message); } } });
+        restored = true;
+      } catch (err) { problems.push(err.message); }
+    }
+    function finish() { cb(restored, problems); }
+    var req;
+    try { req = indexedDB.open(DBNAME, 1); } catch (err) { req = null; }
+    if (!req) { mode = probeLS() ? 'ls' : 'none'; fromLS(); finish(); return; }
+    req.onupgradeneeded = function () { req.result.createObjectStore('kv'); };
+    req.onerror = function () { mode = probeLS() ? 'ls' : 'none'; fromLS(); finish(); };
+    req.onsuccess = function () {
+      db = req.result; mode = 'idb';
+      var got = {}, tx = db.transaction('kv', 'readonly'), cur = tx.objectStore('kv').openCursor();
+      cur.onsuccess = function () { var c = cur.result; if (c) { got[c.key] = c.value; c.continue(); } };
+      tx.oncomplete = function () {
+        if (got.meta) {
+          applyMeta(got.meta); restored = true;
+          IMGS.forEach(function (im, k) { var r = got['mask_' + im.id]; if (r) { try { restoreMask(k, r.runs, r.crc); } catch (err) { problems.push(err.message); } } });
+        } else { fromLS(); }
+        finish();
+      };
+      tx.onerror = function () { problems.push('could not read the saved labels'); finish(); };
+    };
+  }
+  function probeLS() { try { localStorage.setItem(LSKEY + '_probe', '1'); localStorage.removeItem(LSKEY + '_probe'); return true; } catch (err) { return false; } }
+  function unsaved() { for (var k = 0; k < NI; k++) { if (ver[k] !== savedVer[k]) { return true; } } return false; }
+  document.addEventListener('visibilitychange', function () { if (document.hidden) { save(); } });
+  window.addEventListener('pagehide', save);
+  window.addEventListener('beforeunload', function (e) {
+    save();
+    if (failed || mode === 'none') { e.preventDefault(); e.returnValue = ''; }
+  });
+
+  // ---------- export / import ----------
+  function hex(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
+  function sha256(m) {
+    try { if (window.crypto && crypto.subtle) { return crypto.subtle.digest('SHA-256', m).then(hex, function () { return null; }); } } catch (err) { /* fall through */ }
+    return Promise.resolve(null);
+  }
+  function makeExport() {
+    var out = {
+      format: CODEC.FORMAT, annotator: $('name').value.trim(), exported_at: new Date().toISOString(),
+      page_set_id: PAGE.set_id, height: H, width: W, classes: CODEC.CLASSES,
+      mask_encoding: CODEC.ENCODING, mask_layout: CODEC.LAYOUT, user_agent: navigator.userAgent, images: []
+    };
+    var jobs = IMGS.map(function (im, k) {
+      var m = masks[k], c = CODEC.counts(m);
+      return sha256(m).then(function (sha) {
+        out.images[k] = {
+          id: im.id, name: im.name, order: k + 1, image_sha256: im.image_sha256, display_sha256: im.display_sha256,
+          done: done[k], active_seconds: active[k], first_edit_at: firstEdit[k], done_at: doneAt[k],
+          counts: { none: c[0], carbide: c[1], shell: c[2], unsure: c[3] },
+          mask_crc32: CODEC.crc32(m), mask_sha256: sha, rle: CODEC.rleEncode(m)
+        };
+      });
+    });
+    return Promise.all(jobs).then(function () { return out; });
+  }
+  function exportFileName(name) {
+    var d = new Date(), p = function (x) { return (x < 10 ? '0' : '') + x; };
+    var safe = name.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'labeller';
+    return 'e19_labels_' + safe + '_' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.json';
+  }
+  $('export').addEventListener('click', function () {
+    var name = $('name').value.trim();
+    if (!name) { $('name').classList.add('missing'); $('name').focus(); setMsg('Please type your name first.', true); return; }
+    endStroke();
+    var nDone = done.filter(Boolean).length, notDone = [];
+    for (var k = 0; k < NI; k++) { if (!done[k] && hasLab[k]) { notDone.push(k + 1); } }
+    if (notDone.length && !confirm('Images ' + notDone.join(', ') + ' have labels but are not ticked Done, so they will not be counted yet. Export anyway?')) { return; }
+    save();
+    makeExport().then(function (obj) {
+      var fname = exportFileName(name), blob = new Blob([JSON.stringify(obj)], { type: 'application/json' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = fname;
+      document.body.appendChild(a); a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+      setMsg('Exported ' + fname + ' (' + nDone + ' of ' + NI + ' images done). Send this file back.');
+    });
+  });
+
+  $('importbtn').addEventListener('click', function () { $('importfile').click(); });
+  $('importfile').addEventListener('change', function (e) {
+    var input = e.target, f = input.files && input.files[0];
+    if (!f) { return; }
+    var rd = new FileReader();
+    rd.onload = function () {
+      try {
+        var o = JSON.parse(rd.result);
+        if (o.format !== CODEC.FORMAT || o.mask_encoding !== CODEC.ENCODING || o.height !== H || o.width !== W || !Array.isArray(o.images)) {
+          throw new Error('this is not a labels file exported from this page');
+        }
+        var any = false;
+        for (var k = 0; k < NI; k++) { if (CODEC.counts(masks[k])[0] !== N) { any = true; } }
+        if (any && !confirm('Replace the labels in this browser with the ones in ' + f.name + '? (Ctrl+Z undoes it per image.)')) { return; }
+        var loaded = [], skipped = [];
+        o.images.forEach(function (r) {
+          var k = -1;
+          for (var j = 0; j < NI; j++) { if (IMGS[j].id === r.id) { k = j; } }
+          if (k < 0) { skipped.push(r.name || r.id); return; }
+          if (r.image_sha256 !== IMGS[k].image_sha256) { skipped.push(IMGS[k].name + ' (different image)'); return; }
+          var m = CODEC.rleDecode(r.rle, N);
+          if (r.mask_crc32 && CODEC.crc32(m) !== r.mask_crc32) { skipped.push(IMGS[k].name + ' (damaged)'); return; }
+          undoS[k].push(Uint32Array.from(CODEC.rleEncode(masks[k]))); redoS[k] = [];
+          masks[k] = m; done[k] = !!r.done; doneAt[k] = r.done_at || null; firstEdit[k] = r.first_edit_at || firstEdit[k];
+          if (typeof r.active_seconds === 'number') { active[k] = Math.max(active[k], r.active_seconds); }
+          ver[k]++; refreshLab(k);
+          loaded.push(k + 1);
+        });
+        if (!$('name').value.trim() && o.annotator) { $('name').value = o.annotator; }
+        repaintAll(); renderImgList(); renderInfo(); updateTime(); save();
+        setMsg('Loaded images ' + (loaded.join(', ') || 'none') + ' from ' + f.name + '.' + (skipped.length ? ' Skipped: ' + skipped.join(', ') + '.' : ''), skipped.length > 0);
+      } catch (err) {
+        setMsg('Could not load ' + f.name + ': ' + err.message, true);
+      } finally { input.value = ''; }
+    };
+    rd.readAsText(f);
+  });
+
+  // ---------- start ----------
+  loadAll(function (restored, problems) {
+    resizeVp();
+    setSize(st.size); setTol(st.tol); setHoles(st.holes); $('onlyempty').checked = st.onlyEmpty;
+    setOpacity(st.opacity); setHidden(st.hidden); setContrast(st.contrast); setBright(st.bright);
+    st.outline = !!st.outline; $('outline').checked = st.outline;
+    setTool(st.tool); setCls(st.cls);
+    selectImage(st.cur);
+    if (mode === 'none') { banner('This browser will not let the page save your work (private window or mail preview?). Save the file to disk and open it in Chrome or Edge, or press Export before closing.'); }
+    if (problems.length) { setMsg('Some saved labels could not be read: ' + problems.join('; '), true); }
+    else if (restored && (hasLab.some(Boolean) || done.some(Boolean))) { setMsg('Welcome back: your saved labels are restored.'); }
+    clearTimeout(saveTimer);
+  });
+
+  // For inspection and automated checks only (no effect on labelling).
+  window.E19 = { makeExport: makeExport, masks: masks, state: st, view: view, save: save, codec: CODEC, mode: function () { return mode; } };
+})();
+</script>
+</body>
+</html>

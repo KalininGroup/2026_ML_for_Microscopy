@@ -1,0 +1,44 @@
+# Frozen numbers for PDF, README, notebook and video (17 Dec 2026 ~14:35; single source of truth)
+> English translation (17 Dec 2026) of the Spanish original, which remains in the git history; numbers and statuses are unchanged.
+
+Every published number must come from this table. Status: **C** = confirmatory (held-out evaluation, once; n = 3 specimens, 12 fields, not independent) · **E** = exploratory (internal bench / same images under other conditions; designed while looking at the data) · **R** = refuted. pp = percentage points; MAE unless stated otherwise = per-specimen (macro) average.
+| # | Claim | Number | Source | Status |
+|---|---|---|---|---|
+| 1 | Constant (training mean) | 14.26 (17.91 / 8.33 / 16.53) | `externo_resumen.txt`, `externo_B_*/filas.csv` | C |
+| 2 | Random forest B, cheap view | **11.82** (14.85 / 4.53 / 16.07), cost 0.42 M | `externo_B_baja` | C |
+| 3 | B, expensive view | 11.13 (17.04 / 3.74 / 12.61), 10.49 M for the expensive view alone; the starter charges cheap+expensive = 10.91 M (≈25–26×; 20× Vilella, 33× Nital) | `externo_B_alta`, `benchmark.py` | C |
+| 4 | Starter's Otsu controls | always cheap 15.67 · always expensive 14.41 · random upgrade 14.43 · quality gate 15.09 · with abstention 35.33 (accepts 4/12) | `reproduccion/comparadores.md` | C |
+| 5 | Within 5 pp with both views | 3/12 (the same 3 from Q980_0h); the expensive view improves 6 regions and worsens 6; mean gain 0.69 | `externo_B_*` | C |
+| 6 | Prediction follows the truth | within-specimen spread 0.2× (internal bench) and 0.51× (held-out); Pearson −0.31 | `externo_B_baja`, internal bench | C/E |
+| 7 | A constant between 23.5 % and 40.0 % equals or beats B | MAE of the constant ≤ 11.82 | `externo_B_baja/filas.csv` (truth 19.3–62.0 %) | C (a posteriori) |
+| 8 | B on the internal bench | 13.96 (15.95 / 10.53 / 15.41) | `claude_code_r2_R2-1` | E |
+| 9 | N1 (two-modes rule, with no trained classifier) | internal 4.85 pooled (with 2 fallback rows; 4.20 pooled without them, 4.26 per-specimen (macro) average; these are 12 measurements) | `raiz_n1_interno` | E |
+| 10 | N1 on 277 BSE images (same 12 fields) | **9.80** (10.69 / 10.19 / 8.51) versus B 12.13 (14.50 / 6.45 / 15.42); by kV N1 5 kV 17.77 · 10 kV 6.47 · 20 kV 5.46; B 12.14 · 11.46 · 12.73 | `robustez_n1`, `robustez` | E |
+| 11 | N1 on 114 tiles outside the central crop (11 of 12 fields, 2 frames per field) | macro **7.79** (AsCast 12.37 / Q980_0h 7.64 / Q980_9h 3.35) versus 17.84 for the control; it meets ≤ 8 by the macro average, not per specimen | `campana_final/e2_teselas.csv` | E |
+| 12 | N1's fallback ("no two modes") | 20 % of the 277 (5 kV 44 %, 10 kV 12 %, 20 kV 4 %); at 5 kV it fails; it is NOT an error detector (circular) | `robustez_n1` | E |
+| 13 | Fine-tuned pretrained network (U-Net + MicroNet) | internal 8.12 (3 seeds of our own 8.43 / 8.05 / 7.87; agent 8.20) | `audit_n1red_*` | E |
+| 14 | N6c (MiMo) | internal 10.59, but 12.92 on the 277: refuted | `robustez_n6c` | R |
+| 15 | Ceiling of requesting another view (BSE low vs high), pooled average over pairs | 1.30 (internal) · 1.03 (B) · 1.33 (N1) on 136 pairs (per specimen 0.14–2.46, it is not a per-specimen limit); the high dwell is worse on average (B 12.39 vs 11.88; N1 10.11 vs 9.50) | `autonomy_hc_ha.py` | E |
+| 16 | Retrospective oracles (hits ≤ 5 pp out of 136 pairs) | B cheap 29 · N1 cheap 59 · N1 choosing the view 69 · choosing between B and N1 on the cheap view 76 · everything 90 | GPT's analysis, verified | E (it is not a policy) |
+| 17 | 3-decision policy (`claude_code_decide.py`) | accepts 13/24; pooled error 14.34 vs chance 13.77 (p = 0.67); **official per-specimen average 13.46 and 75.0 % of the accepted ones wrong** (84.6 % pooled); accepted 14.34 vs abstained 11.41 | `claude_code_decide_interno` | E (experimental, no advantage) |
+| 18 | Autonomy (stop) signals | I1 R (internal p = 0.935) · I2 R (coverage 26.1 %) · D1 inconclusive (p = 0.058; +2.88 pp; U-Net 19.82 on those images) · flag inconclusive · E1 R · > 50 signals considered; only 2 reached new images and NONE was confirmed (several are agent reports not reproduced: D2, D2d, D3, TTA; others were never run) | `PROTOCOL-AUTONOMY.md`, `confirmacion*` | R/inconclusive |
+| 19 | Physics of the images (counting dark pixels with the mask; MEDIANS) | BSE 10.7 · SE 28.4 · InLens 32.1 (means 12.6 / 29.4 / 32.5); BSE by kV 5 kV 18.9 · 10 kV 12.4 · 20 kV 5.0 (mean 7.3); 20 kV beats 5 kV in 88 % of 86 pairs, 10 kV in 68 % of 92 (50 % in AsCast) | `patrones/fisica.csv` | E |
+| 20 | The measurand depends on the kV | N1's fraction drops 4.38 pp from 10 to 20 kV in 85 % (66/78) of the same-field pairs with two modes in both | `robustez_n1` | E |
+| 21 | Official crop vs full field | AsCast 45.4 % vs 32.4 %; AsCast Detail Nital 62.0 % → 30.4 % | masks of the full dataset | E |
+| 22 | Scale | median pixel 74 nm (Overview) and 13.5 nm (Detail): filters in pixels are not physically the same | `patrones/fisica.csv` | E |
+| 23 | Secondary carbides | only annotated (green) in the Q980 Detail masks; it is not claimed that they cause the bias (E1 refuted) | `PROTOCOL-AUTONOMY.md` | R |
+| 24 | Ceiling of choosing the kV (oracle, 92 pairs 10 vs 20 kV of the same field, N1) | 6.43 → 5.46 pp; oracle 3.21; ceiling **3.22 pp** (versus 1.33 for the dwell); 20 kV wins in 64 %; it is not a replay action | `robustez_n1` (arithmetic) | E |
+| 25 | N1 rule + abstain when there are no two modes, cheap view only (136 pairs) | accepts 100 of 136; MAE 7.49; wrong 41/100 (41/136). The 55 fallbacks among the 277 images all fail (> 5 pp): the training mean could not be right; abstaining keeps the 59 cheap hits, it does not show that the flag recognises segmentation errors | `robustez_n1` (arithmetic) | E |
+| 26 | Spatial variation | within a single frame the truth varies between 512 px tiles by a median of 32.2 pp (max. 83.6): more than the 5 pp tolerance and more than everything the dwell buys | `e2_teselas.csv` | E |
+| 27 | B (delivered method) versus N1 on the 114 never-seen tiles (protocol written beforehand, one run) | MAE B 15.31 vs N1 7.79 vs training mean 17.84 (AsCast 16.17/12.37/18.31 · Q980_0h 17.22/7.64/19.14 · Q980_9h 12.54/3.35/16.07); N1 better in the 3 specimens and in the 11 fields; B ≈ close to the mean | `campana_final/e2_b_vs_n1.csv`, `b_vs_n1_tiles.py` | E |
+| 28 | Label-free clustering (GMM; secondary, not delivered), held-out evaluation | 12.01 (19.38 / 10.42 / 6.21), cost 0.42 M; 5/12 within 5 pp | `HELD-OUT-RESULTS.md`, `reproduccion/comparadores.md`, `externo_resumen.txt` | C |
+| 29 | The two signals that were tested on 24 new images (5 and 20 kV, same specimens) | ambiguity of model C: gain +0.90 pp, p = 0.224 · spread between trees: −0.02 pp, p = 0.525; neither confirmed | `PROTOCOL-CONFIRMATION.md`, `PROTOCOL-DISPERSION.md` | R |
+| 30 | Examples of the expensive view with B (held-out evaluation) | useful: Q980_9h Overview Vilella 14.31 → 9.18 pp · harmful: AsCast Overview Nital 10.02 → 14.48 pp · confident error: AsCast Detail Nital, predicted 27.6 %, truth 62.0 %, risk 0.391 ≤ median of the 12 (0.392) | `externo_B_baja/filas.csv`, `externo_B_alta/filas.csv` | C (illustrative) |
+| 31 | Region of the micrographs figure (Q980_9h Detail Vilella) with B | truth 19.3 %; cheap view 41.2 % (error 21.83 pp); expensive view 37.9 % (18.55 pp) | `externo_B_baja/filas.csv`, `externo_B_alta/filas.csv` | C (illustrative) |
+| 32 | Coverage of the N1 rule + abstention (derived from row 25) | 100/136 = 73.5 % | arithmetic | E |
+| 33 | Per-pixel IoU of B with the mask (cheap view, internal diagnostic) | 0.69 within a specimen (one field is left out; 12 measurements; per specimen 0.69 / 0.70 / 0.67) · 0.59 between specimens (trains on one, measures on the other two; 24 measurements; 0.54 / 0.63 / 0.59) | `results/iou_bse_low.csv`, `diagnostic_iou.py` | E |
+Rows 28–32 added on 17 Dec at 16:51 (and row 33 at 17:23) by the coordinator (Fable) with authorisation from the team lead: numbers already published in the summary, checked against the saved files (read-only; the held-out evaluation was NOT run again).
+## Banned phrases (search with grep before freezing)
+«autonomy achieved», «uncertainty-aware», «adaptive acquisition», «N1 warns when it cannot measure», «N1 validated/generalizes», «level bias» / «sesgo de nivel» (for I2), «all signals preregistered», «more than 45 preregistered signals failed», «277 images of each specimen», «mean error… 10.7», «25×» without qualification, «the learned model does not transfer» (say: it transfers weakly), «choosing the estimator gives more» (say: oracle headroom).
+## The delivered system
+`fraction` = B (random forest, cheap view, 11.82 in the held-out evaluation); `accept` = always True; `risk` = ambiguity of the random forest, **not validated as confidence**; N1 = exploratory finding, not the delivered method. The 3-decision policy is experimental.

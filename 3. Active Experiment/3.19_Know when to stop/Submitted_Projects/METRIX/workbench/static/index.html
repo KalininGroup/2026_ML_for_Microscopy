@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>METRIX — Reliability-Aware SEM Metrology Workbench</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M12 2.5 20.5 7v10L12 21.5 3.5 17V7L12 2.5Z" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/><path d="M3.8 7.2 12 11.8l8.2-4.6M12 11.8v9.4" stroke="#dbeafe" stroke-width="1.4" stroke-linejoin="round"/></svg>
+      </div>
+      <div>
+        <div class="brand-title">METRIX <span class="brand-sub">SEM Metrology Workbench</span></div>
+        <div class="brand-tagline">eutectic-carbide area fraction (%) · ACCEPT / REQUEST / ABSTAIN · cost proxy</div>
+      </div>
+    </div>
+    <div class="topbar-meta">
+      <div class="pill pill-engine" id="engine-version-pill" title="Scientific engine version (frozen reliable_sem v1)">Scientific engine: …</div>
+      <div class="pill pill-frozen" id="frozen-pill">Frozen v1 · loading policy…</div>
+      <div class="pill pill-status" id="health-pill"><span class="dot"></span><span id="health-text">Connecting…</span></div>
+    </div>
+  </header>
+
+  <div id="global-error" class="global-error hidden" role="alert"></div>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <nav class="nav" id="nav" aria-label="Workbench sections">
+        <button class="nav-item active" data-tab="workbench" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 11.5 12 3l9 8.5"/><path d="M5.5 10.5V20h13v-9.5"/></svg>
+          Workbench
+        </button>
+        <button class="nav-item" data-tab="dataset" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="7" height="7" rx="1.2"/><rect x="14" y="4" width="7" height="7" rx="1.2"/><rect x="3" y="13" width="7" height="7" rx="1.2"/><rect x="14" y="13" width="7" height="7" rx="1.2"/></svg>
+          Dataset &amp; ROIs <span class="nav-badge" id="nav-roi-count">12</span>
+        </button>
+        <button class="nav-item" data-tab="benchmark" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>
+          Benchmark <span class="nav-badge">frozen v1</span>
+        </button>
+        <button class="nav-item" data-tab="about" type="button">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg>
+          Methods &amp; disclosures
+        </button>
+        <button class="nav-item nav-supp" data-tab="u1" type="button" title="Supplementary METRIX-U1 uncertainty report — not the primary decision">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12h18M6 8v8M18 8v8"/></svg>
+          U1 supplement <span class="nav-badge supp">supplementary</span>
+        </button>
+      </nav>
+      <div class="sidebar-card" id="sidebar-state">
+        <div class="sc-title">Session</div>
+        <div>Loading engine state…</div>
+      </div>
+      <div class="sidebar-foot">
+        <div><b>METRIX v1 (frozen)</b> · read-only science</div>
+        <div>Offline · no API keys · deterministic</div>
+        <div id="wb-version">Workbench</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <!-- ============================= WORKBENCH ============================= -->
+      <section class="tab" id="tab-workbench">
+        <div class="roi-toolbar">
+          <div class="field field-inline">
+            <label for="roi-select" title="Specimen / ROI (12 standard registered ROIs)">ROI</label>
+            <select id="roi-select" aria-label="Select specimen / ROI (12 standard registered ROIs)"></select>
+            <button class="btn small ghost" id="btn-prev-roi" type="button" title="Previous ROI" aria-label="Previous ROI">◀</button>
+            <button class="btn small ghost" id="btn-next-roi" type="button" title="Next ROI" aria-label="Next ROI">▶</button>
+          </div>
+          <div class="toolbar-meta" id="roi-fold-meta"></div>
+          <div class="toolbar-spacer"></div>
+          <label class="toggle" id="eval-toggle-label" title="Evaluation mode is retrospective and available only after the decision is final">
+            <input type="checkbox" id="eval-toggle" disabled>
+            <span class="track"></span>
+            <span class="toggle-label">Evaluation mode <span class="small muted">(retrospective)</span></span>
+          </label>
+        </div>
+
+        <div class="eval-banner hidden" id="eval-banner">
+          <div>
+            <div class="etitle">Evaluation mode ON — retrospective · evaluation-only</div>
+            <div class="etext">Reference annotations, errors, IoU against reference and counterfactual controls are shown <b>after</b> the decision is final. This information is never passed to the engine or policy and never changes the replay decision.</div>
+          </div>
+          <span class="badge amber">evaluation only</span>
+        </div>
+
+        <div class="flow-strip panel" id="flow-strip" aria-label="Sequential acquisition workflow"></div>
+
+        <div class="workbench-grid">
+          <!-- observation -->
+          <div class="panel" id="obs-panel">
+            <div class="panel-head">
+              <h2>Observation <span class="sub">acquired views only</span></h2>
+              <div class="viewer-tools">
+                <button class="icon-btn" id="zoom-out" type="button" title="Zoom out" aria-label="Zoom out">−</button>
+                <span class="zoom-readout" id="zoom-readout">1.00×</span>
+                <button class="icon-btn" id="zoom-in" type="button" title="Zoom in" aria-label="Zoom in">+</button>
+                <button class="icon-btn text-btn" id="zoom-reset" type="button" title="Fit image to view (reset zoom and pan) · key F" aria-label="Fit to view">Fit</button>
+                <button class="icon-btn text-btn" id="btn-compare" type="button" title="Compare all acquired detector views side by side · key C" aria-pressed="false">Compare</button>
+              </div>
+            </div>
+            <div class="chips" id="obs-chips" role="tablist" aria-label="Acquired observation views"></div>
+            <div class="viewport" id="obs-viewport" title="Wheel: zoom at cursor · drag: pan (when zoomed) · double-click: fit · keys 1/2/3: view, +/−: zoom, F: fit">
+              <div class="viewport-tag" id="obs-tag"></div>
+              <div class="zoom-layer" id="obs-layer"></div>
+              <div class="viewport-empty" id="obs-empty"><div class="big">◎</div><div>No view acquired yet.<br>Press <b>Start replay</b> to acquire BSE-low.</div></div>
+            </div>
+            <div class="view-caption" id="obs-caption"></div>
+          </div>
+
+          <!-- segmentation -->
+          <div class="panel" id="seg-panel">
+            <div class="panel-head">
+              <h2>Segmentation overlay <span class="sub">Otsu mask · synced zoom</span></h2>
+              <span class="badge grey" id="seg-badge">—</span>
+            </div>
+            <div class="chips" id="seg-chips" role="tablist" aria-label="Acquired segmentation masks"></div>
+            <div class="viewport" id="seg-viewport" title="Wheel: zoom at cursor · drag: pan (when zoomed) · double-click: fit (synchronized with Observation)">
+              <div class="viewport-tag" id="seg-tag"></div>
+              <div class="zoom-layer" id="seg-layer"></div>
+              <div class="viewport-empty" id="seg-empty"><div class="big">▦</div><div>No acquired frame to segment yet.</div></div>
+            </div>
+            <div class="overlay-row">
+              <label for="overlay-opacity"><span class="legend-swatch"></span>mask opacity</label>
+              <input type="range" id="overlay-opacity" min="0" max="100" value="55" aria-label="Mask overlay opacity">
+              <span id="overlay-opacity-val" class="mono">55%</span>
+            </div>
+            <div class="view-caption" id="seg-caption"></div>
+          </div>
+
+          <!-- measurement + replay -->
+          <div class="side-col">
+            <div class="panel" id="measurement-panel"></div>
+            <div class="panel" id="replay-panel"></div>
+          </div>
+
+          <!-- decision + reliability -->
+          <div class="side-col">
+            <div class="panel" id="decision-panel"></div>
+            <div class="panel" id="reliability-panel"></div>
+          </div>
+        </div>
+
+        <!-- evaluation (retrospective; hidden unless Evaluation mode is ON) -->
+        <div class="panel evaluation-panel hidden" id="evaluation-panel"></div>
+
+        <!-- trace -->
+        <div class="panel" id="trace-panel"></div>
+
+        <!-- export -->
+        <div class="panel" id="export-panel"></div>
+      </section>
+
+      <!-- ============================= DATASET ============================= -->
+      <section class="tab hidden" id="tab-dataset">
+        <div>
+          <h1 class="page-title">Dataset &amp; standard ROIs</h1>
+          <p class="page-intro" id="dataset-intro">Standard starter subset: 3 specimens × 4 registered ROIs = 12 ROIs. Processed data are read-only; each specimen is held out once (specimen-held-out folds from <code>scripts/run_outer.py</code>).</p>
+        </div>
+        <div id="dataset-content"><div class="loading-line"><span class="spinner"></span>Loading dataset metadata…</div></div>
+      </section>
+
+      <!-- ============================= BENCHMARK ============================= -->
+      <section class="tab hidden" id="tab-benchmark">
+        <div>
+          <h1 class="page-title">Benchmark — frozen METRIX v1 outer evaluation</h1>
+          <p class="page-intro">Read-only view of the versioned frozen artefacts in <code>results/v1_outer</code> (<code>policies_summary.csv</code>, <code>rows.csv</code>, <code>random_rows.csv</code>, <code>threshold_sensitivity_rows.csv</code>, <code>budget_sweep.csv</code>, <code>summary.json</code>). Retrospective and separate from the live replay; nothing here changes the policy.</p>
+        </div>
+        <div id="benchmark-content"><div class="loading-line"><span class="spinner"></span>Loading frozen benchmark artefacts…</div></div>
+      </section>
+
+      <!-- ============================= U1 SUPPLEMENT (supplementary, not primary) ============================= -->
+      <section class="tab hidden u1-tab" id="tab-u1">
+        <div class="u1-head">
+          <span class="badge supp-badge">SUPPLEMENTARY</span>
+          <h1 class="page-title">Supplementary: METRIX-U1 uncertainty report — not the primary decision</h1>
+        </div>
+        <div id="u1-content"><div class="loading-line"><span class="spinner"></span>Loading supplementary METRIX-U1 files…</div></div>
+      </section>
+
+      <!-- ============================= ABOUT ============================= -->
+      <section class="tab hidden" id="tab-about">
+        <div>
+          <h1 class="page-title">Methods, units &amp; disclosures</h1>
+          <p class="page-intro">How the workbench is connected to the frozen METRIX scientific engine and which quantities are — and are not — defined.</p>
+        </div>
+        <div id="about-content"></div>
+      </section>
+    </main>
+  </div>
+</div>
+<script src="/static/app.js"></script>
+</body>
+</html>

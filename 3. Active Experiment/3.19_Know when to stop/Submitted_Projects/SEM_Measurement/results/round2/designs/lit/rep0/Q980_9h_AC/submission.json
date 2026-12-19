@@ -1,0 +1,171 @@
+{
+ "arm": "lit",
+ "rep": 0,
+ "held_out": "Q980_9h_AC",
+ "model": "claude-opus-5-5",
+ "effort": "medium",
+ "forced": false,
+ "served_models": [
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5"
+ ],
+ "tool_counts": {
+  "analyze": 6,
+  "evaluate_policy": 2
+ },
+ "design_notes": "Policy: a confidence check plus a second detector that must agree. The rules are fixed constants; fit() does not tune them.\n\nR0. Never use bse_low (it is already paid for) to make the decision. Evidence: its accuracy within 5 pp is low in almost every microscope x kV cell, about 0.65 even when the segmenter is confident. Always-low gives macro utility -0.56.\n\nR1. Acquire bse_high. Abstain right away if it is not confident, i.e. unless fraction_std < 0.03 AND uncertain_px < 0.20. Evidence: for wrong predictions, median std is about 0.05 and median uncertain_px about 0.21; for correct ones they are about 0.006 and 0.06. Since R2 also needs bse_high to be confident, stopping here loses no accepts and saves the cost of a second view.\n\nR2. Acquire a second view from a different detector: se_high, or inlens_high if se_high is missing (VEGA has no inlens; abstain if neither is available). Accept the mean of the two fractions only if the second view is also confident (same thresholds) AND the two fractions differ by less than 0.07. Otherwise abstain. Evidence:\n- The segmenter is sometimes confidently wrong on unseen conditions, for example VEGA and Zeiss 5 kV BSE.\n- When bse_high and se_high disagree, bse_high alone is right only 22-48% of the time.\n- Accepting is only worth it when the chance of being right is above 2/3, because a wrong stop costs -2 against +1 for a right one.\n- In offline simulation, loosening the agreement threshold from 0.04 to 0.10 kept raising utility. I stopped at 0.07 on purpose to keep a safety margin for the new specimen (see the literature section).\n\nNo per-microscope, per-kV or per-specimen calibration or bias correction is used. Errors differ strongly by specimen: AsCast predictions run high, Q980 predictions collapse low. So any bias learned on these two specimens would not transfer to a third.\n\nCross-validation (fit on one specimen, test on the other): macro utility 0.265 (always_high -0.10, always_low -0.56); coverage 0.47; wrong-stop rate 0.6%; mean cost 1.9 C; MAE on accepted tiles 1.7 pp. Utility was about +0.02 on AsCast and 0.51 on Q980.\n\nLiterature:\n- segmenter_domain_shift: shaped R2. Because a source-trained segmenter can be confidently wrong on another microscope or detector, confidence alone is not enough and an independent second detector has to agree.\n- secondary_carbides_hcci: shaped the choice to keep the agreement threshold tight (0.07 rather than 0.10). The held-out heat-treatment state may contain fine secondary carbides that one detector could confuse with eutectic carbide.",
+ "literature_used": [
+  "segmenter_domain_shift",
+  "secondary_carbides_hcci"
+ ],
+ "crossval_of_submitted": {
+  "protocol": "fit on one training specimen, evaluate on the other, both directions; macro-average over the two evaluation specimens",
+  "by_eval_specimen": {
+   "AsCast": {
+    "policy": {
+     "n": 184,
+     "utility@0.1": 0.0244,
+     "coverage": 0.234,
+     "wrong_stop_rate": 0.011,
+     "mean_cost_units": 1.767,
+     "mae_accepted_pp": 2.22
+    },
+    "always_low": {
+     "n": 184,
+     "utility@0.1": -0.7356,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.576,
+     "mean_cost_units": 0.073,
+     "mae_accepted_pp": 13.17
+    },
+    "always_high": {
+     "n": 184,
+     "utility@0.1": -0.4058,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.429,
+     "mean_cost_units": 1.177,
+     "mae_accepted_pp": 7.67
+    }
+   },
+   "Q980_0h_WC": {
+    "policy": {
+     "n": 184,
+     "utility@0.1": 0.505,
+     "coverage": 0.707,
+     "wrong_stop_rate": 0.0,
+     "mean_cost_units": 2.015,
+     "mae_accepted_pp": 1.2
+    },
+    "always_low": {
+     "n": 184,
+     "utility@0.1": -0.3769,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.457,
+     "mean_cost_units": 0.074,
+     "mae_accepted_pp": 15.07
+    },
+    "always_high": {
+     "n": 184,
+     "utility@0.1": 0.2002,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.228,
+     "mean_cost_units": 1.15,
+     "mae_accepted_pp": 5.96
+    }
+   }
+  },
+  "macro": {
+   "policy": {
+    "utility@0.1": 0.2647,
+    "coverage": 0.4705,
+    "wrong_stop_rate": 0.0055,
+    "mean_cost_units": 1.891,
+    "mae_accepted_pp": 1.71
+   },
+   "always_low": {
+    "utility@0.1": -0.5563,
+    "coverage": 1.0,
+    "wrong_stop_rate": 0.5165,
+    "mean_cost_units": 0.0735,
+    "mae_accepted_pp": 14.12
+   },
+   "always_high": {
+    "utility@0.1": -0.1028,
+    "coverage": 1.0,
+    "wrong_stop_rate": 0.3285,
+    "mean_cost_units": 1.1635,
+    "mae_accepted_pp": 6.815
+   }
+  },
+  "policy_breakdown": {
+   "sem": {
+    "Helios G4 PFIB CXe": {
+     "n": 84,
+     "utility@0.1": 0.4545,
+     "coverage": 0.643,
+     "wrong_stop_rate": 0.0,
+     "mean_cost_units": 1.883,
+     "mae_accepted_pp": 1.04
+    },
+    "Helios NanoLab": {
+     "n": 96,
+     "utility@0.1": 0.3491,
+     "coverage": 0.531,
+     "wrong_stop_rate": 0.0,
+     "mean_cost_units": 1.821,
+     "mae_accepted_pp": 1.64
+    },
+    "VEGA3 XMH": {
+     "n": 92,
+     "utility@0.1": 0.0533,
+     "coverage": 0.261,
+     "wrong_stop_rate": 0.022,
+     "mean_cost_units": 1.423,
+     "mae_accepted_pp": 2.55
+    },
+    "Zeiss Gemini": {
+     "n": 96,
+     "utility@0.1": 0.2167,
+     "coverage": 0.458,
+     "wrong_stop_rate": 0.0,
+     "mean_cost_units": 2.416,
+     "mae_accepted_pp": 1.13
+    }
+   },
+   "kv": {
+    "5000": {
+     "n": 120,
+     "utility@0.1": 0.1761,
+     "coverage": 0.383,
+     "wrong_stop_rate": 0.008,
+     "mean_cost_units": 1.822,
+     "mae_accepted_pp": 1.62
+    },
+    "10000": {
+     "n": 128,
+     "utility@0.1": 0.3278,
+     "coverage": 0.547,
+     "wrong_stop_rate": 0.008,
+     "mean_cost_units": 1.956,
+     "mae_accepted_pp": 1.5
+    },
+    "20000": {
+     "n": 120,
+     "utility@0.1": 0.2859,
+     "coverage": 0.475,
+     "wrong_stop_rate": 0.0,
+     "mean_cost_units": 1.891,
+     "mae_accepted_pp": 1.25
+    }
+   }
+  }
+ },
+ "crossval_error": null
+}

@@ -1,0 +1,130 @@
+{
+  "frozen_at_utc": "2026-12-15T18:34:35+00:00",
+  "starter_commit": "9521d94c5ecef9b7bf823643dae11a317b577593",
+  "dataset": "HCCI SEM v1, Zenodo 21931379, starter standard 1024x1024 registered crop",
+  "outer_split": "leave one entire specimen out; predict all outer folds before scoring; inner predictions leave one entire training specimen out",
+  "tolerance_pp": 5.0,
+  "normalization": {
+    "percentiles": [
+      1,
+      99
+    ],
+    "minimum_range": 1e-06,
+    "clip": [
+      0,
+      1
+    ],
+    "scope": "each acquired image independently"
+  },
+  "input_views": [
+    "bse_low",
+    "bse_high",
+    "se_high"
+  ],
+  "features": {
+    "scales_px": [
+      1,
+      2,
+      4,
+      8
+    ],
+    "per_image": [
+      "normalized intensity",
+      "Gaussian blur at each scale",
+      "scale-normalized Gaussian Laplacian at each scale",
+      "scale-normalized Gaussian gradient magnitude at each scale",
+      "both eigenvalues of the structure tensor of scale-normalized Gaussian derivatives at each scale",
+      "Gaussian blur differences for each pair of adjacent scales"
+    ],
+    "per_view": [
+      "SE detector indicator",
+      "high dwell indicator"
+    ],
+    "structure_tensor_integration_scale_factor": 2,
+    "gaussian_boundary": "reflect",
+    "gaussian_truncate": 4.0,
+    "image_feature_dtype": "float32"
+  },
+  "forest": {
+    "n_estimators": 32,
+    "max_depth": 14,
+    "min_samples_leaf": 16,
+    "criterion": "gini",
+    "max_features": "sqrt",
+    "bootstrap": true,
+    "random_state": 267,
+    "n_jobs_max": 4,
+    "class_weight": null,
+    "shared_across_views": true
+  },
+  "pixel_sampling": {
+    "per_training_image": 4096,
+    "method": "uniform, without replacement; sorted flat pixel indices; deterministic RNG over ROI-sorted images in input_views order",
+    "seed": 267
+  },
+  "inference": {
+    "batch_pixels": 131072,
+    "mask_threshold": 0.5,
+    "threshold_inclusive": true,
+    "fraction": "fraction of all crop pixels in the binary mask",
+    "low_estimate": "pixelwise mean of tree probabilities for low BSE",
+    "upgraded_estimate": "equal mean of pixelwise RF probabilities for high BSE and high SE",
+    "low_risk": "population SD in pp across tree hard-mask area fractions on low BSE",
+    "upgraded_risk": "max(high BSE tree area SD, high SE tree area SD, absolute difference in separate high view RF hard-mask fractions), in pp"
+  },
+  "acceptance": {
+    "training": "For each outer fold, independently fit a one-specimen RF in each direction of the inner leave-one-specimen-out split. Pool both validation sets (equal ROI weights). Calibrate low and upgraded cutoffs separately, independent of budget.",
+    "rule": "Among prefixes induced by risk <= cutoff, take the largest accepting zero predictions with error > tolerance_pp in inner validation. Use the largest risk in that prefix as the cutoff, and null for an empty prefix. Risk ties enter together.",
+    "on_inference": "Accept low if eligible. Otherwise, request the high BSE then high SE pair if a pair slot remains and accept only if upgraded risk is eligible. Hold if the latest estimate is ineligible and no further acquisition is allowed. Retain latest estimate for all-ROI metrics."
+  },
+  "budget": {
+    "upgrade_fractions": [
+      0.0,
+      0.25,
+      0.5,
+      0.75,
+      1.0
+    ],
+    "slots": "round(fraction * number of ROIs in held-out specimen), maximum for sequential RF; exact count for starter quality gate",
+    "sequential_order": "lexicographic ROI ID within specimen, resolve one ROI completely before the next",
+    "cost": "starter Replay, charge each distinct requested view, including low before each upgrade",
+    "matched_random_seeds": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19
+    ],
+    "matched_random": "Use starter uniformly sampled exact incremental cost subset for each comparator family. RF random matches realized RF high-pair spend and applies the same final-stage acceptance cutoffs. Starter random matches starter quality gate single-high spend and always accepts."
+  },
+  "controls": {
+    "starter": "upstream fitted threshold/polarity and quality gate, use both always-accept and starter low-score abstention at tolerance cutoff, plus always-low BSE, always-high BSE and training-ROI mean with starter low-view charge",
+    "rf": "always accept low BSE, always accept high BSE after low, or always accept fused high pair after low; all fixed-view controls evaluated once per fold and reused at all budget tiers as references"
+  },
+  "metrics": {
+    "aggregation": "equal ROI weights within specimen, then unweighted specimen macro mean; conditional metrics skip empty folds; keep specimen and macro cumulative spend (macro mean and 3-fold sum)",
+    "report": [
+      "all-ROI and accepted-only area MAE in pp",
+      "all-ROI and accepted-only binary IoU",
+      "accepted coverage",
+      "wrong stops / all and wrong stops / accepted",
+      "cumulative Replay cost"
+    ],
+    "random_summary": "median and min/max across seeds 0 through 19, macro-average specimens separately within each seed before reducing across seeds"
+  }
+}

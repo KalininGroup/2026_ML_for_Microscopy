@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<!--
+  TEMPLATE for the E22 point-count page. Do not send this file; run
+  `python scripts/e22_make_dot_page.py`, which embeds the eight images and their dots and writes index.html.
+  Plain HTML + JS + canvas; no external libraries, no network requests.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Point count: 8 images</title>
+<style>
+  :root { --line: #d0d0d0; --accent: #1f5fa8; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; display: flex; flex-direction: column; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #222; background: #ececec; }
+  header { flex: none; background: #fff; border-bottom: 1px solid var(--line); padding: 5px 14px 6px; }
+  h1 { font-size: 17px; margin: 0 0 2px; }
+  #instr { font-size: 13px; max-width: 1500px; }
+  #instr summary { cursor: pointer; color: #444; font-size: 12.5px; }
+  #instr p { margin: 2px 0 3px; }
+  kbd { font: 11.5px/1 ui-monospace, Consolas, monospace; border: 1px solid #bbb; border-bottom-width: 2px; border-radius: 3px; padding: 1px 4px; background: #fafafa; }
+  #banner { display: none; background: #b00000; color: #fff; padding: 4px 14px; font-weight: 600; }
+  main { flex: 1; min-height: 0; display: flex; gap: 10px; padding: 8px 10px; }
+  #panel { width: 300px; flex: none; overflow-y: auto; background: #fff; border: 1px solid var(--line); border-radius: 6px; padding: 2px 10px 10px; }
+  #panel h2 { font-size: 11.5px; letter-spacing: .05em; text-transform: uppercase; color: #666; margin: 9px 0 4px; }
+  #mwrap { position: relative; width: 100%; aspect-ratio: 1 / 1; background: #2b2b2b; border: 1px solid #555; cursor: pointer; }
+  #mwrap canvas { position: absolute; left: 0; top: 0; display: block; }
+  #imgs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+  #imgs button { padding: 2px 0; line-height: 1.2; font-size: 12px; }
+  #imgs button span { display: block; font-size: 11.5px; color: #555; }
+  #imgs button.on span { color: #ddd; }
+  #imgs button.done:not(.on) { background: #e3f1e3; border-color: #2f7d32; }
+  #barbox { height: 7px; background: #e4e4e4; border-radius: 4px; overflow: hidden; margin: 4px 0 2px; }
+  #bar { height: 100%; width: 0; background: #2f7d32; }
+  .small { font-size: 12.5px; color: #333; }
+  button { font: inherit; padding: 3px 9px; border: 1px solid #b5b5b5; background: #f7f7f7; border-radius: 4px; cursor: pointer; color: #222; }
+  button:hover { background: #e9e9e9; }
+  button.on { background: #333; border-color: #333; color: #fff; }
+  input[type=text] { font: inherit; width: 100%; padding: 4px 6px; border: 1px solid #b5b5b5; border-radius: 4px; }
+  input[type=range] { width: 110px; vertical-align: middle; }
+  .missing { border-color: #c00 !important; background: #fff4f4 !important; }
+  #seenbox { border: 1px solid transparent; border-radius: 4px; padding: 3px 0; font-size: 12.5px; }
+  #seenbox .opts { margin: 2px 0 3px; }
+  #seenbox label { margin-right: 12px; user-select: none; }
+  #export { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; padding: 4px 14px; }
+  #export:hover { background: #184c86; }
+  #saved { font-size: 12px; color: #555; margin-top: 3px; }
+  .warn { color: #b00000 !important; font-weight: 600; }
+  #keys { font-size: 12px; color: #444; margin: 0; padding-left: 16px; }
+  #keys li { margin: 1px 0; }
+  #stage { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+  #info { flex: none; font-size: 14px; display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; }
+  #info b { font-size: 15px; }
+  #msg { flex: none; min-height: 1.4em; font-size: 13px; color: #1d4f86; }
+  #zwrap { position: relative; flex: 1; min-height: 120px; overflow: hidden; background: #2b2b2b; border: 1px solid #555; outline: none; }
+  #zwrap canvas { position: absolute; left: 0; top: 0; display: block; }
+  #loading { position: absolute; left: 12px; top: 10px; color: #fff; font-size: 14px; pointer-events: none; }
+  #choices { flex: none; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  #choices .pick { font-size: 15px; padding: 7px 16px; min-width: 150px; text-align: left; background: #fff; }
+  #choices .pick kbd { margin-right: 6px; font-size: 13px; }
+  #choices .pick.on { background: #333; color: #fff; border-color: #333; }
+  #choices .pick.on kbd { background: #555; color: #fff; border-color: #777; }
+  #choices .sep { flex: 1; }
+  #viewctl { flex: none; display: flex; gap: 14px; flex-wrap: wrap; align-items: center; font-size: 13px; }
+  #viewctl .grp { display: flex; gap: 5px; align-items: center; }
+  #nojs { color: #b00000; font-weight: 600; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Point count: is the dot on carbide?</h1>
+  <details id="instr" open>
+    <summary>How to mark (click here to hide or show)</summary>
+    <p><b>Task.</b> Each image has 100 dots on a regular grid, shown one at a time. Look only at the one pixel inside the small square at the centre of the crosshair and press
+      <kbd>1</kbd> <b>carbide</b>, <kbd>2</kbd> <b>not carbide</b> or <kbd>3</kbd> <b>on the edge or can't tell</b>; the next dot then appears.
+      Please mark all 8 images (800 dots); you can stop and come back at any time.</p>
+    <p><b>Carbide</b> here means the large carbides that formed as the cast iron solidified: smooth, even areas shaped like plates, rods, blocks or a connected network, with fairly sharp edges.
+      In these images they usually look a flatter, darker grey than the metal around them.
+      <b>Not carbide:</b> the metal between them, which can look grainy, speckled, streaky or patchy; the many small particles and short flakes scattered in that metal; round black holes, scratches and dirt.</p>
+    <p>The images differ in etching, magnification, sharpness and noise, so judge each one on its own: zoom out to see the shapes around the dot, and change the contrast if it helps.
+      Press <kbd>3</kbd> when the dot sits on a boundary or outline, or when you still cannot decide after a close look.
+      <b>Go only by what you see:</b> do not look at any other marking, map or number for these images, and do not ask anyone about them.
+      Your marks save themselves in this browser; press <b>Export</b> when you stop and send the downloaded file back.</p>
+  </details>
+  <noscript><p id="nojs">This page needs JavaScript enabled.</p></noscript>
+</header>
+<div id="banner"></div>
+<main>
+  <aside id="panel">
+    <h2>Where the dot is</h2>
+    <div id="mwrap" title="Click a dot to go to it"><canvas id="mimg"></canvas><canvas id="mui"></canvas></div>
+
+    <h2>Progress</h2>
+    <div id="imgs"></div>
+    <div id="barbox"><div id="bar"></div></div>
+    <div id="overall" class="small"></div>
+    <div id="ttime" class="small"></div>
+
+    <h2>Your name</h2>
+    <input type="text" id="name" placeholder="Needed for export" autocomplete="off" spellcheck="false">
+    <div id="seenbox">
+      Before this, had you seen any other marking, map or number for these images?
+      <div class="opts">
+        <label><input type="radio" name="seen" value="no"> No</label>
+        <label><input type="radio" name="seen" value="yes"> Yes</label>
+      </div>
+      <input type="text" id="seennotes" placeholder="If yes: what did you see?" autocomplete="off">
+    </div>
+
+    <h2>Save and send</h2>
+    <div>
+      <button id="export">Export</button>
+      <button id="loadbtn" title="Carry on from a file exported earlier, for example on another computer">Load export&hellip;</button>
+      <input type="file" id="loadfile" accept=".json,application/json" style="display:none">
+    </div>
+    <div id="saved"></div>
+
+    <h2>Keys</h2>
+    <ul id="keys">
+      <li><kbd>1</kbd> carbide, <kbd>2</kbd> not carbide, <kbd>3</kbd> on the edge or can't tell</li>
+      <li><kbd>&larr;</kbd> or <kbd>Backspace</kbd> previous dot, <kbd>&rarr;</kbd> next dot</li>
+      <li><kbd>U</kbd> or <kbd>Ctrl</kbd>+<kbd>Z</kbd> undo the last mark</li>
+      <li><kbd>+</kbd> <kbd>&minus;</kbd> or the mouse wheel: zoom; <kbd>H</kbd> hide or show the crosshair</li>
+      <li>Click a dot in the small view to go to it</li>
+      <li>Plain blue in the large view: outside the image</li>
+    </ul>
+  </aside>
+
+  <section id="stage">
+    <div id="info"></div>
+    <div id="zwrap" tabindex="0">
+      <canvas id="zimg"></canvas>
+      <canvas id="zui"></canvas>
+      <div id="loading">Loading image&hellip;</div>
+    </div>
+    <div id="choices">
+      <button class="pick" data-mark="1"><kbd>1</kbd>Carbide</button>
+      <button class="pick" data-mark="2"><kbd>2</kbd>Not carbide</button>
+      <button class="pick" data-mark="3"><kbd>3</kbd>Edge / can't tell</button>
+      <span class="sep"></span>
+      <button id="back" title="Previous dot (Left arrow or Backspace)">&larr; Back</button>
+      <button id="next" title="Next dot without marking (Right arrow)">Next &rarr;</button>
+      <button id="undo" title="Undo the last mark (U or Ctrl+Z)">Undo</button>
+    </div>
+    <div id="msg"></div>
+    <div id="viewctl">
+      <span class="grp"><button id="zout" title="Zoom out (-)">&minus;</button><span id="zlabel"></span><button id="zin" title="Zoom in (+)">+</button></span>
+      <span class="grp"><span>Contrast</span><input type="range" id="contrast" min="50" max="400" step="10"><span id="conv"></span></span>
+      <span class="grp"><span>Brightness</span><input type="range" id="bright" min="30" max="200" step="5"><span id="briv"></span></span>
+      <span class="grp"><button id="resetview">Reset view</button><button id="cross" title="Hide or show the crosshair (H)">Hide crosshair</button></span>
+    </div>
+  </section>
+</main>
+<script>
+var PAGE = /*__PAGE__*/null;
+
+(function () {
+  'use strict';
+  if (!PAGE) { document.body.innerHTML = '<p style="padding:20px">This is the page template. Run scripts/e22_make_dot_page.py and open index.html.</p>'; return; }
+
+  var FORMAT = 'michack3-e22-dots/v1';
+  var IMGS = PAGE.images, NI = IMGS.length, ND = PAGE.dots_per_image, W = PAGE.width, H = PAGE.height, TOTAL = NI * ND;
+  var CODES = { '1': 'carbide', '2': 'not carbide', '3': 'on the edge or cannot tell' };
+  var SHORT = { 1: 'carbide', 2: 'not carbide', 3: 'edge / can’t tell' };
+  var ZOOMS = [1, 2, 3, 4, 6, 8, 12, 16, 24], ZDEF = 2, IDLE_MS = 60000;
+  function $(id) { return document.getElementById(id); }
+  function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function nowIso() { return new Date().toISOString(); }
+  function isMark(v) { return v === 1 || v === 2 || v === 3; }
+
+  var st = { cur: 0, dot: 0, zi: ZDEF, contrast: 100, bright: 100, cross: true };
+  var marks = [], markedAt = [], active = [], firstMark = [], lastMark = [], lastDot = [], events = [], undoS = [];
+  for (var k0 = 0; k0 < NI; k0++) {
+    var a0 = [], b0 = [];
+    for (var i0 = 0; i0 < ND; i0++) { a0.push(null); b0.push(null); }
+    marks.push(a0); markedAt.push(b0); active.push(0); firstMark.push(null); lastMark.push(null); lastDot.push(0);
+  }
+
+  // ---------- images ----------
+  var imgEls = IMGS.map(function (im, k) {
+    var e = new Image();
+    e.decoding = 'async';
+    e.addEventListener('load', function () { if (k === st.cur) { drawAll(); } });
+    e.src = im.src;
+    return e;
+  });
+  function ready(k) { var e = imgEls[k]; return e.complete && e.naturalWidth > 0; }
+
+  // ---------- canvases ----------
+  var zWrap = $('zwrap'), zImg = $('zimg'), zUi = $('zui'), gZ = zImg.getContext('2d'), gZU = zUi.getContext('2d');
+  var mWrap = $('mwrap'), mImg = $('mimg'), mUi = $('mui'), gM = mImg.getContext('2d'), gMU = mUi.getContext('2d');
+  var dpr = 1, zw = 1, zh = 1, mw = 1, lastDraw = null;
+  function sizeCanvas(c, w, h) {
+    c.width = Math.max(1, Math.round(w * dpr)); c.height = Math.max(1, Math.round(h * dpr));
+    c.style.width = w + 'px'; c.style.height = h + 'px';
+  }
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    var r = zWrap.getBoundingClientRect();
+    zw = Math.max(1, Math.floor(r.width - 2)); zh = Math.max(1, Math.floor(r.height - 2));
+    sizeCanvas(zImg, zw, zh); sizeCanvas(zUi, zw, zh);
+    var q = mWrap.getBoundingClientRect();
+    mw = Math.max(1, Math.floor(q.width - 2));
+    sizeCanvas(mImg, mw, mw); sizeCanvas(mUi, mw, mw);
+    drawAll();
+  }
+  window.addEventListener('resize', resize);
+
+  function scale() { return Math.max(1, Math.round(ZOOMS[st.zi] * dpr)); }   // screen pixels per image pixel
+
+  function drawZoom() {
+    var cw = zImg.width, ch = zImg.height, s = scale(), d = IMGS[st.cur].dots[st.dot], x = d[0], y = d[1];
+    var px0 = Math.floor(cw / 2 - s / 2), py0 = Math.floor(ch / 2 - s / 2);   // top-left of the dot's pixel
+    gZ.setTransform(1, 0, 0, 1, 0, 0);
+    gZ.fillStyle = '#2b2b2b'; gZ.fillRect(0, 0, cw, ch);
+    if (ready(st.cur)) {
+      gZ.imageSmoothingEnabled = false;
+      gZ.setTransform(s, 0, 0, s, px0 - x * s, py0 - y * s);
+      gZ.drawImage(imgEls[st.cur], 0, 0);
+      gZ.setTransform(1, 0, 0, 1, 0, 0);
+      $('loading').style.display = 'none';
+    } else {
+      $('loading').style.display = '';
+    }
+    lastDraw = { image: st.cur + 1, dot: st.dot + 1, x: x, y: y, s: s, px0: px0, py0: py0, cw: cw, ch: ch, cross: st.cross };
+    gZU.setTransform(1, 0, 0, 1, 0, 0);
+    gZU.clearRect(0, 0, cw, ch);
+    drawOutside(px0 - x * s, py0 - y * s, W * s, H * s, cw, ch);
+    drawCross(px0, py0, s, cw, ch);
+  }
+
+  // Outside the image: plain slate blue (on the top layer, so contrast does not change it), so it is
+  // never mistaken for a dark part of the image.
+  function drawOutside(ix, iy, iw, ih, cw, ch) {
+    gZU.fillStyle = '#3d5a80';
+    if (iy > 0) { gZU.fillRect(0, 0, cw, iy); }
+    if (iy + ih < ch) { gZU.fillRect(0, iy + ih, cw, ch - iy - ih); }
+    if (ix > 0) { gZU.fillRect(0, Math.max(0, iy), ix, Math.min(ch, iy + ih) - Math.max(0, iy)); }
+    if (ix + iw < cw) { gZU.fillRect(ix + iw, Math.max(0, iy), cw - ix - iw, Math.min(ch, iy + ih) - Math.max(0, iy)); }
+  }
+
+  // Thin crosshair: a square drawn outside the dot's pixel and four arms that stop short of it,
+  // so the pixel itself and a one-pixel ring around it are never covered.
+  function drawCross(px0, py0, s, cw, ch) {
+    if (!st.cross) { return; }
+    var lw = Math.max(1, Math.round(dpr)), m = Math.max(2, Math.round(2 * dpr)), gap = Math.max(6, Math.round(8 * dpr));
+    var bx0 = px0 - m, by0 = py0 - m, bx1 = px0 + s + m, by1 = py0 + s + m;
+    var cx = px0 + s / 2, cy = py0 + s / 2;
+    function paint(t, colour) {
+      gZU.fillStyle = colour;
+      var L = bx0 - lw - t, T = by0 - lw - t, R = bx1 + lw + t, B = by1 + lw + t, th = lw + 2 * t;
+      gZU.fillRect(L, T, R - L, th); gZU.fillRect(L, B - th, R - L, th);
+      gZU.fillRect(L, T, th, B - T); gZU.fillRect(R - th, T, th, B - T);
+      var yT = Math.round(cy - lw / 2) - t, xL = Math.round(cx - lw / 2) - t;
+      gZU.fillRect(0, yT, Math.max(0, L - gap), th);
+      gZU.fillRect(R + gap, yT, Math.max(0, cw - R - gap), th);
+      gZU.fillRect(xL, 0, th, Math.max(0, T - gap));
+      gZU.fillRect(xL, B + gap, th, Math.max(0, ch - B - gap));
+    }
+    paint(1, 'rgba(0,0,0,0.55)');
+    paint(0, '#ffd60a');
+  }
+
+  function drawMini() {
+    var c = mImg.width, sc = c / W;
+    gM.setTransform(1, 0, 0, 1, 0, 0);
+    gM.fillStyle = '#2b2b2b'; gM.fillRect(0, 0, c, c);
+    if (ready(st.cur)) { gM.imageSmoothingEnabled = true; gM.imageSmoothingQuality = 'high'; gM.drawImage(imgEls[st.cur], 0, 0, c, c); }
+    gMU.setTransform(1, 0, 0, 1, 0, 0);
+    gMU.clearRect(0, 0, c, c);
+    var dots = IMGS[st.cur].dots, mk = marks[st.cur], r = Math.max(1.6, 2.2 * dpr), i, X, Y;
+    for (i = 0; i < ND; i++) {
+      X = (dots[i][0] + 0.5) * sc; Y = (dots[i][1] + 0.5) * sc;
+      gMU.beginPath(); gMU.arc(X, Y, r, 0, 2 * Math.PI);
+      gMU.lineWidth = 2.2 * dpr; gMU.strokeStyle = 'rgba(0,0,0,0.7)'; gMU.stroke();
+      gMU.lineWidth = 1 * dpr; gMU.strokeStyle = '#fff'; gMU.stroke();
+      if (mk[i] !== null) { gMU.fillStyle = '#fff'; gMU.fill(); }
+    }
+    // the area shown in the large view, and the current dot
+    var d = dots[st.dot], s = ZOOMS[st.zi], vw = zw / s, vh = zh / s;
+    gMU.lineWidth = 1 * dpr; gMU.strokeStyle = 'rgba(255,214,10,0.9)';
+    gMU.strokeRect((d[0] + 0.5 - vw / 2) * sc, (d[1] + 0.5 - vh / 2) * sc, vw * sc, vh * sc);
+    X = (d[0] + 0.5) * sc; Y = (d[1] + 0.5) * sc;
+    gMU.beginPath(); gMU.arc(X, Y, 6 * dpr, 0, 2 * Math.PI);
+    gMU.lineWidth = 4 * dpr; gMU.strokeStyle = 'rgba(0,0,0,0.75)'; gMU.stroke();
+    gMU.lineWidth = 2 * dpr; gMU.strokeStyle = '#ffd60a'; gMU.stroke();
+  }
+
+  function drawAll() { drawZoom(); drawMini(); }
+  function applyFilter() {
+    var f = 'contrast(' + st.contrast + '%) brightness(' + st.bright + '%)';
+    zImg.style.filter = f; mImg.style.filter = f;
+  }
+
+  // ---------- panel ----------
+  function setMsg(text, warn) { var el = $('msg'); el.textContent = text || ''; el.className = warn ? 'warn' : ''; }
+  function banner(text) { var b = $('banner'); b.textContent = text || ''; b.style.display = text ? 'block' : 'none'; }
+  function nMarked(k) { var n = 0; for (var i = 0; i < ND; i++) { if (marks[k][i] !== null) { n++; } } return n; }
+  function totalMarked() { var n = 0; for (var k = 0; k < NI; k++) { n += nMarked(k); } return n; }
+
+  function renderProgress() {
+    var html = '', tot = 0;
+    for (var k = 0; k < NI; k++) {
+      var n = nMarked(k); tot += n;
+      html += '<button class="' + (k === st.cur ? 'on ' : '') + (n === ND ? 'done' : '') + '" data-k="' + k + '">' +
+        IMGS[k].name + '<span>' + n + ' / ' + ND + (n === ND ? ' ✓' : '') + '</span></button>';
+    }
+    $('imgs').innerHTML = html;
+    $('overall').textContent = 'All images: ' + tot + ' of ' + TOTAL + ' dots marked';
+    $('bar').style.width = (100 * tot / TOTAL).toFixed(2) + '%';
+  }
+  function renderInfo() {
+    var v = marks[st.cur][st.dot];
+    $('info').innerHTML = '<b>' + IMGS[st.cur].name + '</b><span>dot ' + (st.dot + 1) + ' of ' + ND + '</span><span>' +
+      nMarked(st.cur) + ' of ' + ND + ' marked on this image</span><span>Your mark for this dot: <b>' + (v ? SHORT[v] : '—') + '</b></span>';
+    Array.prototype.forEach.call(document.querySelectorAll('button.pick'), function (b) { b.classList.toggle('on', +b.getAttribute('data-mark') === v); });
+    $('zlabel').textContent = 'Zoom ' + ZOOMS[st.zi] + '×';
+    $('cross').textContent = st.cross ? 'Hide crosshair' : 'Show crosshair';
+  }
+  function updateTime() {
+    var s = active[st.cur] || 0;
+    $('ttime').textContent = 'Time on ' + IMGS[st.cur].name + ': ' + Math.floor(s / 60) + ' min ' + (s % 60) + ' s';
+  }
+  function refresh() { drawAll(); renderProgress(); renderInfo(); updateTime(); }
+
+  function goTo(k, d) {
+    st.cur = clamp(k, 0, NI - 1); st.dot = clamp(d, 0, ND - 1); lastDot[st.cur] = st.dot;
+    refresh(); scheduleSave();
+  }
+  function firstUnmarked(k) { for (var i = 0; i < ND; i++) { if (marks[k][i] === null) { return i; } } return -1; }
+  function nextUnmarked(k, from) { for (var j = 1; j <= ND; j++) { var i = (from + j) % ND; if (marks[k][i] === null) { return i; } } return -1; }
+  function selectImage(k) { var i = firstUnmarked(k); goTo(k, i >= 0 ? i : lastDot[k]); setMsg(''); }
+  $('imgs').addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { selectImage(parseInt(b.getAttribute('data-k'), 10)); b.blur(); } });
+
+  // ---------- marking ----------
+  function setMark(v) {
+    if (!isMark(v)) { return; }
+    var k = st.cur, d = st.dot, old = marks[k][d], t = nowIso();
+    undoS.push({ k: k, d: d, old: old, oldAt: markedAt[k][d] });
+    marks[k][d] = v; markedAt[k][d] = t;
+    if (!firstMark[k]) { firstMark[k] = t; }
+    lastMark[k] = t;
+    events.push([t, k + 1, d + 1, old, v, 'mark']);
+    var i = nextUnmarked(k, d);
+    if (i >= 0) { goTo(k, i); setMsg(''); }
+    else {
+      var moved = false;
+      for (var j = 1; j < NI && !moved; j++) {
+        var kk = (k + j) % NI, ii = firstUnmarked(kk);
+        if (ii >= 0) { goTo(kk, ii); setMsg(IMGS[k].name + ' is finished. Now ' + IMGS[kk].name + '.'); moved = true; }
+      }
+      if (!moved) { goTo(k, d); setMsg('All ' + TOTAL + ' dots are marked. Thank you! Please press Export and send the file.'); }
+    }
+    scheduleSave();
+  }
+  function undo() {
+    var u = undoS.pop();
+    if (!u) { setMsg('Nothing to undo.'); return; }
+    var cur = marks[u.k][u.d];
+    marks[u.k][u.d] = u.old; markedAt[u.k][u.d] = u.oldAt;
+    events.push([nowIso(), u.k + 1, u.d + 1, cur, u.old, 'undo']);
+    goTo(u.k, u.d);
+    setMsg('Undone: dot ' + (u.d + 1) + ' of ' + IMGS[u.k].name + ' is ' + (u.old ? 'back to ' + SHORT[u.old] : 'not marked again') + '.');
+  }
+  function back() {
+    if (st.dot > 0) { goTo(st.cur, st.dot - 1); }
+    else if (st.cur > 0) { goTo(st.cur - 1, ND - 1); }
+    setMsg('');
+  }
+  function next() {
+    if (st.dot < ND - 1) { goTo(st.cur, st.dot + 1); }
+    else if (st.cur < NI - 1) { goTo(st.cur + 1, 0); }
+    setMsg('');
+  }
+  function zoomBy(n) { st.zi = clamp(st.zi + n, 0, ZOOMS.length - 1); refresh(); scheduleSave(); }
+  function toggleCross() { st.cross = !st.cross; drawZoom(); renderInfo(); scheduleSave(); }
+
+  function onButton(id, fn) { $(id).addEventListener('click', function (e) { e.currentTarget.blur(); fn(); }); }
+  Array.prototype.forEach.call(document.querySelectorAll('button.pick'), function (b) {
+    b.addEventListener('click', function (e) { e.currentTarget.blur(); noteInput(); setMark(+b.getAttribute('data-mark')); });
+  });
+  onButton('back', back); onButton('next', next); onButton('undo', undo);
+  onButton('zin', function () { zoomBy(1); }); onButton('zout', function () { zoomBy(-1); });
+  onButton('cross', toggleCross);
+  onButton('resetview', function () { st.zi = ZDEF; setContrast(100); setBright(100); refresh(); scheduleSave(); });
+  function setContrast(c) { st.contrast = clamp(c, 50, 400); $('contrast').value = String(st.contrast); $('conv').textContent = st.contrast + '%'; applyFilter(); }
+  function setBright(b) { st.bright = clamp(b, 30, 200); $('bright').value = String(st.bright); $('briv').textContent = st.bright + '%'; applyFilter(); }
+  $('contrast').addEventListener('input', function () { setContrast(+this.value); scheduleSave(); });
+  $('bright').addEventListener('input', function () { setBright(+this.value); scheduleSave(); });
+  zWrap.addEventListener('wheel', function (e) { e.preventDefault(); noteInput(); zoomBy(e.deltaY < 0 ? 1 : -1); }, { passive: false });
+  mWrap.addEventListener('click', function (e) {
+    var r = mUi.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * W, y = (e.clientY - r.top) / r.height * H;
+    var dots = IMGS[st.cur].dots, best = 0, bd = Infinity;
+    for (var i = 0; i < ND; i++) { var dd = Math.pow(dots[i][0] + 0.5 - x, 2) + Math.pow(dots[i][1] + 0.5 - y, 2); if (dd < bd) { bd = dd; best = i; } }
+    noteInput(); goTo(st.cur, best); setMsg('');
+  });
+  $('name').addEventListener('input', function () { this.classList.remove('missing'); scheduleSave(); });
+  $('seennotes').addEventListener('input', scheduleSave);
+  Array.prototype.forEach.call(document.querySelectorAll('input[name=seen]'), function (r) {
+    r.addEventListener('change', function () { $('seenbox').classList.remove('missing'); scheduleSave(); });
+  });
+  function seenValue() { var r = document.querySelector('input[name=seen]:checked'); return r ? r.value : null; }
+  function setSeen(v) { Array.prototype.forEach.call(document.querySelectorAll('input[name=seen]'), function (r) { r.checked = r.value === v; }); }
+
+  // ---------- keys ----------
+  document.addEventListener('keydown', function (e) {
+    var t = e.target, tag = t && t.tagName;
+    if (tag === 'TEXTAREA' || (tag === 'INPUT' && t.type === 'text')) { return; }
+    noteInput();
+    var k = e.key;
+    if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'Z')) { e.preventDefault(); undo(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey) { return; }
+    var handled = true;
+    if (k === '1' || k === '2' || k === '3') { if (!e.repeat) { setMark(+k); } }
+    else if (k === 'Backspace' || k === 'ArrowLeft') { back(); }
+    else if (k === 'ArrowRight') { next(); }
+    else if (k === 'u' || k === 'U') { undo(); }
+    else if (k === '+' || k === '=') { zoomBy(1); }
+    else if (k === '-' || k === '_') { zoomBy(-1); }
+    else if (k === 'h' || k === 'H') { toggleCross(); }
+    else { handled = false; }
+    if (handled) { e.preventDefault(); }
+  });
+
+  // ---------- active time per image ----------
+  var lastInput = 0;
+  function noteInput() { lastInput = Date.now(); }
+  ['pointerdown', 'pointermove', 'wheel'].forEach(function (ev) { document.addEventListener(ev, noteInput, { passive: true }); });
+  setInterval(function () {
+    if (document.hidden || Date.now() - lastInput > IDLE_MS) { return; }
+    active[st.cur] = (active[st.cur] || 0) + 1;
+    updateTime();
+    if (active[st.cur] % 15 === 0) { scheduleSave(); }
+  }, 1000);
+
+  // ---------- autosave (localStorage) ----------
+  var LSKEY = 'michack3_e22_dots_' + PAGE.set_id, saveTimer = null, storeOK = true;
+  function snapshot() {
+    return { v: 1, set_id: PAGE.set_id, saved_at: nowIso(), annotator: $('name').value, seen_before: seenValue(),
+             seen_notes: $('seennotes').value, settings: st, marks: marks, marked_at: markedAt, active: active,
+             first_mark: firstMark, last_mark: lastMark, last_dot: lastDot, events: events };
+  }
+  function save() {
+    clearTimeout(saveTimer);
+    try {
+      localStorage.setItem(LSKEY, JSON.stringify(snapshot()));
+      storeOK = true; banner('');
+      $('saved').textContent = 'Saved in this browser at ' + new Date().toLocaleTimeString();
+      $('saved').className = '';
+      return true;
+    } catch (err) {
+      storeOK = false;
+      var t = 'This browser did not save your marks (' + ((err && err.name) || 'unknown') + '). Press Export now so nothing is lost.';
+      banner(t); $('saved').textContent = t; $('saved').className = 'warn';
+      return false;
+    }
+  }
+  function scheduleSave() { clearTimeout(saveTimer); saveTimer = setTimeout(save, 300); }
+  function validMarks(a) {
+    if (!Array.isArray(a) || a.length !== NI) { return false; }
+    for (var k = 0; k < NI; k++) {
+      if (!Array.isArray(a[k]) || a[k].length !== ND) { return false; }
+      for (var i = 0; i < ND; i++) { if (!(a[k][i] === null || isMark(a[k][i]))) { return false; } }
+    }
+    return true;
+  }
+  function applySaved(o) {
+    if (!o || o.set_id !== PAGE.set_id || !validMarks(o.marks)) { return false; }
+    for (var k = 0; k < NI; k++) {
+      for (var i = 0; i < ND; i++) {
+        marks[k][i] = o.marks[k][i];
+        markedAt[k][i] = (o.marked_at && o.marked_at[k] && typeof o.marked_at[k][i] === 'string') ? o.marked_at[k][i] : null;
+      }
+      if (o.active && typeof o.active[k] === 'number') { active[k] = o.active[k]; }
+      if (o.first_mark && o.first_mark[k]) { firstMark[k] = o.first_mark[k]; }
+      if (o.last_mark && o.last_mark[k]) { lastMark[k] = o.last_mark[k]; }
+      if (o.last_dot && typeof o.last_dot[k] === 'number') { lastDot[k] = clamp(o.last_dot[k], 0, ND - 1); }
+    }
+    events = Array.isArray(o.events) ? o.events.slice() : [];
+    $('name').value = o.annotator || '';
+    setSeen(o.seen_before || null);
+    $('seennotes').value = o.seen_notes || '';
+    var s = o.settings || {};
+    if (typeof s.cur === 'number') { st.cur = clamp(s.cur, 0, NI - 1); }
+    if (typeof s.dot === 'number') { st.dot = clamp(s.dot, 0, ND - 1); }
+    if (typeof s.zi === 'number') { st.zi = clamp(s.zi, 0, ZOOMS.length - 1); }
+    if (typeof s.contrast === 'number') { st.contrast = s.contrast; }
+    if (typeof s.bright === 'number') { st.bright = s.bright; }
+    if (typeof s.cross === 'boolean') { st.cross = s.cross; }
+    return true;
+  }
+  function restore() {
+    var raw = null;
+    try { raw = localStorage.getItem(LSKEY); } catch (err) { return 'nostore'; }
+    if (!raw) { return 'none'; }
+    try { return applySaved(JSON.parse(raw)) ? 'restored' : 'none'; } catch (err) { return 'bad'; }
+  }
+  document.addEventListener('visibilitychange', function () { if (document.hidden) { save(); } });
+  window.addEventListener('pagehide', save);
+  window.addEventListener('beforeunload', function (e) { save(); if (!storeOK) { e.preventDefault(); e.returnValue = ''; } });
+
+  // ---------- export and load ----------
+  function makeExport() {
+    var out = { format: FORMAT, page_set_id: PAGE.set_id, annotator: $('name').value.trim(), seen_before: seenValue(),
+                seen_notes: $('seennotes').value.trim(), exported_at: nowIso(), user_agent: navigator.userAgent,
+                codes: CODES, half_count_code: 3, dots_per_image: ND, width: W, height: H, total_marked: 0,
+                images: [], events: events.slice() };
+    for (var k = 0; k < NI; k++) {
+      var c = { carbide: 0, not_carbide: 0, edge_or_cannot_tell: 0, unmarked: 0 }, dl = [];
+      for (var i = 0; i < ND; i++) {
+        var v = marks[k][i];
+        if (v === 1) { c.carbide++; } else if (v === 2) { c.not_carbide++; } else if (v === 3) { c.edge_or_cannot_tell++; } else { c.unmarked++; }
+        dl.push({ dot: i + 1, x: IMGS[k].dots[i][0], y: IMGS[k].dots[i][1], mark: v, marked_at: markedAt[k][i] });
+      }
+      out.total_marked += ND - c.unmarked;
+      out.images.push({ image: k + 1, name: IMGS[k].name, png_sha256: IMGS[k].png_sha256, active_seconds: active[k],
+                        first_mark_at: firstMark[k], last_mark_at: lastMark[k], counts: c, dots: dl });
+    }
+    return out;
+  }
+  function exportFileName(name) {
+    var d = new Date(), p = function (x) { return (x < 10 ? '0' : '') + x; };
+    var safe = name.replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'person';
+    return 'e22_dots_' + safe + '_' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.json';
+  }
+  $('export').addEventListener('click', function (e) {
+    e.currentTarget.blur();
+    var name = $('name').value.trim();
+    if (!name) { $('name').classList.add('missing'); $('name').focus(); setMsg('Please type your name first (left panel).', true); return; }
+    if (!seenValue()) { $('seenbox').classList.add('missing'); setMsg('Please answer the question under your name first (left panel).', true); return; }
+    var obj = makeExport();
+    if (obj.total_marked < TOTAL && !confirm('Only ' + obj.total_marked + ' of ' + TOTAL + ' dots are marked. Export what you have now? You can carry on and export again later.')) { return; }
+    save();
+    var fname = exportFileName(name), blob = new Blob([JSON.stringify(obj, null, 1)], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = fname;
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    setMsg('Exported ' + fname + ' (' + obj.total_marked + ' of ' + TOTAL + ' dots marked). Send this file back.');
+  });
+
+  $('loadbtn').addEventListener('click', function (e) { e.currentTarget.blur(); $('loadfile').click(); });
+  $('loadfile').addEventListener('change', function (e) {
+    var input = e.target, f = input.files && input.files[0];
+    if (!f) { return; }
+    var rd = new FileReader();
+    rd.onload = function () {
+      try {
+        var o = JSON.parse(rd.result);
+        if (o.format !== FORMAT || o.page_set_id !== PAGE.set_id || !Array.isArray(o.images) || o.images.length !== NI) {
+          throw new Error('this is not a file exported from this page');
+        }
+        var nm = [], at = [];
+        for (var k = 0; k < NI; k++) {
+          var r = o.images[k];
+          if (!r || r.image !== k + 1 || r.png_sha256 !== IMGS[k].png_sha256 || !Array.isArray(r.dots) || r.dots.length !== ND) { throw new Error('image ' + (k + 1) + ' does not match this page'); }
+          nm.push([]); at.push([]);
+          for (var i = 0; i < ND; i++) {
+            var q = r.dots[i];
+            if (q.dot !== i + 1 || q.x !== IMGS[k].dots[i][0] || q.y !== IMGS[k].dots[i][1] || !(q.mark === null || isMark(q.mark))) { throw new Error('dot ' + (i + 1) + ' of image ' + (k + 1) + ' does not match this page'); }
+            nm[k].push(q.mark); at[k].push(typeof q.marked_at === 'string' ? q.marked_at : null);
+          }
+        }
+        if (totalMarked() && !confirm('Replace the marks in this browser with the ones in ' + f.name + '?')) { return; }
+        for (var kk = 0; kk < NI; kk++) {
+          for (var ii = 0; ii < ND; ii++) { marks[kk][ii] = nm[kk][ii]; markedAt[kk][ii] = at[kk][ii]; }
+          var rr = o.images[kk];
+          if (typeof rr.active_seconds === 'number') { active[kk] = Math.max(active[kk], rr.active_seconds); }
+          firstMark[kk] = rr.first_mark_at || null; lastMark[kk] = rr.last_mark_at || null;
+        }
+        events = (Array.isArray(o.events) ? o.events.slice() : []).concat([[nowIso(), 0, 0, null, null, 'loaded ' + f.name]]);
+        undoS = [];
+        if (!$('name').value.trim() && o.annotator) { $('name').value = o.annotator; }
+        if (!seenValue() && o.seen_before) { setSeen(o.seen_before); $('seennotes').value = o.seen_notes || ''; }
+        selectImage(st.cur); save();
+        setMsg('Loaded ' + totalMarked() + ' marks from ' + f.name + '.');
+      } catch (err) {
+        setMsg('Could not load ' + f.name + ': ' + err.message, true);
+      } finally { input.value = ''; }
+    };
+    rd.readAsText(f);
+  });
+
+  // ---------- start ----------
+  var how = restore();
+  setContrast(st.contrast); setBright(st.bright);
+  resize();
+  goTo(st.cur, st.dot);
+  clearTimeout(saveTimer);
+  if (how === 'nostore') { storeOK = false; banner('This browser will not let the page save your marks (private window or mail preview?). Save the file to disk and open it in Chrome, Edge or Firefox, or press Export before closing.'); }
+  else if (how === 'bad') { setMsg('The marks saved in this browser could not be read; starting empty. If you exported earlier, use Load export.', true); }
+  else if (how === 'restored' && totalMarked()) { setMsg('Welcome back: your ' + totalMarked() + ' marks are restored.'); }
+  zWrap.focus({ preventScroll: true });
+
+  // For inspection and automated checks only (no effect on marking).
+  window.E22 = { state: st, marks: marks, makeExport: makeExport, save: save, ready: ready,
+                 lastDraw: function () { return lastDraw; }, image: function (k) { return imgEls[k]; },
+                 storageKey: LSKEY, events: function () { return events; } };
+})();
+</script>
+</body>
+</html>

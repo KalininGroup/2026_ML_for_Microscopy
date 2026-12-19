@@ -1,0 +1,8 @@
+[0m
+> consejero · nvidia/nemotron-3-ultra-550b-a55b
+[0m
+**1) La más sólida: A.** Corta la confusión ML/física desde el primer párrafo: el voltaje domina (5→20 kV: 18,9→5,0 pp), el RF apenas gana a Otsu (11,8 vs 12,4 pp), la unidad de incertidumbre es la muestra no la región, y **no hay verdad de referencia independiente** —punto que invalida cualquier métrica de acierto. Su plan (a) fija referencia → mide techo Otsu 20 kV → separa modos de fallo → corrige desfase, con criterio escrito: "error contra referencia baja vs umbral simple". En (b) aparca 4 por falta de estimador y acepta 5 solo como regla declarada experimental. Diferenciador (c): "el error lo controla el voltaje y la preparación, no el clasificador". Relato (d): los fracasos son evidencia de que el problema no está donde se buscaba.
+
+**2) Mayor punto ciego: C.** Propone "3–5 ROIs manuales por imagen" para estimar el desfase (idea 4) como coste bajo, pero **ignora que no hay anotación experta ni segundo contraste que valide qué es carburo** (dato decisivo que A y E sitúan en el centro). Sin verdad de referencia, las ROIs son ruido etiquetado; corregir el desfase contra ellas sería overfitting a una máscara Otsu aproximada.
+
+**3) Lo que TODAS pasaron por alto:** Cómo estructurar la **entrega concreta** (código + resumen 1–2 páginas + video 2 min) para contar honestamente: (i) el RF no decide, (ii) la física manda (voltaje + preparación), (iii) no hay ground truth, (iv) la única señal de duda (eta) no se validó ciegamente, (v) la recomendación accionable es "pedir 20 kV" aunque el banco no lo ofrezca. Ninguna responde cómo encajar eso en 2 páginas y 2 minutos sin sobreafirmar.

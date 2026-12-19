@@ -1,0 +1,170 @@
+{
+ "arm": "nolit",
+ "rep": 2,
+ "held_out": "Q980_9h_AC",
+ "model": "claude-opus-5-5",
+ "effort": "medium",
+ "forced": false,
+ "served_models": [
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5",
+  "claude-opus-5-5"
+ ],
+ "tool_counts": {
+  "analyze": 7,
+  "evaluate_policy": 3
+ },
+ "design_notes": "Policy: accept only when independent views agree. Break-even accept precision is 2/3 (+1 vs -2), so a single view is almost never trustworthy off-condition (per-cell bse_low within-5pp rates 0.12-0.94; even bse_high is 0.19-0.96 and strongly specimen dependent, e.g. Helios G4 20kV bse_high 0.56 AsCast vs 1.00 Q980).\nRules:\n1) Always acquire the cheap low-dwell views se_low and inlens_low (0.03-0.17 C, i.e. <=0.017 utility). \n2) A view counts as evidence only if fraction>=0.03 and ensemble std<=0.02. Evidence: predictions near 0 are a common failure mode (bse_low <0.03: only 28% within 5pp; many are 0.0 vs ref 0.33-0.65); views with std<=0.02 had much higher accuracy in agreeing pairs (e.g. AsCast se_high/se_low pair 0.58 -> 0.78, inlens_high/se_high 0.63 -> 0.94).\n3) Accept the median of the largest cluster of >=2 evidence views whose spread <=0.03. Evidence: agreeing pairs with std<=0.02 were within 5pp in ~85-100% of cases on both specimens.\n4) If no cluster from low views: acquire bse_high (best single view overall), unless in training data bse_high on this microscope was within 5pp less than 50% of the time (learned in fit; this excludes VEGA3 XMH, ~36% pooled, where paying for high dwell rarely leads to a safe accept). Re-check cluster.\n5) Acquire se_high only if bse_high is itself confident (non-collapsed, std<=0.01) so a confirmation is likely; buying se_high unconditionally lowered AsCast utility (cost ~0.13 per episode for few accepts) in offline simulation.\n6) Otherwise abstain.\nParameters were chosen from a small grid (tol 0.02-0.04, std 0.02-0.03, confirm std) favouring the setting that is positive on BOTH specimens rather than the best mean. Cross-validation (fit one specimen, test on the other): utility 0.061 (AsCast) / 0.398 (Q980), macro 0.23 vs always_high -0.10 and always_low -0.56; wrong-stop rate 2.4%, coverage 40%, mean cost 0.97 C. Not used: inlens_high (weak, specimen-dependent) and per-cell calibration (cells too small, biases flip sign between specimens).",
+ "literature_used": [],
+ "crossval_of_submitted": {
+  "protocol": "fit on one training specimen, evaluate on the other, both directions; macro-average over the two evaluation specimens",
+  "by_eval_specimen": {
+   "AsCast": {
+    "policy": {
+     "n": 184,
+     "utility@0.1": 0.0613,
+     "coverage": 0.288,
+     "wrong_stop_rate": 0.043,
+     "mean_cost_units": 0.963,
+     "mae_accepted_pp": 3.27
+    },
+    "always_low": {
+     "n": 184,
+     "utility@0.1": -0.7356,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.576,
+     "mean_cost_units": 0.073,
+     "mae_accepted_pp": 13.17
+    },
+    "always_high": {
+     "n": 184,
+     "utility@0.1": -0.4058,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.429,
+     "mean_cost_units": 1.177,
+     "mae_accepted_pp": 7.67
+    }
+   },
+   "Q980_0h_WC": {
+    "policy": {
+     "n": 184,
+     "utility@0.1": 0.3979,
+     "coverage": 0.511,
+     "wrong_stop_rate": 0.005,
+     "mean_cost_units": 0.967,
+     "mae_accepted_pp": 1.22
+    },
+    "always_low": {
+     "n": 184,
+     "utility@0.1": -0.3769,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.457,
+     "mean_cost_units": 0.074,
+     "mae_accepted_pp": 15.07
+    },
+    "always_high": {
+     "n": 184,
+     "utility@0.1": 0.2002,
+     "coverage": 1.0,
+     "wrong_stop_rate": 0.228,
+     "mean_cost_units": 1.15,
+     "mae_accepted_pp": 5.96
+    }
+   }
+  },
+  "macro": {
+   "policy": {
+    "utility@0.1": 0.2296,
+    "coverage": 0.3995,
+    "wrong_stop_rate": 0.024,
+    "mean_cost_units": 0.965,
+    "mae_accepted_pp": 2.245
+   },
+   "always_low": {
+    "utility@0.1": -0.5563,
+    "coverage": 1.0,
+    "wrong_stop_rate": 0.5165,
+    "mean_cost_units": 0.0735,
+    "mae_accepted_pp": 14.12
+   },
+   "always_high": {
+    "utility@0.1": -0.1028,
+    "coverage": 1.0,
+    "wrong_stop_rate": 0.3285,
+    "mean_cost_units": 1.1635,
+    "mae_accepted_pp": 6.815
+   }
+  },
+  "policy_breakdown": {
+   "sem": {
+    "Helios G4 PFIB CXe": {
+     "n": 84,
+     "utility@0.1": 0.495,
+     "coverage": 0.69,
+     "wrong_stop_rate": 0.036,
+     "mean_cost_units": 0.883,
+     "mae_accepted_pp": 1.55
+    },
+    "Helios NanoLab": {
+     "n": 96,
+     "utility@0.1": 0.2307,
+     "coverage": 0.479,
+     "wrong_stop_rate": 0.042,
+     "mean_cost_units": 1.235,
+     "mae_accepted_pp": 2.26
+    },
+    "VEGA3 XMH": {
+     "n": 92,
+     "utility@0.1": 0.0153,
+     "coverage": 0.022,
+     "wrong_stop_rate": 0.0,
+     "mean_cost_units": 0.064,
+     "mae_accepted_pp": 1.3
+    },
+    "Zeiss Gemini": {
+     "n": 96,
+     "utility@0.1": 0.2016,
+     "coverage": 0.427,
+     "wrong_stop_rate": 0.021,
+     "mean_cost_units": 1.629,
+     "mae_accepted_pp": 2.23
+    }
+   },
+   "kv": {
+    "5000": {
+     "n": 120,
+     "utility@0.1": 0.1452,
+     "coverage": 0.292,
+     "wrong_stop_rate": 0.017,
+     "mean_cost_units": 0.965,
+     "mae_accepted_pp": 1.81
+    },
+    "10000": {
+     "n": 128,
+     "utility@0.1": 0.3389,
+     "coverage": 0.516,
+     "wrong_stop_rate": 0.031,
+     "mean_cost_units": 0.83,
+     "mae_accepted_pp": 2.05
+    },
+    "20000": {
+     "n": 120,
+     "utility@0.1": 0.1975,
+     "coverage": 0.383,
+     "wrong_stop_rate": 0.025,
+     "mean_cost_units": 1.109,
+     "mae_accepted_pp": 1.94
+    }
+   }
+  }
+ },
+ "crossval_error": null
+}
