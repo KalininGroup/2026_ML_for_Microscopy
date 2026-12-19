@@ -1,0 +1,215 @@
+\documentclass[9pt,a4paper,twocolumn]{extarticle}
+
+\usepackage[a4paper,top=10mm,bottom=10mm,left=10.5mm,right=10.5mm,columnsep=4.5mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage{enumitem}
+\usepackage{cuted}
+\usepackage[font=footnotesize,labelfont=bf,skip=3pt]{caption}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{accent}{HTML}{1E3A8A}
+\definecolor{muted}{HTML}{475569}
+
+\titleformat{\section}{\normalsize\bfseries\color{accent}}{\thesection.}{0.4em}{}
+\titlespacing*{\section}{0pt}{5pt}{2pt}
+\titleformat{\subsection}{\small\bfseries}{\thesubsection}{0.4em}{}
+\titlespacing*{\subsection}{0pt}{3.5pt}{1.5pt}
+
+\setlength{\parskip}{1.8pt}
+\setlength{\parindent}{0pt}
+\setlength{\textfloatsep}{5pt plus 1pt minus 1pt}
+\setlength{\dbltextfloatsep}{6pt plus 1pt minus 1pt}
+\setlength{\intextsep}{5pt plus 1pt minus 1pt}
+\setlist[itemize]{leftmargin=1.1em, itemsep=1pt, topsep=1.5pt, parsep=0pt}
+
+\pagestyle{empty}
+
+\begin{document}
+
+\twocolumn[
+\begin{@twocolumnfalse}
+\begin{center}
+  {\Large\bfseries\color{accent} Automated Expert-Style Multimodal Question Generation and Materials Tetrahedron Knowledge Graph Construction for Superalloys\par}
+  \vspace{3.5pt}
+  {\normalsize\bfseries Yerim Oh$^{1,*}$, Mohd Zaki$^{2,*}$, and Faizan Hijazi$^{2,\dagger}$\par}
+  \vspace{1.5pt}
+  {\footnotesize\color{muted}
+    $^{1}$Seoul National University, South Korea (\texttt{yerim.oh@vision.snu.ac.kr}) \quad
+    $^{2}$Johns Hopkins University, USA (\texttt{mzaki4@jh.edu}, \texttt{fhijazi3@jh.edu})\par
+    $^{*}$Equal contribution \quad $^{\dagger}$Experimental domain expert (expert question annotation)
+  \par}
+\end{center}
+\vspace{2pt}
+\noindent\fcolorbox{accent!30}{accent!4}{%
+\parbox{\dimexpr\textwidth-2\fboxsep-2\fboxrule\relax}{%
+\footnotesize\textbf{Abstract.} Extracting actionable \textit{Processing--Structure--Properties--Performance} (PSPP) knowledge from scientific microscopy literature requires coupling multimodal figure interpretation with text provenance. We present an end-to-end automated pipeline (\texttt{tetrahedron\_kg}) bootstrapped from 39 domain-expert questions across 5 superalloy papers to triage substantive microscopy/characterization figures (0.931 recall), generate compound Materials Tetrahedron questions via Claude Vision (\texttt{claude-haiku-5-5}; 1.00 leave-one-paper-out archetype recall), answer them with full-paper grounding, and construct a provenance-backed 142-paper Knowledge Graph (KG) containing \textbf{9,222 nodes}, \textbf{7,858 edges}, and \textbf{+441 processing-preserving variant links}. On a \textbf{15-question leakage-free, XML-reference-grounded benchmark} (zero overlap with expert seed papers; blinded \texttt{claude-opus-5-5} judge), \textbf{LLM+KG wins 15/15 (100\%)} over LLM-only with \textbf{+1.73} gains (1--5 scale) on Quantitative Accuracy, Experimental Actionability, and Multi-Hop Faithfulness using compact untruncated KG evidence ($\sim$10.9K est.\ tokens). On a 30-question tiered benchmark, IDF-weighted paper-coherent multi-hop retrieval lifts win rate from 40\% (v1 BFS) to \textbf{90\% (27/30)}, and \textbf{Haiku 5.5+KG beats a 20$\times$ costlier Sonnet 5.5 baseline 18/30 overall (60\%) and 14/14 (100\%) on answerable corpus questions}.
+}}
+\vspace{5pt}
+\end{@twocolumnfalse}
+]
+
+\section{Introduction \& Corpus Partitioning}
+In materials science, critical mechanistic links along the Materials Tetrahedron (\textit{Processing} $\rightarrow$ \textit{Structure} $\rightarrow$ \textit{Properties} $\rightarrow$ \textit{Performance}) are distributed across microscopy panels (SEM, EBSD-KAM, TEM, STEM-EDXS), XRD/property plots, captions, and body text. Standard LLMs without structured literature grounding frequently hallucinate heat-treatment schedules, phase compositions, or fail to abstain on unseen alloy systems.
+
+Literature knowledge graphs are the natural remedy, but existing ones do not capture what micrographs show. Buehler~\cite{buehler2024} turned 1,000 materials papers into a 12,319-node graph, yet from text alone and judged by graph statistics, not ground truth. MicroWorld~\cite{li2026microworld} lifts MicroVQA accuracy from 48.8\% to 67.1\% with a microscopy graph, but for biomedical images and with facts taken from captions, not image content. Neither follows the PSPP chain, ties a figure to its sample and processing, or is tested on experimentalists' questions; our pipeline targets this gap.
+
+We collected \textbf{39 unique expert questions} (28 deduplicated figures) annotated by a materials domain expert (F.H.) across 5 superalloy papers via a custom XML-and-figure annotation dashboard, then partitioned all \textbf{159 Elsevier XML papers} cleanly to prevent evaluation leakage (Table~\ref{tab:split}).
+
+\begin{table}[h!]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\caption{Stratified partition of the 159-paper superalloy corpus.}
+\label{tab:split}
+\begin{tabularx}{\columnwidth}{@{}l r X@{}}
+\toprule
+\textbf{Split} & \textbf{Papers} & \textbf{Role in Pipeline \& Evaluation} \\
+\midrule
+Expert Seed / LOPO & 5 & Few-shot exemplars (39 Qs, 28 figs); \texttt{seed\_kg} \& LOPO eval \\
+Auto KG Build & 139 & Automated triage$\rightarrow$VLM QG$\rightarrow$QA$\rightarrow$KG (\textbf{137} yielded triplets; 2 zero-triage) \\
+Stratified Holdout & 15 & Never ingested: Tier 1 in-dist.\ (6), Tier 2 unseen Ni/Fe-Ni alloy (5), Tier 3 out-of-family abstention (4) \\
+\midrule
+\textbf{Total} & \textbf{159} & \textbf{142 papers in final KG} + 15 holdout + 2 zero-triage \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Multimodal Pipeline \& Consolidated KG}
+\textbf{1. Rule-Based Figure Triage.} Calibrated on the 5 expert papers (29 annotated vs.\ 25 skipped figures), our rule-based filter prioritizes main-text microscopy, EBSD/KAM, TEM/SAED, XRD, and property/CP-FEM figures while excluding schematics and appendix figures: \textbf{Recall = 0.931 (27/29)}, Precision = 0.658, F1 = 0.771, with \textbf{0 false negatives} on main-text microscopy/characterization figures.
+
+\textbf{2. Few-Shot VLM Question Generation (LOPO).} Holding out each expert paper and prompting \texttt{claude-haiku-5-5} with exemplars from the other 4 papers produced 122 automated questions with \textbf{1.00 mean archetype recall} across all 6 expert reasoning archetypes (\textit{Processing$\rightarrow$Structure}, \textit{Mechanistic Why}, \textit{Structure$\rightarrow$Property}, \textit{Quantitative Crystallography}, \textit{Evidence Verification}, \textit{Method Critique}) and mean best token Jaccard of 0.1312 (0.148--0.184 on bulk Ni-based alloys vs.\ 0.073 on a BCC A2/B2 refractory alloy).
+
+\textbf{3. Grounded QA \& Processing-Preserving KG Consolidation.} Each generated question is answered from full XML text, captions, and figures, then distilled into typed PSPP triplets (\textit{Material, Processing, Structure, Property, Performance, Mechanism, Characterization}) with exact paper/figure provenance. During consolidation: (i) \textbf{56 pure lexical synonym groups} are merged (e.g., \textit{Alloy 718 / IN718 / GH4169} $\rightarrow$ \textit{Inconel 718}; \textit{EBSD-KAM mapping} $\rightarrow$ \textit{EBSD-KAM}), while (ii) \textbf{processing-qualified material states are preserved} as distinct nodes (e.g., \textit{Forged IN718}, \textit{Cast IN718}, \textit{As-built AM IN718}) linked via \textbf{+441} \texttt{is\_variant\_of} and \texttt{processed\_by} edges. The final 142-paper KG contains \textbf{9,222 nodes} and \textbf{7,858 directed edges} (Fig.~\ref{fig:kg}).
+
+\begin{figure}[h!]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/kg_overview.png}
+  \caption{Consolidated 142-paper Materials Tetrahedron KG: (a) node distribution across 7 PSPP types; (b) top 12 cross-paper hub concepts.}
+  \label{fig:kg}
+\end{figure}
+
+\textbf{4. IDF-Weighted Paper-Coherent Multi-Hop Retrieval.} Unranked BFS (v1) around generic hubs (\textit{$\gamma'$ precipitate}, \textit{Ni-based superalloy}) crowded out study-specific protocols (12/30 wins). Replacing BFS with IDF-weighted edge/provenance scoring, top-3 paper-coherent 1-hop expansion, directed \texttt{multihop\_chains}, complete untruncated provenance packs, and an explicit \texttt{[General Context]} gap policy (v2) lifted 30-question win rate from 40\% to \textbf{90\%}.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=0.78\textwidth]{figures/benchmark_hackathon.png}
+  \caption{Leakage-free, XML-reference-grounded 15-question benchmark (zero overlap with the 5 expert seed papers; blinded \texttt{claude-opus-5-5} judge). \textbf{LLM+KG wins 15/15 (100\%)}: 10/10 single-paper \texttt{auto\_kg} and 5/5 multi-paper synthesis questions, with +1.73 gains on Quantitative Accuracy, Experimental Actionability, and Multi-Hop Faithfulness.}
+  \label{fig:hackathon}
+\end{figure*}
+
+\section{Leakage-Free Reference-Grounded Benchmark}
+To eliminate question-overlap leakage from the 5 expert seed papers and prevent answers that contradict source papers from receiving high scores, we constructed an independent \textbf{15-question benchmark} (\texttt{hackathon\_eval\_questions.json}):
+\begin{itemize}
+  \item \textbf{Zero Expert-Paper Overlap}: 10 single-paper questions drawn exclusively from automated \texttt{auto\_kg} papers + 5 cross-paper synthesis questions spanning 2--4 papers each.
+  \item \textbf{XML-Verified Ground-Truth Reference Points}: 2--4 quantitative/mechanistic reference points per question extracted directly from source Elsevier XML papers and provided to the blinded \texttt{claude-opus-5-5} judge.
+  \item \textbf{Complete Untruncated KG Evidence}: Removed all character slicing in \texttt{kg\_query.py}; mean KG input is \textbf{10,909 est.\ tokens} (compact vs.\ $\sim$15K--40K+ tokens for 1--4 full papers).
+\end{itemize}
+
+Both arms used \texttt{claude-haiku-5-5} and were randomized/anonymized (\texttt{A=llm\_kg} in 9/15, \texttt{A=llm\_only} in 6/15). As shown in Table~\ref{tab:hk} and Fig.~\ref{fig:hackathon}, \textbf{LLM+KG swept 15/15 (100\%)}, achieving large gains across all 5 rubric dimensions.
+
+\begin{table}[h!]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\caption{Leakage-free 15-Q benchmark (1--5 scale, blinded \texttt{Opus 5.5} judge).}
+\label{tab:hk}
+\begin{tabularx}{\columnwidth}{@{}X r r r@{}}
+\toprule
+\textbf{Rubric Metric (1--5)} & \textbf{LLM-only} & \textbf{LLM+KG} & \textbf{Gain} \\
+\midrule
+Quantitative Accuracy & 1.67 & \textbf{3.40} & \textbf{+1.73} \\
+Experimental Actionability & 2.40 & \textbf{4.13} & \textbf{+1.73} \\
+Multi-Hop Faithfulness & 1.87 & \textbf{3.60} & \textbf{+1.73} \\
+Provenance / No Hallucination & 2.40 & \textbf{3.33} & \textbf{+0.93} \\
+Abstention \& Transfer & 3.27 & \textbf{3.60} & \textbf{+0.33} \\
+\midrule
+\textbf{Pairwise Wins (15 Qs)} & 0 (0\%) & \textbf{15 (100\%)} & \textbf{+15 wins} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{30-Q Tiered Benchmark \& Stronger-Model Ablation}
+We also evaluated 30 questions spanning 15 \texttt{in\_graph} and 15 unseen \texttt{holdout} papers (Tiers 1--3), comparing: (a) \texttt{Haiku 5.5} vs.\ \texttt{Haiku 5.5+KG} (v1 BFS vs.\ v2 IDF+Multi-Hop, \texttt{Sonnet 5.5} judge), and (b) a \textbf{20$\times$ costlier \texttt{Sonnet 5.5}} LLM-only baseline vs.\ \texttt{Haiku 5.5+KG} (\texttt{Opus 5.5} judge; Table~\ref{tab:30q}).
+
+\noindent\begin{minipage}{\columnwidth}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.6pt}
+\captionof{table}{30-Q benchmark: retrieval ablation (v1$\rightarrow$v2) \& stronger-model ablation.}
+\label{tab:30q}
+\begin{tabularx}{\columnwidth}{@{}X r r r r r@{}}
+\toprule
+\textbf{Metric (1--5)} & \textbf{Haiku} & \textbf{KG v1} & \textbf{KG v2} & \textbf{Sonnet} & \textbf{KG v2*} \\
+\midrule
+Quant.\ Accuracy & 2.83 & 3.27 & \textbf{3.80} & 3.07 & \textbf{3.50} \\
+Exp.\ Actionability & 3.17 & 2.50 & \textbf{3.73} & 3.43 & \textbf{3.63} \\
+Multi-Hop Faith. & 3.13 & 2.43 & \textbf{3.60} & \textbf{3.73} & 3.27 \\
+Provenance/No Hall. & 2.83 & 3.83 & \textbf{4.03} & 2.77 & \textbf{3.93} \\
+Abstention/Transfer & 3.20 & 4.47 & \textbf{4.80} & 3.50 & \textbf{4.50} \\
+\midrule
+\textbf{Wins (of 30)} & 3 (10\%) & 12 (40\%) & \textbf{27 (90\%)} & 12 (40\%) & \textbf{18 (60\%)} \\
+\textbf{In-Graph Wins} & 0/15 & --- & \textbf{15/15} & 1/15 & \textbf{14/15$^\dagger$} \\
+\bottomrule
+\end{tabularx}
+\vspace{1pt}
+{\raggedright\tiny *Judged by \texttt{Opus 5.5} against \texttt{Sonnet 5.5}. $^\dagger$14/14 (100\%) on answerable corpus Qs; \texttt{Sonnet} won only the unanswerable control and unseen commercial alloys (Tiers 1--2) via parametric recall.\par}
+\end{minipage}\par\vspace{4pt}
+
+\textbf{Qualitative Highlights \& Error Analysis.} On grounded protocols, \texttt{LLM+KG} retrieved exact parameters such as $1225\,^\circ\mathrm{C}$ / $-5\,^\circ\mathrm{C/min}$ slow cooling for GB serrations (\texttt{S0925838824037198}), $\mathrm{GND}\approx 3.1\times 10^{14}\,\mathrm{m}^{-2}$ in USRP Inconel~718 (\texttt{S2238785423001229}), and $\sim 19\,\mathrm{at\%}$ Pt surface vs.\ $\sim 10\,\mathrm{at\%}$ in $\gamma'_1$ (\texttt{S0925838824044591}). Across unseen holdout tiers (\texttt{Haiku+KG} vs.\ \texttt{Haiku}), \texttt{LLM+KG} won \textbf{4/6} on Tier~1, \textbf{4/5} on Tier~2, and \textbf{4/4 (100\%)} on Tier~3 out-of-family abstention controls; the main failure mode was Fe-Ni \texttt{A286} (\texttt{HO11}), where Ni-base transfer overshot $\sim 980\,^\circ\mathrm{C}$.
+
+\begin{table}[h!]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\caption{Answer length audit across KG generation and evaluation arms (words).}
+\label{tab:lengths}
+\begin{tabularx}{\columnwidth}{@{}X r r r r@{}}
+\toprule
+\textbf{Dataset / Arm} & \textbf{N} & \textbf{Med.} & \textbf{Mean} & \textbf{Min--Max} \\
+\midrule
+KG Build QA (142 papers) & 1,174 & \textbf{230} & 237.6 & 85--557 \\
+Hackathon: LLM-only & 15 & \textbf{215} & 213.9 & 187--250 \\
+Hackathon: LLM+KG (Narr.) & 15 & \textbf{380} & 393.1 & 320--475 \\
+Hackathon: LLM+KG (Full) & 15 & \textbf{629} & 624.3 & 497--717 \\
+30-Q Eval: LLM-only & 30 & \textbf{628} & 587.2 & 247--953 \\
+30-Q Eval: LLM+KG (Narr./Full) & 30 & \textbf{694/927} & 655/860 & 366--1,236 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Answer Length Audit \& Verification}
+Auditing all \textbf{1,174 unique QA answers} in the 142-paper KG confirms a clean unimodal distribution (median \textbf{230w}, IQR 193--270; Table~\ref{tab:lengths}, Fig.~\ref{fig:lengths}a) with zero truncated generations. Across the 15-Q hackathon benchmark, all 30 answers terminated cleanly (\texttt{max\_tokens=4096}, 0 judge fallbacks): \texttt{LLM-only} median is 215w, while \texttt{LLM+KG} narrative is 380w and full output with KG provenance paths is 629w (Fig.~\ref{fig:lengths}b).
+
+\section{Conclusion \& Future Work}
+Bootstrapping multimodal VLM question generation from just 39 expert annotations enables scalable construction of a 142-paper Materials Tetrahedron KG that dramatically improves quantitative grounding, experimental actionability, and provenance—even enabling \texttt{Haiku 5.5+KG} to outperform a 20$\times$ costlier \texttt{Sonnet 5.5} baseline on corpus-grounded questions.
+
+\textbf{Future Work.} Next steps to further isolate KG value include: (1) a \textbf{4-arm length-matched benchmark} comparing \texttt{LLM-only}, \texttt{Plain RAG} (text+captions), \texttt{Plain RAG + VLM figure descriptions}, and \texttt{LLM+KG} at matched input token budgets and output word counts; (2) a \textbf{full-paper upper-bound reference} for single-paper questions contrasted with multi-paper synthesis; and (3) extending the KG schema to explicitly capture \textbf{scientific claims, supporting evidence, and rejected hypotheses}. Code, KG exports, blinded judging UIs, and full results are available at \url{https://github.com/yerimoh/machine-learning-for-microscopy}.
+
+\renewcommand{\refname}{\vspace{-4pt}References}
+{\scriptsize
+\begin{thebibliography}{9}
+\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}
+\bibitem{buehler2024} M.~J.~Buehler, ``Accelerating Scientific Discovery with Generative Knowledge Extraction, Graph-Based Representation, and Multimodal Intelligent Graph Reasoning,'' arXiv:2403.11996, 2024.
+\bibitem{li2026microworld} M.~Li, R.~He, C.~Ma, W.~Tan, and B.~Yan, ``MicroWorld: Empowering Multimodal Large Language Models to Bridge the Microscopic Domain Gap with Multimodal Attributed Property Graph,'' arXiv:2605.10120, 2026.
+\end{thebibliography}}
+
+\begin{strip}
+  \centering
+  \includegraphics[width=0.78\textwidth]{figures/answer_length_distributions.png}\par
+  \vspace{3pt}
+  \captionof{figure}{Answer word-count distributions: (a) 1,174 unique KG-build QA answers across 142 papers (median 230w, zero truncated generations); (b) evaluation answer lengths separating synthesized narrative from appended KG provenance paths.}
+  \label{fig:lengths}
+\end{strip}
+
+
+
+\end{document}

@@ -1,0 +1,1515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Materials Tetrahedron Annotation Dashboard</title>
+  <style>
+    :root {
+      --bg: #f5f7fb;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --border: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --text: #0f172a;
+      --text-muted: #475569;
+      --text-subtle: #64748b;
+      --primary: #4338ca;
+      --primary-hover: #3730a3;
+      --primary-soft: #eef2ff;
+      --primary-border: #c7d2fe;
+      --amber-bg: #fffbeb;
+      --amber-border: #fcd34d;
+      --amber-text: #92400e;
+      --green-bg: #ecfdf5;
+      --green-border: #6ee7b7;
+      --green-text: #065f46;
+      --red-text: #b91c1c;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+      --radius: 10px;
+      --sidebar-w: 330px;
+      --header-h: 72px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app-shell {
+      display: flex;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      width: var(--sidebar-w);
+      min-width: var(--sidebar-w);
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    .sidebar-brand {
+      padding: 14px 16px 12px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(135deg, #eef2ff 0%, #ffffff 75%);
+    }
+
+    .sidebar-brand h1 {
+      margin: 0 0 4px;
+      font-size: 15px;
+      font-weight: 700;
+      color: #1e1b4b;
+      letter-spacing: -0.01em;
+    }
+
+    .tetra-reminder {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--primary);
+      letter-spacing: 0.02em;
+    }
+
+    .sidebar-block {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .field-label {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-subtle);
+      margin-bottom: 5px;
+    }
+
+    .input-control {
+      width: 100%;
+      padding: 7px 10px;
+      border: 1px solid var(--border-strong);
+      border-radius: 7px;
+      font-size: 13px;
+      color: var(--text);
+      background: var(--surface);
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    .input-control:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(67, 56, 202, 0.12);
+    }
+
+    .paper-list-wrap {
+      flex: 1 1 42%;
+      min-height: 150px;
+      overflow-y: auto;
+      border-bottom: 1px solid var(--border);
+      padding: 6px 8px;
+    }
+
+    .paper-item {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin-bottom: 4px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      transition: background 0.12s, border-color 0.12s;
+    }
+
+    .paper-item:hover {
+      background: var(--surface-alt);
+      border-color: var(--border);
+    }
+
+    .paper-item.active {
+      background: var(--primary-soft);
+      border-color: var(--primary-border);
+    }
+
+    .paper-item-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .paper-pii {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--primary);
+    }
+
+    .q-badge {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: var(--green-bg);
+      color: var(--green-text);
+      border: 1px solid var(--green-border);
+      white-space: nowrap;
+    }
+
+    .paper-item-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      line-height: 1.35;
+    }
+
+    .paper-item-journal {
+      font-size: 11px;
+      color: var(--text-subtle);
+    }
+
+    .toc-wrap {
+      flex: 1 1 58%;
+      min-height: 150px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .toc-header {
+      padding: 10px 14px 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .toc-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 2px 8px 14px;
+    }
+
+    .toc-item {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      padding: 5px 8px;
+      margin-bottom: 2px;
+      cursor: pointer;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--text-muted);
+      line-height: 1.35;
+    }
+
+    .toc-item:hover {
+      background: var(--surface-alt);
+      color: var(--text);
+    }
+
+    .toc-item.active {
+      background: var(--primary-soft);
+      border-color: var(--primary-border);
+      color: var(--primary);
+      font-weight: 600;
+    }
+
+    .toc-item.level-2 { padding-left: 20px; font-size: 11.5px; }
+    .toc-item.level-3 { padding-left: 32px; font-size: 11px; }
+
+    .toc-fig-count {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 999px;
+      background: #f1f5f9;
+      color: var(--text-subtle);
+      flex-shrink: 0;
+    }
+
+    .toc-item.active .toc-fig-count {
+      background: #dfe5ff;
+      color: var(--primary);
+    }
+
+    /* Main Content */
+    .main-area {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 10px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      z-index: 10;
+    }
+
+    .paper-meta-head {
+      min-width: 0;
+      flex: 1 1 360px;
+    }
+
+    .paper-meta-title {
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--text);
+      margin: 0 0 3px;
+      line-height: 1.3;
+    }
+
+    .paper-meta-sub {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-subtle);
+    }
+
+    .paper-meta-sub a {
+      color: var(--primary);
+      text-decoration: none;
+    }
+    .paper-meta-sub a:hover {
+      text-decoration: underline;
+    }
+
+    .topbar-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .view-tabs {
+      display: inline-flex;
+      background: #f1f5f9;
+      padding: 3px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+
+    .view-tab {
+      border: none;
+      background: transparent;
+      padding: 5px 11px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .view-tab.active {
+      background: var(--surface);
+      color: var(--primary);
+      box-shadow: var(--shadow-sm);
+    }
+
+    .save-status {
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text-muted);
+    }
+
+    .save-status.saved {
+      background: var(--green-bg);
+      border-color: var(--green-border);
+      color: var(--green-text);
+    }
+
+    .save-status.dirty {
+      background: var(--amber-bg);
+      border-color: var(--amber-border);
+      color: var(--amber-text);
+    }
+
+    .btn {
+      border: 1px solid var(--border-strong);
+      background: var(--surface);
+      color: var(--text);
+      padding: 6px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      border-radius: 7px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      text-decoration: none;
+      transition: background 0.12s, border-color 0.12s;
+    }
+
+    .btn:hover {
+      background: var(--surface-alt);
+      border-color: #94a3b8;
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #ffffff;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+      border-color: var(--primary-hover);
+    }
+
+    .btn-xs {
+      padding: 3px 8px;
+      font-size: 11px;
+      border-radius: 5px;
+    }
+
+    /* Workspace Panes */
+    .workspace {
+      flex: 1;
+      display: flex;
+      overflow: hidden;
+      min-height: 0;
+    }
+
+    .pane {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px 22px 48px;
+      min-width: 0;
+    }
+
+    .pane-sections {
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+    }
+
+    .workspace.mode-figures .pane-sections { display: none; }
+    .workspace.mode-sections .pane-figures { display: none; }
+    .workspace.mode-sections .pane-sections { border-right: none; max-width: 980px; margin: 0 auto; width: 100%; }
+    .workspace.mode-split .pane-sections { flex: 0 0 43%; }
+    .workspace.mode-split .pane-figures { flex: 1 1 57%; }
+
+    .filter-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--primary-soft);
+      border: 1px solid var(--primary-border);
+      color: #1e1b4b;
+      padding: 8px 14px;
+      border-radius: 8px;
+      margin-bottom: 16px;
+      font-size: 13px;
+    }
+
+    /* Figure Cards */
+    .fig-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow-sm);
+      margin-bottom: 22px;
+      overflow: hidden;
+      transition: box-shadow 0.2s, border-color 0.2s;
+    }
+
+    .fig-card.flash-highlight {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 4px rgba(67, 56, 202, 0.18);
+    }
+
+    .fig-card-header {
+      padding: 12px 16px;
+      background: var(--surface-alt);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .fig-card-title-group {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .fig-label-badge {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #1e1b4b;
+      background: var(--primary-soft);
+      border: 1px solid var(--primary-border);
+      padding: 2px 10px;
+      border-radius: 6px;
+    }
+
+    .sec-pill {
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      padding: 2px 9px;
+      cursor: pointer;
+    }
+
+    .sec-pill:hover {
+      border-color: var(--primary);
+      color: var(--primary);
+      background: var(--primary-soft);
+    }
+
+    .fig-card-body {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .fig-images-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: #f1f5f9;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      align-items: center;
+    }
+
+    .fig-img-wrap {
+      position: relative;
+      max-width: 100%;
+      cursor: zoom-in;
+      text-align: center;
+    }
+
+    .fig-img-wrap img {
+      max-width: 100%;
+      max-height: 460px;
+      object-fit: contain;
+      border-radius: 4px;
+      background: #ffffff;
+      box-shadow: var(--shadow-sm);
+    }
+
+    .fig-zoom-hint {
+      font-size: 11px;
+      color: var(--text-subtle);
+      margin-top: 4px;
+    }
+
+    .fig-block {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 11px 14px;
+      background: var(--surface-alt);
+    }
+
+    .fig-block-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-subtle);
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .caption-text {
+      font-size: 13.5px;
+      color: var(--text);
+      line-height: 1.55;
+    }
+
+    .ref-item {
+      padding: 8px 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      margin-top: 7px;
+      font-size: 13px;
+      line-height: 1.55;
+    }
+
+    .ref-item-sec {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--primary);
+      margin-bottom: 3px;
+    }
+
+    .ref-empty {
+      font-size: 12.5px;
+      color: var(--text-subtle);
+      font-style: italic;
+    }
+
+    .fig-ref-pill {
+      display: inline;
+      font: inherit;
+      font-weight: 600;
+      color: var(--primary);
+      background: var(--primary-soft);
+      border: 1px solid var(--primary-border);
+      border-radius: 4px;
+      padding: 0 5px;
+      cursor: pointer;
+    }
+
+    .fig-ref-pill:hover {
+      background: #dfe5ff;
+    }
+
+    .fig-ref-pill.is-target {
+      background: #fef08a;
+      border-color: #eab308;
+      color: #713f12;
+    }
+
+    /* Annotation Inputs */
+    .annotation-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+
+    @media (max-width: 1050px) {
+      .annotation-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .ann-box {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .ann-textarea {
+      width: 100%;
+      min-height: 120px;
+      padding: 10px 12px;
+      border: 1px solid var(--border-strong);
+      border-radius: 8px;
+      font-family: inherit;
+      font-size: 13px;
+      line-height: 1.55;
+      color: var(--text);
+      background: var(--surface);
+      resize: vertical;
+      outline: none;
+    }
+
+    .ann-textarea:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(67, 56, 202, 0.12);
+    }
+
+    .ann-status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 6px;
+      background: #f1f5f9;
+      color: var(--text-muted);
+    }
+
+    .ann-status-bar.mismatch {
+      background: var(--amber-bg);
+      border: 1px solid var(--amber-border);
+      color: var(--amber-text);
+      font-weight: 600;
+    }
+
+    /* Paper Sections View */
+    .paper-article-header {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 14px;
+      margin-bottom: 18px;
+    }
+
+    .paper-article-header h2 {
+      margin: 0 0 6px;
+      font-size: 19px;
+      line-height: 1.3;
+    }
+
+    .paper-authors {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .abstract-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--primary);
+      border-radius: 6px;
+      padding: 12px 15px;
+      margin-bottom: 20px;
+      font-size: 13.5px;
+    }
+
+    .abstract-box h3 {
+      margin: 0 0 6px;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--primary);
+    }
+
+    .sec-block {
+      margin-bottom: 20px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 16px;
+      background: var(--surface);
+    }
+
+    .sec-block.level-2 { margin-left: 16px; background: #fcfdff; }
+    .sec-block.level-3 { margin-left: 32px; background: #fafbff; }
+
+    .sec-heading-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+    }
+
+    .sec-heading {
+      margin: 0;
+      font-size: 15.5px;
+      font-weight: 700;
+      color: #1e1b4b;
+    }
+
+    .sec-block.level-2 .sec-heading { font-size: 14px; }
+    .sec-block.level-3 .sec-heading { font-size: 13px; }
+
+    .sec-paras {
+      margin-top: 10px;
+      font-size: 13.5px;
+      line-height: 1.65;
+      color: var(--text);
+    }
+
+    .sec-paras p {
+      margin: 0 0 10px;
+    }
+    .sec-paras p:last-child {
+      margin-bottom: 0;
+    }
+
+    .sec-block.collapsed .sec-paras {
+      display: none;
+    }
+
+    .inline-xml-list {
+      margin: 6px 0 6px 18px;
+      padding: 0;
+    }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.85);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 1000;
+      padding: 24px;
+    }
+
+    .lightbox.open {
+      display: flex;
+    }
+
+    .lightbox-inner {
+      position: relative;
+      max-width: 95vw;
+      max-height: 92vh;
+      overflow: auto;
+      background: #ffffff;
+      border-radius: 10px;
+      padding: 12px;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.45);
+      text-align: center;
+    }
+
+    .lightbox-inner img {
+      max-width: 90vw;
+      max-height: 82vh;
+      object-fit: contain;
+      cursor: zoom-in;
+    }
+
+    .lightbox-inner.zoomed img {
+      max-width: none;
+      max-height: none;
+      cursor: zoom-out;
+    }
+
+    .lightbox-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 8px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 60px 20px;
+      color: var(--text-subtle);
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <h1>Materials Tetrahedron Annotator</h1>
+        <div class="tetra-reminder">Processing &middot; Structure &middot; Properties &middot; Performance</div>
+      </div>
+
+      <div class="sidebar-block">
+        <label class="field-label" for="annotatorInput">Annotator Name</label>
+        <input id="annotatorInput" class="input-control" type="text" placeholder="e.g. Expert Reviewer 1" />
+      </div>
+
+      <div class="sidebar-block">
+        <label class="field-label" for="paperSearch">Papers (<span id="paperCount">0</span>)</label>
+        <input id="paperSearch" class="input-control" type="search" placeholder="Search PII, title, or journal..." />
+      </div>
+
+      <div class="paper-list-wrap" id="paperList"></div>
+
+      <div class="toc-wrap">
+        <div class="toc-header">
+          <span class="field-label" style="margin:0;">Section Headings</span>
+          <button id="clearSecFilterBtn" class="btn btn-xs" style="display:none;">All Figures</button>
+        </div>
+        <div class="toc-list" id="tocList"></div>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div class="paper-meta-head">
+          <h2 class="paper-meta-title" id="paperTitle">Select a paper...</h2>
+          <div class="paper-meta-sub" id="paperMetaSub"></div>
+        </div>
+
+        <div class="topbar-controls">
+          <div class="view-tabs" role="tablist">
+            <button class="view-tab active" data-mode="figures">Figures &amp; Annotations</button>
+            <button class="view-tab" data-mode="sections">Paper Sections</button>
+            <button class="view-tab" data-mode="split">Split View</button>
+          </div>
+          <span id="saveStatus" class="save-status">Saved</span>
+          <button id="saveNowBtn" class="btn btn-primary">Save Now</button>
+          <a href="/api/export" class="btn" download="materials_tetrahedron_annotations.json">Export All JSON</a>
+        </div>
+      </header>
+
+      <div class="workspace mode-figures" id="workspace">
+        <section class="pane pane-sections" id="sectionsPane">
+          <div class="empty-state">Select a paper from the sidebar to read its sections.</div>
+        </section>
+        <section class="pane pane-figures" id="figuresPane">
+          <div class="empty-state">Select a paper from the sidebar to annotate figures.</div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true">
+    <div class="lightbox-inner" id="lightboxInner">
+      <div class="lightbox-bar">
+        <span id="lightboxTitle">Figure</span>
+        <div style="display:flex;gap:8px;">
+          <button id="lightboxZoomBtn" class="btn btn-xs">Toggle 100% Zoom</button>
+          <button id="lightboxCloseBtn" class="btn btn-xs">Close (Esc)</button>
+        </div>
+      </div>
+      <img id="lightboxImg" src="" alt="Zoomed figure" />
+    </div>
+  </div>
+
+  <script>
+    const state = {
+      papers: [],
+      filteredPapers: [],
+      currentPaperId: null,
+      currentPaper: null,
+      annotations: { annotator: "", figures: {} },
+      viewMode: "figures",
+      activeSectionFilter: null,
+      dirty: false,
+      saveTimer: null,
+      expandedRefs: new Set(),
+    };
+
+    const els = {
+      annotatorInput: document.getElementById("annotatorInput"),
+      paperSearch: document.getElementById("paperSearch"),
+      paperCount: document.getElementById("paperCount"),
+      paperList: document.getElementById("paperList"),
+      tocList: document.getElementById("tocList"),
+      clearSecFilterBtn: document.getElementById("clearSecFilterBtn"),
+      paperTitle: document.getElementById("paperTitle"),
+      paperMetaSub: document.getElementById("paperMetaSub"),
+      saveStatus: document.getElementById("saveStatus"),
+      saveNowBtn: document.getElementById("saveNowBtn"),
+      workspace: document.getElementById("workspace"),
+      sectionsPane: document.getElementById("sectionsPane"),
+      figuresPane: document.getElementById("figuresPane"),
+      lightbox: document.getElementById("lightbox"),
+      lightboxInner: document.getElementById("lightboxInner"),
+      lightboxImg: document.getElementById("lightboxImg"),
+      lightboxTitle: document.getElementById("lightboxTitle"),
+      lightboxZoomBtn: document.getElementById("lightboxZoomBtn"),
+      lightboxCloseBtn: document.getElementById("lightboxCloseBtn"),
+    };
+
+    function escapeHtml(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function countNonEmptyLines(text) {
+      return String(text || "")
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0).length;
+    }
+
+    function getTotalQuestionsInState() {
+      let total = 0;
+      const figs = state.annotations.figures || {};
+      for (const key of Object.keys(figs)) {
+        total += countNonEmptyLines(figs[key].questions_text);
+      }
+      return total;
+    }
+
+    function setSaveStatus(mode, text) {
+      els.saveStatus.className = "save-status" + (mode ? " " + mode : "");
+      els.saveStatus.textContent = text;
+    }
+
+    function renderPaperList() {
+      const q = els.paperSearch.value.trim().toLowerCase();
+      state.filteredPapers = state.papers.filter((p) => {
+        if (!q) return true;
+        return (
+          p.paper_id.toLowerCase().includes(q) ||
+          (p.title || "").toLowerCase().includes(q) ||
+          (p.journal || "").toLowerCase().includes(q)
+        );
+      });
+      els.paperCount.textContent = `${state.filteredPapers.length}/${state.papers.length}`;
+
+      els.paperList.innerHTML = "";
+      const frag = document.createDocumentFragment();
+      for (const p of state.filteredPapers) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "paper-item" + (p.paper_id === state.currentPaperId ? " active" : "");
+        btn.dataset.paperId = p.paper_id;
+
+        const badge = p.total_questions > 0 ? `<span class="q-badge">${p.total_questions} Qs</span>` : "";
+        btn.innerHTML = `
+          <div class="paper-item-top">
+            <span class="paper-pii">${escapeHtml(p.paper_id)}</span>
+            ${badge}
+          </div>
+          <div class="paper-item-title">${escapeHtml(p.title)}</div>
+          <div class="paper-item-journal">${escapeHtml(p.journal)}${p.date ? " &middot; " + escapeHtml(p.date) : ""}</div>
+        `;
+        btn.addEventListener("click", () => selectPaper(p.paper_id));
+        frag.appendChild(btn);
+      }
+      els.paperList.appendChild(frag);
+    }
+
+    function renderHeader() {
+      if (!state.currentPaper) return;
+      const m = state.currentPaper.metadata;
+      const totalQs = getTotalQuestionsInState();
+      els.paperTitle.textContent = m.title || m.paper_id;
+
+      const doiLink = m.doi
+        ? `<a href="https://doi.org/${encodeURIComponent(m.doi)}" target="_blank" rel="noopener noreferrer">DOI: ${escapeHtml(m.doi)}</a>`
+        : "";
+
+      els.paperMetaSub.innerHTML = `
+        <span><strong>${escapeHtml(m.journal)}</strong></span>
+        ${m.date ? `<span>&middot; ${escapeHtml(m.date)}</span>` : ""}
+        <span>&middot; PII: <code>${escapeHtml(m.paper_id)}</code></span>
+        ${doiLink ? `<span>&middot; ${doiLink}</span>` : ""}
+        <span>&middot; <strong>${state.currentPaper.figures.length}</strong> figures</span>
+        <span>&middot; <strong id="headerQCount">${totalQs}</strong> questions</span>
+      `;
+    }
+
+    function updateHeaderQuestionCount() {
+      const el = document.getElementById("headerQCount");
+      if (el) el.textContent = String(getTotalQuestionsInState());
+    }
+
+    function renderToc() {
+      els.tocList.innerHTML = "";
+      els.clearSecFilterBtn.style.display = state.activeSectionFilter ? "inline-flex" : "none";
+      if (!state.currentPaper) return;
+
+      const frag = document.createDocumentFragment();
+      for (const sec of state.currentPaper.sections) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        const lvl = Math.min(sec.level || 1, 3);
+        const isActive = state.activeSectionFilter === sec.id;
+        btn.className = `toc-item level-${lvl}` + (isActive ? " active" : "");
+        const figBadge = sec.fig_ids.length > 0 ? `<span class="toc-fig-count">${sec.fig_ids.length} fig</span>` : "";
+        btn.innerHTML = `<span>${escapeHtml(sec.heading)}</span>${figBadge}`;
+        btn.addEventListener("click", () => onTocClick(sec));
+        frag.appendChild(btn);
+      }
+      els.tocList.appendChild(frag);
+    }
+
+    function onTocClick(sec) {
+      if (state.viewMode === "figures") {
+        state.activeSectionFilter = state.activeSectionFilter === sec.id ? null : sec.id;
+        renderToc();
+        renderFiguresPane();
+      } else {
+        scrollToSection(sec.id);
+      }
+    }
+
+    function scrollToSection(sectionId) {
+      if (state.viewMode === "figures") {
+        setViewMode("split");
+      }
+      const el = document.getElementById(`section-${sectionId}`);
+      if (el) {
+        el.classList.remove("collapsed");
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }
+
+    function jumpToFigure(figId) {
+      if (state.viewMode === "sections") {
+        setViewMode("split");
+      }
+      if (state.activeSectionFilter) {
+        state.activeSectionFilter = null;
+        renderToc();
+        renderFiguresPane();
+      }
+      const card = document.getElementById(`fig-card-${figId}`);
+      if (card) {
+        card.scrollIntoView({ behavior: "smooth", block: "start" });
+        card.classList.remove("flash-highlight");
+        void card.offsetWidth;
+        card.classList.add("flash-highlight");
+        setTimeout(() => card.classList.remove("flash-highlight"), 1500);
+      }
+    }
+
+    function renderSectionsPane() {
+      if (!state.currentPaper) return;
+      const { metadata, abstract_html, sections } = state.currentPaper;
+      const parts = [];
+
+      parts.push(`
+        <div class="paper-article-header">
+          <h2>${escapeHtml(metadata.title)}</h2>
+          ${metadata.authors && metadata.authors.length ? `<div class="paper-authors">${escapeHtml(metadata.authors.join("; "))}</div>` : ""}
+        </div>
+      `);
+
+      if (abstract_html && abstract_html.length) {
+        parts.push(`
+          <div class="abstract-box">
+            <h3>Abstract</h3>
+            ${abstract_html.map((p) => `<p style="margin:0 0 8px;">${p}</p>`).join("")}
+          </div>
+        `);
+      }
+
+      for (const sec of sections) {
+        const lvl = Math.min(sec.level || 1, 3);
+        const parasHtml = sec.paragraphs.length
+          ? sec.paragraphs.map((p) => `<p>${p.html}</p>`).join("")
+          : `<p class="ref-empty">Subsection heading (see subsections below).</p>`;
+        parts.push(`
+          <div class="sec-block level-${lvl}" id="section-${escapeHtml(sec.id)}">
+            <div class="sec-heading-row" data-toggle-sec="${escapeHtml(sec.id)}">
+              <h3 class="sec-heading">${escapeHtml(sec.heading)}</h3>
+              <span class="toc-fig-count">${sec.paragraphs.length} para</span>
+            </div>
+            <div class="sec-paras">${parasHtml}</div>
+          </div>
+        `);
+      }
+
+      els.sectionsPane.innerHTML = parts.join("");
+
+      els.sectionsPane.querySelectorAll("[data-toggle-sec]").forEach((row) => {
+        row.addEventListener("click", () => {
+          row.parentElement.classList.toggle("collapsed");
+        });
+      });
+
+      bindFigRefPills(els.sectionsPane);
+    }
+
+    function bindFigRefPills(container) {
+      container.querySelectorAll(".fig-ref-pill").forEach((pill) => {
+        pill.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const ids = (pill.dataset.figIds || "").split(/\s+/).filter(Boolean);
+          if (ids.length > 0) {
+            jumpToFigure(ids[0]);
+          }
+        });
+      });
+    }
+
+    function renderFiguresPane() {
+      if (!state.currentPaper) return;
+      const allFigs = state.currentPaper.figures;
+      let figsToRender = allFigs;
+      let filterBannerHtml = "";
+
+      if (state.activeSectionFilter) {
+        const sec = state.currentPaper.sections.find((s) => s.id === state.activeSectionFilter);
+        figsToRender = allFigs.filter((f) => f.section_ids.includes(state.activeSectionFilter));
+        filterBannerHtml = `
+          <div class="filter-banner">
+            <span>Showing <strong>${figsToRender.length}</strong> of ${allFigs.length} figures referenced in <strong>${escapeHtml(sec ? sec.heading : state.activeSectionFilter)}</strong></span>
+            <button type="button" class="btn btn-xs" id="bannerClearFilterBtn">Show All Figures</button>
+          </div>
+        `;
+      }
+
+      if (figsToRender.length === 0) {
+        els.figuresPane.innerHTML = filterBannerHtml + `<div class="empty-state">No figures are directly referenced in this section.</div>`;
+        const btn = document.getElementById("bannerClearFilterBtn");
+        if (btn) {
+          btn.addEventListener("click", () => {
+            state.activeSectionFilter = null;
+            renderToc();
+            renderFiguresPane();
+          });
+        }
+        return;
+      }
+
+      const cardsHtml = figsToRender.map((fig) => buildFigureCardHtml(fig)).join("");
+      els.figuresPane.innerHTML = filterBannerHtml + cardsHtml;
+
+      const bannerBtn = document.getElementById("bannerClearFilterBtn");
+      if (bannerBtn) {
+        bannerBtn.addEventListener("click", () => {
+          state.activeSectionFilter = null;
+          renderToc();
+          renderFiguresPane();
+        });
+      }
+
+      // Wire events for each figure card
+      for (const fig of figsToRender) {
+        const card = document.getElementById(`fig-card-${fig.id}`);
+        if (!card) continue;
+
+        card.querySelectorAll(".sec-pill").forEach((pill) => {
+          pill.addEventListener("click", () => scrollToSection(pill.dataset.secId));
+        });
+
+        card.querySelectorAll(".fig-img-wrap").forEach((wrap) => {
+          wrap.addEventListener("click", () => {
+            openLightbox(wrap.dataset.imgUrl, `${fig.label} — ${state.currentPaper.metadata.paper_id}`);
+          });
+        });
+
+        const expandBtn = card.querySelector("[data-expand-refs]");
+        if (expandBtn) {
+          expandBtn.addEventListener("click", () => {
+            if (state.expandedRefs.has(fig.id)) {
+              state.expandedRefs.delete(fig.id);
+            } else {
+              state.expandedRefs.add(fig.id);
+            }
+            renderFiguresPane();
+          });
+        }
+
+        const qArea = card.querySelector(`[data-q-for="${fig.id}"]`);
+        const hArea = card.querySelector(`[data-h-for="${fig.id}"]`);
+        const onEdit = () => {
+          if (!state.annotations.figures) state.annotations.figures = {};
+          state.annotations.figures[fig.id] = {
+            questions_text: qArea.value,
+            hints_text: hArea.value,
+          };
+          updateFigureStatusLine(card, fig.id, qArea.value, hArea.value);
+          updateHeaderQuestionCount();
+          scheduleSave();
+        };
+        qArea.addEventListener("input", onEdit);
+        hArea.addEventListener("input", onEdit);
+      }
+
+      bindFigRefPills(els.figuresPane);
+    }
+
+    function buildFigureCardHtml(fig) {
+      const saved = (state.annotations.figures && state.annotations.figures[fig.id]) || {};
+      const qText = saved.questions_text || "";
+      const hText = saved.hints_text || "";
+      const qCount = countNonEmptyLines(qText);
+      const hCount = countNonEmptyLines(hText);
+      const mismatch = qCount > 0 && hCount > 0 && qCount !== hCount;
+
+      const secPills = fig.section_headings
+        .map(
+          (s) =>
+            `<button type="button" class="sec-pill" data-sec-id="${escapeHtml(s.id)}" title="Jump to section">${escapeHtml(s.heading)}</button>`
+        )
+        .join("");
+
+      const imagesHtml = fig.images
+        .map(
+          (img) => `
+          <div class="fig-img-wrap" data-img-url="${escapeHtml(img.url)}">
+            <img src="${escapeHtml(img.url)}" alt="${escapeHtml(fig.label)}" loading="lazy" />
+            <div class="fig-zoom-hint">Click image to enlarge (${escapeHtml(img.filename)})</div>
+          </div>
+        `
+        )
+        .join("");
+
+      const refs = fig.references || [];
+      const isExpanded = state.expandedRefs.has(fig.id);
+      const visibleRefs = isExpanded ? refs : refs.slice(0, 3);
+      let refsHtml = "";
+      if (refs.length === 0) {
+        refsHtml = `<div class="ref-empty">No explicit &lt;cross-ref&gt; citations found in body paragraphs.</div>`;
+      } else {
+        refsHtml = visibleRefs
+          .map(
+            (r) => `
+            <div class="ref-item">
+              <div class="ref-item-sec">${escapeHtml(r.section_heading)}</div>
+              <div>${r.para_html}</div>
+            </div>
+          `
+          )
+          .join("");
+        if (refs.length > 3) {
+          refsHtml += `
+            <div style="margin-top:8px;">
+              <button type="button" class="btn btn-xs" data-expand-refs="${escapeHtml(fig.id)}">
+                ${isExpanded ? "Show fewer references" : `Show all ${refs.length} referencing paragraphs`}
+              </button>
+            </div>
+          `;
+        }
+      }
+
+      return `
+        <article class="fig-card" id="fig-card-${escapeHtml(fig.id)}">
+          <div class="fig-card-header">
+            <div class="fig-card-title-group">
+              <span class="fig-label-badge">${escapeHtml(fig.label)}</span>
+              ${secPills}
+            </div>
+            <span class="q-badge" id="fig-q-badge-${escapeHtml(fig.id)}" style="${qCount ? "" : "display:none;"}">${qCount} question${qCount === 1 ? "" : "s"}</span>
+          </div>
+
+          <div class="fig-card-body">
+            <div class="fig-images-grid">${imagesHtml}</div>
+
+            <div class="fig-block">
+              <div class="fig-block-title"><span>Caption</span></div>
+              <div class="caption-text">${fig.caption_html || '<span class="ref-empty">No caption text.</span>'}</div>
+            </div>
+
+            <div class="fig-block">
+              <div class="fig-block-title">
+                <span>Referenced in Text (${refs.length} paragraph${refs.length === 1 ? "" : "es"})</span>
+              </div>
+              ${refsHtml}
+            </div>
+
+            <div class="annotation-grid">
+              <div class="ann-box">
+                <label class="field-label" for="q-${escapeHtml(fig.id)}">Questions (one per line)</label>
+                <textarea
+                  id="q-${escapeHtml(fig.id)}"
+                  class="ann-textarea"
+                  data-q-for="${escapeHtml(fig.id)}"
+                  placeholder="Write each materials-tetrahedron question on a new line...&#10;e.g. How does aging temperature change the precipitate morphology in Fig. 2b?"
+                >${escapeHtml(qText)}</textarea>
+              </div>
+
+              <div class="ann-box">
+                <label class="field-label" for="h-${escapeHtml(fig.id)}">Answer Hints (one per line, matching question lines)</label>
+                <textarea
+                  id="h-${escapeHtml(fig.id)}"
+                  class="ann-textarea"
+                  data-h-for="${escapeHtml(fig.id)}"
+                  placeholder="Give directions for where the answer is (one per line, matching each question)...&#10;e.g. Section 3.2, paragraph 2 and Fig. 2b caption"
+                >${escapeHtml(hText)}</textarea>
+              </div>
+            </div>
+
+            <div class="ann-status-bar ${mismatch ? "mismatch" : ""}" id="fig-status-${escapeHtml(fig.id)}">
+              <span>${qCount} question${qCount === 1 ? "" : "s"} &middot; ${hCount} hint${hCount === 1 ? "" : "s"}</span>
+              <span>${mismatch ? "Line counts differ — check line alignment between questions and hints" : "1 line = 1 question / matching hint"}</span>
+            </div>
+          </div>
+        </article>
+      `;
+    }
+
+    function updateFigureStatusLine(card, figId, qText, hText) {
+      const qCount = countNonEmptyLines(qText);
+      const hCount = countNonEmptyLines(hText);
+      const mismatch = qCount > 0 && hCount > 0 && qCount !== hCount;
+
+      const statusBar = card.querySelector(`#fig-status-${CSS.escape(figId)}`);
+      if (statusBar) {
+        statusBar.className = "ann-status-bar" + (mismatch ? " mismatch" : "");
+        statusBar.innerHTML = `
+          <span>${qCount} question${qCount === 1 ? "" : "s"} &middot; ${hCount} hint${hCount === 1 ? "" : "s"}</span>
+          <span>${mismatch ? "Line counts differ — check line alignment between questions and hints" : "1 line = 1 question / matching hint"}</span>
+        `;
+      }
+
+      const badge = card.querySelector(`#fig-q-badge-${CSS.escape(figId)}`);
+      if (badge) {
+        badge.style.display = qCount > 0 ? "inline-block" : "none";
+        badge.textContent = `${qCount} question${qCount === 1 ? "" : "s"}`;
+      }
+    }
+
+    function scheduleSave() {
+      state.dirty = true;
+      setSaveStatus("dirty", "Unsaved changes");
+      if (state.saveTimer) clearTimeout(state.saveTimer);
+      state.saveTimer = setTimeout(() => saveCurrentAnnotations(), 800);
+    }
+
+    async function saveCurrentAnnotations() {
+      if (!state.currentPaperId) return;
+      if (state.saveTimer) {
+        clearTimeout(state.saveTimer);
+        state.saveTimer = null;
+      }
+
+      const payload = {
+        annotator: els.annotatorInput.value.trim(),
+        figures: state.annotations.figures || {},
+      };
+
+      setSaveStatus("", "Saving...");
+      try {
+        const res = await fetch(`/api/annotations/${encodeURIComponent(state.currentPaperId)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        state.dirty = false;
+        setSaveStatus("saved", "Saved");
+
+        const p = state.papers.find((x) => x.paper_id === state.currentPaperId);
+        if (p) {
+          p.annotated_figures = data.annotated_figures;
+          p.total_questions = data.total_questions;
+          renderPaperList();
+        }
+      } catch (err) {
+        setSaveStatus("dirty", `Save failed: ${err.message}`);
+      }
+    }
+
+    async function selectPaper(paperId) {
+      if (paperId === state.currentPaperId) return;
+      if (state.dirty) {
+        await saveCurrentAnnotations();
+      }
+      state.currentPaperId = paperId;
+      state.activeSectionFilter = null;
+      state.expandedRefs.clear();
+      renderPaperList();
+
+      els.figuresPane.innerHTML = `<div class="empty-state">Loading paper XML...</div>`;
+      els.sectionsPane.innerHTML = `<div class="empty-state">Loading paper XML...</div>`;
+
+      try {
+        const res = await fetch(`/api/paper/${encodeURIComponent(paperId)}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        state.currentPaper = data;
+        state.annotations = data.annotations || { annotator: "", figures: {} };
+        if (!els.annotatorInput.value.trim() && state.annotations.annotator) {
+          els.annotatorInput.value = state.annotations.annotator;
+        }
+        state.dirty = false;
+        setSaveStatus("saved", "Saved");
+
+        renderHeader();
+        renderToc();
+        renderSectionsPane();
+        renderFiguresPane();
+      } catch (err) {
+        els.figuresPane.innerHTML = `<div class="empty-state" style="color:var(--red-text);">Failed to load paper: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    function setViewMode(mode) {
+      state.viewMode = mode;
+      els.workspace.className = `workspace mode-${mode}`;
+      document.querySelectorAll(".view-tab").forEach((tab) => {
+        tab.classList.toggle("active", tab.dataset.mode === mode);
+      });
+    }
+
+    function openLightbox(url, title) {
+      els.lightboxImg.src = url;
+      els.lightboxTitle.textContent = title || "Figure";
+      els.lightboxInner.classList.remove("zoomed");
+      els.lightbox.classList.add("open");
+    }
+
+    function closeLightbox() {
+      els.lightbox.classList.remove("open");
+      els.lightboxImg.src = "";
+    }
+
+    async function init() {
+      const storedAnnotator = localStorage.getItem("mt_annotator_name");
+      if (storedAnnotator) {
+        els.annotatorInput.value = storedAnnotator;
+      }
+
+      els.annotatorInput.addEventListener("input", () => {
+        localStorage.setItem("mt_annotator_name", els.annotatorInput.value);
+        if (state.currentPaperId) scheduleSave();
+      });
+
+      els.paperSearch.addEventListener("input", renderPaperList);
+      els.clearSecFilterBtn.addEventListener("click", () => {
+        state.activeSectionFilter = null;
+        renderToc();
+        renderFiguresPane();
+      });
+
+      els.saveNowBtn.addEventListener("click", () => saveCurrentAnnotations());
+
+      document.querySelectorAll(".view-tab").forEach((tab) => {
+        tab.addEventListener("click", () => setViewMode(tab.dataset.mode));
+      });
+
+      els.lightboxCloseBtn.addEventListener("click", closeLightbox);
+      els.lightboxZoomBtn.addEventListener("click", () => els.lightboxInner.classList.toggle("zoomed"));
+      els.lightboxImg.addEventListener("click", () => els.lightboxInner.classList.toggle("zoomed"));
+      els.lightbox.addEventListener("click", (e) => {
+        if (e.target === els.lightbox) closeLightbox();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && els.lightbox.classList.contains("open")) {
+          closeLightbox();
+        }
+      });
+
+      window.addEventListener("beforeunload", (e) => {
+        if (state.dirty) {
+          e.preventDefault();
+          e.returnValue = "";
+        }
+      });
+
+      try {
+        const res = await fetch("/api/papers");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        state.papers = data.papers || [];
+        renderPaperList();
+        if (state.papers.length > 0) {
+          await selectPaper(state.papers[0].paper_id);
+        }
+      } catch (err) {
+        els.figuresPane.innerHTML = `<div class="empty-state" style="color:var(--red-text);">Failed to load papers index: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    init();
+  </script>
+</body>
+</html>

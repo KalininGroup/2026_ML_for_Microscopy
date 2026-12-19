@@ -4,11 +4,11 @@
 
 **Reconstruct the missing parts of AFM, PFM, KPFM and STEM images — and say how sure you are. A scoring server with the hidden ground truth gives you metrics and error maps.**
 
-## How 1.27 differs from 1.2
+## How 1.27 differs from 1.02
 
-Challenge 1.2 (*Fill the Gaps*, Zahra Ayar Dulabi) and 1.27 both deal with missing data in microscopy images, from different angles:
+Challenge 1.02 (*Fill the Gaps*, Zahra Ayar Dulabi) and 1.27 both deal with missing data in microscopy images, from different angles:
 
-| | 1.2 Fill the Gaps | 1.27 Trust the Fill |
+| | 1.02 Fill the Gaps | 1.27 Trust the Fill |
 |---|---|---|
 | samples | live biological cells (SICM) that change from frame to frame | materials: ferroelectric films and crystals, functional thin films, graphene |
 | instruments | SICM | AFM, PFM, KPFM and HAADF-STEM, from UTK and the Kalinin group |
