@@ -1,0 +1,350 @@
+# Simulación ppafm y comparación con el experimento. Usado por src/afmstruct/simulate.py, score.py y scripts/p2_primera_comparacion.py
+semilla: 42
+hilos: 4                      # servidor compartido
+xtb: {metodo: "--gfn 2", opt: "--opt"}
+ppafm:
+  probeType: 8                # oxígeno del CO
+  charge: 0.0                 # solo Lennard-Jones (nivel A1 de la ruta)
+  klat_N_m: 0.5               # rigidez lateral del CO. Fijada por la tarea N2 (2026-12-16): con 0,5 N/m el detector recupera
+                              # todos los anillos de coroneno y perileno en un intervalo de altura 2-3 veces mayor que con 0,25
+  krad_N_m: 20.0
+  r0Probe_A: [0.0, 0.0, 4.0]
+  margen_A: 6.0               # vacío lateral alrededor de la molécula
+  paso_xy_A: 0.13677811550151975   # píxel experimental
+  paso_z_A: 0.1
+  z_barrido_A: [5.5, 12.5]    # altura de la punta sobre el plano medio (la sonda queda 4 Å por debajo). Ampliado por arriba
+                              # tras la revisión: con 10,5 la pila de A = 2 Å quedaba corta y el ajuste se pegaba al borde
+  amplitudes_A: [0.5, 1.25, 2.0]  # desconocida en el experimento: se barre (ppafm las reparte uniformemente entre la menor y la mayor)
+  kCantilever_N_m: 1800.0
+  f0_Hz: 30229.0
+registro:
+  angulos_grados: {paso: 5}   # rotación en el plano, 0–355
+  espejo: [false, true]       # la otra mano de la molécula adsorbida
+  caras: [arriba, abajo]      # cuál de las dos caras mira a la punta
+busqueda:                      # registro en dos pasadas: gruesa y fina alrededor del mejor
+  paso_angulo_grueso: 10
+  paso_z0_grueso: 2            # en cortes simulados (0,2 Å)
+  ventana_angulo_fina: 8
+  paso_angulo_fino: 2
+  ventana_z0_fina: 2
+n_procesos: 12        # D10: hasta 12 mientras otro usuario ocupe ~30 hilos; nunca más de 16
+comparacion:
+  salida: sims/paquete2/primera_comparacion
+  tabla: results/tables/p2_primera_comparacion.csv
+  figura: results/figures/p2_primera_comparacion_M4.png
+  experimento: M4
+  candidatos:
+    mol4_R_H:   {smiles: "O=C(O)c1ccc2c3ccccc3c3cc4ccc5c6c4c4c(cc1c2c34)CC6CC5", papel: "estructura del PSJ para la molécula 4, con R = H"}
+    control_pireno: {smiles: "Cc1cc2ccc3cc(N)cc4ccc(c1C(=O)O)c2c34", papel: "molécula distinta (pireno sustituido): referencia de parecido"}
+metrica_local:               # métrica sin silueta: filtro laplaciano de gaussiana + máscara de la molécula
+  log_sigma_A: 0.55          # el mismo que en la detección de anillos (configs/pilas.yaml)
+  # v2: giro libre 0–350° (paso busqueda.paso_angulo_grueso) y afinado; la restricción por silueta de v1 se retiró
+  # porque la máscara de la simulación (sin ruido) se hinchaba y dejaba fuera la orientación óptima del objetivo.
+senuelos:
+  salida: sims/paquete2/senuelos_v2      # v1 (giro restringido por silueta, klat 0,25) se conserva en sims/paquete2/senuelos
+  tabla: results/tables/p2_senuelos_v2.csv
+  tabla_resumen: results/tables/p2_senuelos_v2_resumen.csv
+  experimento: M4
+  objetivo: mol4_R_H
+  # Moléculas señuelo: policíclicos de 20 a 32 carbonos, con y sin -COOH. Se identifican por su SMILES y su
+  # fórmula; los nombres son solo etiquetas. Fijadas ANTES de ver ninguna puntuación de señuelos.
+  candidatos:
+    mol4_R_H:      "O=C(O)c1ccc2c3ccccc3c3cc4ccc5c6c4c4c(cc1c2c34)CC6CC5"
+    mol4_sin_COOH: "c1ccc2c3ccccc3c3cc4ccc5c6c4c4c(cc1c2c34)CC6CC5"
+    s01: "c1cc2cccc3c4cccc5cccc(c(c1)c23)c54"
+    s02: "c1ccc2c(c1)cc1ccc3cccc4ccc2c1c34"
+    s03: "c1cc2ccc3ccc4ccc5cccc6c(c1)c2c3c4c56"
+    s04: "c1cc2ccc3ccc4ccc5ccc6ccc1c1c2c3c4c5c61"
+    s05: "c1ccc2cc3cc4cc5ccccc5cc4cc3cc2c1"
+    s06: "c1ccc2c(c1)ccc1c2ccc2c1ccc1ccccc12"
+    s07: "c1ccc2c(c1)ccc1cc3c(ccc4ccccc34)cc12"
+    s08: "OC(=O)c1cc2ccc3ccc4ccc5cccc6c(c1)c2c3c4c56"
+    s09: "Cc1cc2ccc3ccc4ccc5cc(C(=O)O)c6ccc1c1c2c3c4c5c61"
+    s10: "Cc1ccc2c(c1)cc1ccc3cc(C(=O)O)cc4ccc2c1c34"
+    s11: "c1ccc2c(c1)c1cccc3c1c2cc1c2ccccc2c2cccc(c12)c3"
+    s12: "OC(=O)c1ccc2c(c1)ccc1c2ccc2c1ccc1cc(N)ccc12"
+    s13: "OC(=O)c1ccc2c(c1)c1cccc3c1c2cc1c2ccccc2c2cccc(c12)c3"
+    s14: "OC(=O)c1ccc2c(c1)c1cccc3c1c2cc1c2ccc(C)cc2c2cccc(c12)c3"
+    s15: "OC(=O)c1ccc2c(c1)ccc1c2ccc2c1ccc1cc(-c3ccccc3)ccc12"
+    s16: "OC(=O)c1cc2ccc3ccc4ccc5ccc6ccc1c1c2c3c4c5c61"
+    control_pireno: "Cc1cc2ccc3cc(N)cc4ccc(c1C(=O)O)c2c34"
+orca:                        # D9 (2026-12-16): niveles aprobados por Peter
+  geometria: "r2SCAN-3c TightSCF Opt"
+  densidad: "wB97X-D4 def2-TZVP TightSCF"      # punto único sobre la geometría r2SCAN-3c: densidad, potencial, QTAIM
+  nprocs_por_trabajo: 4
+  maxcore_MB: 3000
+  grupos_N6: [H, NH2, OH, SH]   # R = H y los tres mejor puntuados en N5 (regla fijada en la cola)
+sitio_piloto: {molecula: "4", sitio: "anillo bencénico terminal (el [*] unido al anillo sin fusión con el de cinco)"}
+cordura:                     # tarea N2: ¿el simulador reproduce los anillos de moléculas planas conocidas?
+  salida: sims/paquete2/cordura
+  tabla: results/tables/p2_cordura_simulador.csv
+  figura: results/figures/p2_cordura_simulador.png
+  moleculas: {coroneno: "c1cc2ccc3ccc4ccc5ccc6ccc1c1c2c3c4c5c61", perileno: "c1cc2cccc3c4cccc5cccc(c(c1)c23)c54"}
+  klat_N_m: [0.25, 0.5]
+  carga_punta_e: [0.0, -0.05, -0.1]
+  ventana_z_A: 1.4           # la detección de anillos usa los cortes de una ventana de esta altura
+  tolerancia_centro_A: 0.5   # un anillo detectado es correcto si está a menos de esto de un centro real
+variantes:                   # tarea N3: la molécula 4 con cada R de configs/validacion.yaml en el sitio del piloto
+  # v3 (2026-12-16, 04:40): todas las variantes con el MISMO enantiómero que la de R = H. En v1 y v2 el estereocentro
+  # del CH sp3 quedaba al azar (el SMILES del artículo no lo fija) y 3 de 10 (v2) o 7 de 10 (v1) eran el otro enantiómero.
+  salida: sims/paquete2/variantes_v3
+  tabla_geometria: results/tables/p2_variantes_v3_geometria.csv
+  tabla_pares: results/tables/p2_variantes_v3_pares.csv
+  independiente: {salida: sims/paquete2/variantes_v3_indep, semilla: 43}   # confórmeros independientes, mismo enantiómero
+  smiles_con_R: "*c1ccc2c(c1)c1ccc(C(=O)O)c3cc4c5c6c7c(cc(*)c6cc2c5c31)CCC7C4"
+  sitio: 0                   # primer comodín del SMILES = R del anillo bencénico terminal (D11); el otro R queda en H
+  margen_extra_A: 3.0        # holgura de la caja común para que quepa cualquier sustituyente
+  recorte_radio_A: 4.5       # semilado del recorte cuadrado alrededor del sitio
+  ruido_Hz: 0.25             # ruido por píxel medido en M4 (p1_pilas_resumen.csv)
+  ventana_z_sonda_A: [3.0, 5.0]   # cortes que usaron las ventanas perfectas de N2 (inicios 3,0–4,0 Å + 1,4 Å de alto, redondeado).
+                                  # Antes [3.0, 4.0], por la lectura errónea que corrigió la auditoría
+desajuste:                   # prueba V1: «experimentos» sintéticos generados con otra punta que la del método
+  combos: [[0.5, -0.1], [0.25, 0.0]]   # (rigidez lateral N/m, carga e); el método usa (0.5, 0.0)
+recuperacion:                # tarea N4: recuperación sintética por sitio (pruebas V0 y V1 de configs/validacion.yaml)
+  tabla_casos: results/tables/p3_recuperacion_v3_casos.csv      # las de v2 (sin sufijo) se conservan
+  tabla_resumen: results/tables/p3_recuperacion_v3_resumen.csv
+  tabla_confusion: results/tables/p3_recuperacion_v3_confusion.csv
+  casos_por_grupo: 20        # × 10 grupos = 200 casos por conjunto (calibración y evaluación) y por condición
+  z_rel_A: [0.0, 0.1, 0.3, 0.5, 0.7, 0.9, 1.2, 1.4, 1.7, 2.0, 2.2]   # separaciones entre cortes de la pila real de M4
+  z0_verdad_A: [3.0, 3.8]    # altura de sonda del corte más cercano en los casos sintéticos (uniforme, continua)
+  z0_busqueda_A: [2.8, 4.0]  # el método la busca en esta malla, paso 0,1 Å
+  desplazamiento_px: 3       # desplazamiento lateral común sorteado, ± en cada eje
+  deriva_px_por_corte: 0.7   # paseo aleatorio lateral entre cortes (M4: registro de hasta 7 px en 11 cortes)
+  busqueda_desplazamiento_px: 4   # el método busca un desplazamiento común en ± esto; NO corrige la deriva por corte
+  ruido_Hz: 0.25
+  ruido_correlacion_px: 1.5  # el ruido se correlaciona a lo largo de la línea de barrido, como el real
+  condiciones:               # con qué punta se generan los casos; el método usa siempre (0.5, 0.0)
+    V0_misma_punta: [0.5, 0.0]
+    V1_punta_cargada: [0.5, -0.1]
+    V1_punta_blanda: [0.25, 0.0]
+    # Misma punta que el método, pero la verdad sale de confórmeros generados de forma independiente (semilla 43) del
+    # MISMO enantiómero. Sustituye a la versión de las 04:10, que mezclaba conformación con cambio de enantiómero.
+    V1_otra_conformacion: [0.5, 0.0, sims/paquete2/variantes_v3_indep]
+aplicacion:                  # tarea N5: el sitio del piloto en la pila real de M4
+  experimento: M4
+  # v2 (05:45): la altura se reajusta para cada grupo (antes se fijaba con R = H; la auditoría señaló que eso sesga
+  # contra los grupos que sobresalen). Las tablas de la v1 se conservan en results/tables/v1/.
+  tabla: results/tables/p4_aplicacion_M4_sitio.csv
+  tabla_cortes: results/tables/p4_aplicacion_M4_sitio_cortes.csv
+  tabla_dif: results/tables/p4_aplicacion_M4_sitio_dif_vs_H.csv
+  desfases_z_A: [-0.5, -0.4, -0.3, -0.2, -0.1, 0.0, 0.1, 0.2, 0.3, 0.4, 0.5]
+  n_procesos: 4              # hay cuatro cálculos ORCA corriendo
+  figura: results/figures/p4_aplicacion_M4_sitio.png
+  busqueda_local_px: 4       # desplazamiento local común del recorte, igual que en la prueba sintética
+figura_qtaim:                # figura del grafo QTAIM sobre la imagen medida (scripts/p5_figura_qtaim.py)
+  cara: abajo                # la de mayor puntuación global en N5 (0,405 frente a 0,385); la cara no está determinada
+  amplitud_A: 1.25
+  z_corte_A: 41.3            # corte en el que se dibuja
+  salida: results/figures/p5_qtaim_sobre_M4.png
+vpdata:                      # tarea N13: curvas puntuales de M4
+  rampa_bajada: [600, 1600]  # índices de la rampa lenta de 60 → 40 Å (secciones S[2]–S[3] de la cabecera)
+  rampa_subida: [1600, 2600] # índices de la rampa lenta de 40 → 60 Å
+  suavizado_puntos: 6        # gaussiana a lo largo de la rampa (cada punto son 0,02 Å)
+  lejos_A: 1.0               # el último ångström de la rampa define el nivel «lejos»
+  z_comparacion_A: 40.8      # altura a la que se compara la curva con la imagen de la pila
+  sitio_piloto_pila: [43, 71]   # fila y columna del sitio del piloto en la pila (N5: fila 42–44, columna 70–72)
+calibracion_curvas:          # plan vigente, paso 1: calibrar amplitud y altura con las curvas puntuales de M4
+  variante: H                # estructura del artículo con R = H (las curvas no caen sobre el sitio del piloto)
+  amplitudes_A: {min: 0.2, max: 2.0, n: 10}     # malla fina, obtenida de las fuerzas ya simuladas
+  puntas: [[0.5, 0.0], [0.25, 0.0], [0.5, -0.1]]   # (rigidez N/m, carga e); se informan las tres, no se elige a posteriori
+  curvas_sustrato: [1, 2, 11, 12, 13]           # curvas del barrido 748 fuera de la molécula: fondo de largo alcance
+  z_max_sobre_el_cercano_A: 4.0                 # intervalo de la curva que entra en el ajuste
+  paso_z_A: 0.05
+  desfases_z_A: {min: -1.5, max: 1.5, paso: 0.05}   # desfase de altura común a todos los puntos
+  holgura_lateral_px: 4      # variante con posición libre por punto, que se informa aparte
+  tabla: results/tables/p8_calibracion_curvas.csv
+  tabla_puntos: results/tables/p8_calibracion_curvas_puntos.csv
+  figura: results/figures/p8_calibracion_curvas.png
+
+# Diagnóstico de P1b (scripts/p8b_diagnostico_calibracion.py). No es un ajuste: mide en qué difiere la curva
+# simulada de la medida (escala global, alcance de la cola) para decidir qué le falta al modelo.
+diagnostico_calibracion:
+  cola_z_A: [2.5, 4.0]          # tramo lejano (altura sobre el punto más cercano) donde se compara el alcance
+  n_procesos: 4
+  tabla: results/tables/p8b_diagnostico_calibracion.csv
+  tabla_perfil: results/tables/p8b_diagnostico_perfil_z.csv
+  figura: results/figures/p8b_diagnostico_calibracion.png
+
+# Plan vigente, paso P2b (scripts/p9_isodensidad.py): altura de una superficie de densidad electrónica constante
+# sobre cada punto de curva, frente a la altura medida del mínimo de Δf y frente a la de ppafm.
+isodensidad:
+  variante: H
+  cubo: sims/paquete3/orca/{variante}/density.cub
+  isovalores_ua: [0.001, 0.003, 0.01]      # fijados en el plan antes de ver resultados
+  paso_z_A: 0.02                            # muestreo vertical al buscar el cruce
+  margen_sobre_atomos_A: 4.5                # altura máxima de búsqueda sobre el átomo más alto
+  rmsd_max_alineamiento_A: 0.5              # si la geometría DFT no encaja con la de ppafm, el script se detiene
+  tabla_puntos: results/tables/p9_isodensidad_puntos.csv
+  tabla: results/tables/p9_isodensidad_resumen.csv
+  figura: results/figures/p9_isodensidad.png
+
+# Plan vigente, paso P2c (scripts/p9_figura_laplaciano.py): ∇²ρ en el plano del anillo del sitio, por grupo,
+# junto al recorte medido. Capa explicativa: no interviene en ninguna puntuación.
+figura_laplaciano:
+  grupos: [H, NH2, OH, SH]
+  cara: abajo                    # la misma que figura_qtaim
+  z_corte_A: 41.3                # el mismo corte que figura_qtaim
+  semiancho_A: 4.0               # recorte alrededor del carbono del sitio
+  radio_anillo_A: 2.9            # carbonos a esta distancia del carbono del sitio definen el plano local
+  linthresh_ua: 0.05             # escala simétrica logarítmica del color
+  vmax_ua: 2.0
+  salida: results/figures/p9_laplaciano_sitio.png
+
+# Plan vigente, paso P2d (scripts/p9_senuelos_curvas.py): ¿distinguen las curvas puntuales la estructura del
+# artículo de los señuelos de N1? Mismas simulaciones de N1 (punta 0,5 N/m sin carga, amplitudes de ppafm),
+# pose propia de cada candidata (registro local, afinado alrededor del giro guardado en N1).
+senuelos_curvas:
+  amplitud_pose_A: 1.25
+  ventana_angulo_deg: 6
+  n_procesos: 3
+  # Intervalo de desfase propio de P2d, ampliado tras la auditoría de las 10:10 (igual para todas). Con A = 0,5 Å el
+  # límite real lo pone el tope de la pila simulada (z_barrido_A), no este intervalo: esas filas no son comparables.
+  desfases_z_A: {min: -1.5, max: 2.5, paso: 0.05}
+  rango_aceptacion: 3          # «discrimina» si el objetivo queda entre los 3 primeros de 19 (supera a ≥ 16 de 18 señuelos)
+  tabla: results/tables/p9_senuelos_curvas.csv
+  tabla_resumen: results/tables/p9_senuelos_curvas_resumen.csv
+  figura: results/figures/p9_senuelos_curvas.png
+
+# Amplitud de oscilación del sensor según Percy Zahl (BNL), mensaje a Peter del 2026-12-16 09:29:
+# «use ~50..70pm — this hardly matters for simulations». AMPLITUDE_FB_SETPOINT = 8 está en mV tras la amplificación.
+amplitud_instrumento_A: [0.5, 0.7]          # cero a pico (sentido habitual; supuesto, no confirmado con Percy Zahl)
+# ppafm usa amplitud PICO A PICO («twice the amplitude in the usual sense», ppafm/common.py:339 en 0.4.1). Todas las
+# `amplitudes_A` del proyecto están en esa convención. Equivalente del instrumento en la convención de ppafm:
+amplitud_instrumento_ppafm_pico_a_pico_A: [1.0, 1.4]
+amplitud_instrumento_fila_ppafm_A: 1.25      # la simulada más cercana
+# añadido a senuelos_curvas tras la primera corrida (09:46), para dar incertidumbre al puesto; no cambia el criterio
+senuelos_curvas_remuestreo:
+  n_remuestreos: 2000
+  amplitud_A: 1.25             # solo la fila del instrumento (convención de ppafm), tras la revisión de las 10:15
+  min_curvas_distintas: 5      # muestras con menos curvas distintas se descartan y se vuelven a sortear
+  tabla_remuestreo: results/tables/p9_senuelos_curvas_remuestreo.csv
+
+# Plan vigente, paso P2e (scripts/p10_validacion_ptcda.py): validación con una molécula de estructura conocida.
+# Datos: zip de BNL Box (enlace de Percy Zahl en el canal, 16-12), carpeta PTCDA, barrido 1342 (Ag(111), una altura).
+validacion_ptcda:
+  zip: 2026-SPM-Hackaton.zip                       # se busca primero en data/raw/bnlbox_2026/, después en la raíz
+  carpeta: 2026-SPM-Hackaton/HRAFM-exp-images/PTCDA
+  barrido: Ag111-PTCDA1342
+  tolerancia_topo_A: 0.005                          # píxeles con |Topo − z_setpoint| menor que esto forman la ventana
+  margen_ventana_px: 4
+  min_cortes_mascara: 1                            # PTCDA tiene una sola altura; la máscara de N1 pedía 2 cortes (salía vacía)
+  objetivo: PTCDA
+  candidatos_nuevos:                                # señuelos del tamaño y la familia de PTCDA (añadidos antes de puntuar)
+    PTCDA: O=C1OC(=O)c2ccc3c4ccc5C(=O)OC(=O)c6ccc(c7ccc1c2c37)c4c56
+    perileno: c1cc2cccc3c4cccc5cccc(c(c1)c23)c54
+    NTCDA: O=C1OC(=O)c2ccc3C(=O)OC(=O)c4ccc1c2c34
+    PTCDI: O=C1NC(=O)c2ccc3c4ccc5C(=O)NC(=O)c6ccc(c7ccc1c2c37)c4c56
+    acido_PTC: OC(=O)c1ccc2c3ccc(C(=O)O)c4c(C(=O)O)ccc(c5ccc(C(=O)O)c1c25)c34
+  salida: sims/paquete2/ptcda
+  n_procesos: 4
+  rango_aceptacion: 3
+  tabla: results/tables/p10_validacion_ptcda.csv
+  tabla_resumen: results/tables/p10_validacion_ptcda_resumen.csv
+  figura: results/figures/p10_validacion_ptcda.png
+# P2e, sensibilidad a la máscara (scripts/p10b_sensibilidad_mascara.py). Añadido a las 11:10, DESPUÉS de que la revisión
+# de código mostrara que el orden PTCDA/perileno cambia con la máscara: no es un criterio ciego, es una medida de
+# sensibilidad. Familia independiente de la candidata: la máscara de P2e erosionada n píxeles.
+validacion_ptcda_mascara:
+  erosion_px: [0, 7, 15]
+  amplitud_A: 1.25
+  tabla: results/tables/p10b_sensibilidad_mascara.csv
+conocidas_atomos:            # tarea A9: descriptores por átomo en moléculas conocidas (D20)
+  moleculas:
+    H2Pc: {smiles: "C1=CC=C2C(=C1)C3=NC4=NC(=NC5=C6C=CC=CC6=C(N5)N=C7C8=CC=CC=C8C(=N7)N=C2N3)C9=CC=CC=C94", fuente: "PubChem CID 86280045 (C32H18N8)", carpeta: H2Pc}
+    TOAT: {smiles: "O=C1c2cccc3c2N2c4c1cccc4C(=O)c1cccc(c12)C3=O", fuente: "construida a partir del nombre 1,5,9-trioxo-13-azatriangulene (Kurki 2024, Hapala 2016); C21H9NO3; sin verificar en una base de datos", carpeta: TOAT_exp}
+  orca_sp_extra: "Hirshfeld"   # cargas de Hirshfeld en el punto único
+  salida_orca: sims/paquete4/orca
+conocidas_registro:          # A9, paso (b): colocar la estructura conocida sobre su pila (mismo método que N1, píxel de la simulación)
+  pilas: data/processed/pilas_conocidas
+  carpetas: {H2Pc: H2Pc, TOAT: TOAT_exp}
+  salida: sims/paquete4/sims
+  tabla: results/tables/p12_registro_conocidas.csv
+  poses: results/tables/p12_poses_conocidas.json
+  figura: results/figures/p12_registro_conocidas.png
+  distintas_si_angulo_difiere_grados: 20   # dos poses son distintas si difieren en espejo o en más de esto (módulo simetría no se trata aquí)
+sitio_conocidas:             # B3 (16-12): el método del sitio sobre moléculas medidas de estructura conocida
+  salida: sims/paquete4/sitio
+  tabla: results/tables/p15_sitio_conocidas.csv
+  tabla_cortes: results/tables/p15_sitio_conocidas_cortes.csv
+  # centro del recorte: media de los átomos indicados (índices en el SMILES de la verdad; el de la variante cambia en ese átomo)
+  moleculas:
+    TOAT:
+      centro_atomos: [0, 1]  # el O y el C del primer carbonilo
+      variantes:
+        O_verdad: "O=C1c2cccc3c2N2c4c1cccc4C(=O)c1cccc(c12)C3=O"
+        S: "S=C1c2cccc3c2N2c4c1cccc4C(=O)c1cccc(c12)C3=O"
+        NH: "N=C1c2cccc3c2N2c4c1cccc4C(=O)c1cccc(c12)C3=O"
+        CH2_exo: "C=C1c2cccc3c2N2c4c1cccc4C(=O)c1cccc(c12)C3=O"
+        CH2_sp3: "C1c2cccc3c2N2c4c1cccc4C(=O)c1cccc(c12)C3=O"
+    H2Pc:
+      centro_atomos: [7]     # primer N meso del SMILES de PubChem
+      variantes:
+        N_verdad: "C1=CC=C2C(=C1)C3=NC4=NC(=NC5=C6C=CC=CC6=C(N5)N=C7C8=CC=CC=C8C(=N7)N=C2N3)C9=CC=CC=C94"
+        CH: "C1=CC=C2C(=C1)C3=CC4=NC(=NC5=C6C=CC=CC6=C(N5)N=C7C8=CC=CC=C8C(=N7)N=C2N3)C9=CC=CC=C94"
+  radio_A: 4.5
+  busqueda_local_px: 4
+  desfases_z_A: [-0.5, -0.4, -0.3, -0.2, -0.1, 0.0, 0.1, 0.2, 0.3, 0.4, 0.5]
+  n_procesos: 4
+# E1 (17-12): el método del sitio en M1 (molécula 13 de la Fig. 10). Mismos parámetros que M4 salvo la molécula y el
+# sitio: el tercer comodín del SMILES, R sobre un anillo aromático (análogo al sitio de M4); los otros dos R quedan en H.
+variantes_M1:
+  salida: sims/paquete5/variantes_M1
+  tabla_geometria: results/tables/e1_variantes_M1_geometria.csv
+  tabla_pares: results/tables/e1_variantes_M1_pares.csv
+  independiente: {salida: sims/paquete5/variantes_M1_indep, semilla: 43}
+  smiles_con_R: "*Cc1cc2ccc(-c3cccc(-c4cc5c6c7c(cccc47)C=CC6C(C=O)C5*)c3)cc2c2ccc(*)cc12"
+  sitio: 2
+  margen_extra_A: 3.0
+  recorte_radio_A: 4.5
+  ruido_Hz: 0.25
+  ventana_z_sonda_A: [3.0, 5.0]
+aplicacion_M1:
+  experimento: M1
+  tabla: results/tables/e1_aplicacion_M1_sitio.csv
+  tabla_cortes: results/tables/e1_aplicacion_M1_sitio_cortes.csv
+  tabla_dif: results/tables/e1_aplicacion_M1_sitio_dif_vs_H.csv
+  desfases_z_A: [-0.5, -0.4, -0.3, -0.2, -0.1, 0.0, 0.1, 0.2, 0.3, 0.4, 0.5]
+  n_procesos: 4
+  figura: results/figures/e1_aplicacion_M1_sitio.png
+  busqueda_local_px: 4
+variantes_M3:   # E2 (17-12): tercer comodín: R sobre el pireno (los otros dos R en H)
+  salida: sims/paquete5/variantes_M3
+  tabla_geometria: results/tables/e2_variantes_M3_geometria.csv
+  tabla_pares: results/tables/e2_variantes_M3_pares.csv
+  independiente: {salida: sims/paquete5/variantes_M3_indep, semilla: 43}
+  smiles_con_R: "*c1cc2c3c(cc4c(-c5cc(CC6=Cc7ccccc7C7=Cc8c(*)cccc8CC67)cc(-c6cc7cc(*)c8cccc9c(C(=O)O)cc(c6)c7c89)c5)cccc4c3c1)CC=C2"
+  sitio: 2
+  margen_extra_A: 3.0
+  recorte_radio_A: 4.5
+  ruido_Hz: 0.25
+  ventana_z_sonda_A: [3.0, 5.0]
+aplicacion_M3:
+  experimento: M3
+  z_rel_max_A: 3.9            # la pila llega a 6,2 Å; la simulación cubre ~5,7 Å: se usan los cortes hasta 3,9 Å (como M1)
+  tabla: results/tables/e2_aplicacion_M3_sitio.csv
+  tabla_cortes: results/tables/e2_aplicacion_M3_sitio_cortes.csv
+  tabla_dif: results/tables/e2_aplicacion_M3_sitio_dif_vs_H.csv
+  desfases_z_A: [-0.5, -0.4, -0.3, -0.2, -0.1, 0.0, 0.1, 0.2, 0.3, 0.4, 0.5]
+  n_procesos: 4
+  figura: results/figures/e2_aplicacion_M3_sitio.png
+  busqueda_local_px: 4
+variantes_M7:   # E2 (17-12): el OH fenólico dibujado como tentativo, convertido en comodín; enlace N–N de la piridazina añadido a mano (la extracción vectorial lo pierde bajo las etiquetas)
+  salida: sims/paquete5/variantes_M7
+  tabla_geometria: results/tables/e2_variantes_M7_geometria.csv
+  tabla_pares: results/tables/e2_variantes_M7_pares.csv
+  independiente: {salida: sims/paquete5/variantes_M7_indep, semilla: 43}
+  smiles_con_R: "*c1c(C)c2c3c(c(C)cc4cc5ccc6c7c5c(c43)C(=CC7c3c-6nnc(C)c3C)C2)c1C(=O)O"
+  sitio: 0
+  margen_extra_A: 3.0
+  recorte_radio_A: 4.5
+  ruido_Hz: 0.25
+  ventana_z_sonda_A: [3.0, 5.0]
+aplicacion_M7:
+  experimento: M7
+  tabla: results/tables/e2_aplicacion_M7_sitio.csv
+  tabla_cortes: results/tables/e2_aplicacion_M7_sitio_cortes.csv
+  tabla_dif: results/tables/e2_aplicacion_M7_sitio_dif_vs_H.csv
+  desfases_z_A: [-0.5, -0.4, -0.3, -0.2, -0.1, 0.0, 0.1, 0.2, 0.3, 0.4, 0.5]
+  n_procesos: 4
+  figura: results/figures/e2_aplicacion_M7_sitio.png
+  busqueda_local_px: 4

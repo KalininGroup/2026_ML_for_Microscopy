@@ -1,0 +1,102 @@
+# Patch-agreement check (src/hackathon_alignment/patch_check.py) on the final placements: the three
+# real reconstructions, the standard benchmark (results/depth_ideas/patch_bench) and the harder
+# benchmark (results/hard_bench_final). Placements are not changed; the check only reports per-patch
+# shifts and the label each rule variant would give. CPU only. Starts on a push to justin that
+# changes .github/patch-check.trigger, or manually.
+name: patch-check
+
+on:
+  push:
+    branches: [justin]
+    paths: [".github/patch-check.trigger"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  OMP_NUM_THREADS: "4"
+
+jobs:
+  real:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        set: [isonet, raw, deconv]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q --no-deps -e .
+      - name: Restore data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-${{ matrix.set }}-v1
+          fail-on-cache-miss: true
+      - name: Patch check
+        run: |
+          python -W ignore -u scripts/patch_check.py --low data/medium_isonet/*.mrc \
+            --results results/joint_final_${{ matrix.set }}/results.json \
+            --high "data/high_${{ matrix.set }}/*.mrc" --out out/patch_check/${{ matrix.set }}.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pc-real-${{ matrix.set }}
+          path: out/patch_check
+
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q --no-deps -e .
+      - name: Restore IsoNet data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-isonet-v1
+          fail-on-cache-miss: true
+      - name: Restore deconvolved medium tomogram
+        uses: actions/cache/restore@v4
+        with:
+          path: data_md
+          key: zenodo-medium-deconv-v1
+          fail-on-cache-miss: true
+      - name: Make this shard's standard and harder benchmark tomograms (same seeds as before)
+        run: |
+          for kind in bench hard; do
+            extra=""
+            [ "$kind" = hard ] && extra="--distort 3 --dose 1.5 --z-range 0 12 --seed 2 --prefix hard --no-null"
+            python -W ignore -u scripts/make_benchmark.py --source data_md/medium_deconv/*.mrc \
+              --target data/medium_isonet/*.mrc --high-real "data/high_isonet/*.mrc" \
+              --free-results results/v5_free_isonet/results.json --out "$kind" \
+              --shard ${{ matrix.shard }} --nshards 4 $extra
+          done
+      - name: Patch check
+        run: |
+          python -W ignore -u scripts/patch_check.py --low data/medium_isonet/*.mrc \
+            --results results/depth_ideas/patch_bench/shard${{ matrix.shard }}/results.json \
+            --high "bench/tomograms/*.mrc" --out out/patch_check/bench_shard${{ matrix.shard }}.json
+          python -W ignore -u scripts/patch_check.py --low data/medium_isonet/*.mrc \
+            --results results/hard_bench_final/shard${{ matrix.shard }}/results.json \
+            --high "hard/tomograms/*.mrc" --out out/patch_check/hard_shard${{ matrix.shard }}.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pc-bench-shard${{ matrix.shard }}
+          path: out/patch_check

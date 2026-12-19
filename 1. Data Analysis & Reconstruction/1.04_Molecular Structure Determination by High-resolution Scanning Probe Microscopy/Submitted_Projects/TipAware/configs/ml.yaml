@@ -1,0 +1,61 @@
+# Plan ML (informes/plan_ml.md, registrado en el commit 23890d0 a las 15:32 del 17-12, antes de correr nada).
+# Parámetros de scripts/p21_ml_sitio.py. Los criterios de aceptación están al final y NO se tocan tras ver resultados.
+semilla: 2117
+n_procesos: 3                 # servidor compartido (carga ~31 a las 15:50): subir solo si la carga lo permite (D10: nunca más de 16)
+salida: sims/paquete7/ml      # casos, variables y modelos (no van al repositorio)
+tablas: results/tables/p21_ml
+grupos: ["H", "CH3", "C2H5", "NH2", "OH", "SH", "CHO", "COOH", "OCH3", "CN"]   # = biblioteca_R de validacion.yaml
+dominios:                     # cada dominio = un simulador distinto para los mismos 10 grupos (mismo marco que v3)
+  D0: {dir: sims/paquete2/variantes_v3, archivo: "df_A{a:.2f}.npz", nombre: "punta del método (k 0,5 N/m, q 0)"}
+  D1: {dir: sims/paquete2/variantes_v3, archivo: "df_k0.5_q-0.1_A{a:.2f}.npz", nombre: "punta cargada (q −0,1 e)"}
+  D2: {dir: sims/paquete2/variantes_v3, archivo: "df_k0.25_q0.0_A{a:.2f}.npz", nombre: "punta blanda (k 0,25 N/m)"}
+  D3: {dir: sims/paquete2/variantes_v3_indep, archivo: "df_A{a:.2f}.npz", nombre: "otros confórmeros (semilla 43)"}
+  D4: {dir: sims/paquete6/fdbm_M4, archivo: "df_k0.5_q-0.1_A{a:.2f}.npz", nombre: "densidad completa + electrostática DFT",
+       grupos: ["H", "NH2", "OH", "SH"], solo_prueba: true}
+  D4b: {dir: sims/paquete6/fdbm_M4, archivo: "df_k0.5_q0.0_A{a:.2f}.npz", nombre: "densidad completa sin electrostática",
+        grupos: ["H", "NH2", "OH", "SH"], solo_prueba: true}
+dominio_plantillas: D0        # las plantillas del método (y las variables F1) salen siempre de D0
+dominios_prueba: [D1, D2, D3] # validación externa: se deja fuera un dominio entero; D0 queda siempre en entrenamiento
+casos:                        # por grupo y dominio; las semillas de entrenamiento y prueba son disjuntas
+  entrenamiento: 30
+  prueba: 20
+  z0_verdad_A: [3.0, 3.8]     # igual que p3 (recuperacion.z0_verdad_A)
+  z0_plantillas_A: [2.8, 4.0] # igual que p3 (z0_busqueda_A), paso 0,1 Å
+  desplazamiento_px: 3
+  deriva_px_por_corte: 0.7
+  busqueda_px: 4              # = aplicacion.busqueda_local_px
+  ruido_Hz: 0.25
+  ruido_correlacion_px: 1.5   # a lo largo de la línea de barrido (eje x del experimento)
+  radio_px: 33                # radio del recorte del sitio en M4 (p4: radio_px = 33 en las 6 poses)
+variables:
+  reduccion_apariencia: 3     # promedio en bloques de 3×3 px antes de la PCA
+  pca_componentes: 30
+  log_sigma_A: 0.55           # = metrica_local.log_sigma_A
+  centro_px: 2                # semilado de la ventana central (5×5 px) para las variables interpretables
+  radio_max_A: 1.0
+modelos:
+  C_logistica: [0.01, 0.1, 1.0, 10.0]
+  arbol_profundidad_max: 3
+  hgb: {max_iter: 200, learning_rate: 0.1, max_leaf_nodes: 15}
+  seleccion: "log-loss media fuera de dominio en la validación interna (se deja fuera cada dominio de entrenamiento distinto de D0)"
+niveles:                      # = configs/validacion.yaml (16-12): grupos_gruesos y elemento_unido
+  N1: {ausente: ["H"], sustituyente: ["CH3", "C2H5", "NH2", "OH", "SH", "CHO", "COOH", "OCH3", "CN"]}
+  N2: {ausente: ["H"], voluminoso: ["CH3", "C2H5", "CHO", "COOH", "OCH3"], polar_plano: ["OH", "NH2", "SH", "CN"]}
+  N3: {ninguno: ["H"], C: ["CH3", "C2H5", "CHO", "COOH", "CN"], N: ["NH2"], O: ["OH", "OCH3"], S: ["SH"]}
+  N4: null                    # los 10 grupos
+bootstrap: {n: 2000}          # por grupo (los casos de un grupo comparten geometría) y, dentro de él, por caso
+descriptores:                 # añadido tras la revisión de código (17-12): con 1,25 Å se perdía el H del SH (S–H = 1,33 Å)
+  distancia_XH_max_A: 1.45
+criterios:                    # fijados antes de correr (plan_ml.md); no se modifican
+  dominios_criterio: [D1, D3]
+  supera_linea_base: "exactitud balanceada del nivel > la de la mejor línea base (ZNCC D0 y ZNCC multidominio), mismos casos"
+  ece_max: 0.15
+  ood_percentil: 99
+  ood_mayoria: 4              # de 6 recortes cara × amplitud
+  conocidas: "verdad 1.ª en la mayoría de combinaciones cara × amplitud, en TOAT y en H2Pc"
+  P1_OH_NH2_refuta: 0.65      # exactitud por pares OH/NH2 ≥ 0,65 en D1 y D3 refuta P1
+  P2_medible_spearman: 0.7
+  P2_p_max: 0.05
+  P2_parcial_refuta: 0.5
+  P3_N4_refuta: 0.65
+  qtaim_xtb_spearman_min: 0.9

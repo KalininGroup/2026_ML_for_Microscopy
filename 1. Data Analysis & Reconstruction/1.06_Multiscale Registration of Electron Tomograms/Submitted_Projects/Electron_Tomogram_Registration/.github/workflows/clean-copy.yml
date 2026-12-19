@@ -1,0 +1,90 @@
+# Clean-copy check: a fresh checkout, installed exactly as the README says (Python 3.13), runs the
+# unit tests, then reruns the README's joint-fit command (default flags) on two tomograms and
+# compares the placements, labels and learned-check result with the committed final results
+# (results/joint_final_isonet: patch-robust NCC, overhang at half weight, learned check in the label).
+# Uses the committed free fit (results/v5_free_isonet) for the shared geometry. CPU only.
+# Starts on a push to justin that changes this file or .github/clean-copy.trigger, or manually.
+name: clean-copy
+
+on:
+  push:
+    branches: [justin]
+    paths: [".github/workflows/clean-copy.yml", ".github/clean-copy.trigger"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # setuptools_scm needs the history for the version
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install as in the README
+        run: |
+          python -m venv /tmp/venv
+          /tmp/venv/bin/pip install -q -e ".[test,learned]"
+          /tmp/venv/bin/pip list 2>/dev/null | grep -i -E "^(numpy|scipy|scikit-image|mrcfile|torch) "
+      - name: Unit tests
+        run: /tmp/venv/bin/python -m pytest tests/ -q -p no:cacheprovider
+      - name: Restore IsoNet data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-isonet-v1
+          fail-on-cache-miss: true
+      - name: README joint fit on ts_003 and ts_012 (two processes)
+        run: |
+          LOW=$(ls data/medium_isonet/*.mrc)
+          for t in 003 012; do
+            /tmp/venv/bin/python -W ignore -u scripts/run_joint_fit.py --low "$LOW" --high data/high_isonet/*ts_${t}_*.mrc \
+              --free-results results/v5_free_isonet/results.json --evidence fused --slab 0 50 \
+              --no-plots --out clean/ts_$t > clean_$t.log 2>&1 &
+          done
+          wait
+          tail -n 5 clean_003.log clean_012.log
+      - name: Compare with the committed results
+        run: |
+          /tmp/venv/bin/python - <<'EOF'
+          import json, glob, sys, mrcfile
+          from hackathon_alignment.align import corner_distance
+          import numpy as np
+          ref = json.load(open("results/joint_final_isonet/results.json"))
+          bad = 0
+          for f in sorted(glob.glob("clean/ts_*/results.json")):
+              for k, e in json.load(open(f)).items():
+                  r = ref[k]
+                  with mrcfile.mmap(e["high_path"], permissive=True) as m:
+                      shape = m.data.shape
+                  d = corner_distance(np.array(e["matrix"]), np.array(r["matrix"]), shape) * e["low_voxel_size_nm"]
+                  lc, lr = e.get("learned_check"), r.get("learned_check")
+                  ok = (d < 0.1 and e["reliability"] == r["reliability"] and lc is not None
+                        and lc["agree"] == lr["agree"] and abs(lc["dist_vox"] - lr["dist_vox"]) < 0.5)
+                  bad += not ok
+                  print(f"{k}: clean vs committed {d:.3f} nm, label {e['reliability']} vs {r['reliability']}, "
+                        f"NCC {e['ncc']:.3f} vs {r['ncc']:.3f}, learned check "
+                        f"{lc and round(lc['dist_vox'], 2)} vs {round(lr['dist_vox'], 2)} vox  {'OK' if ok else 'MISMATCH'}")
+          sys.exit(1 if bad else 0)
+          EOF
+      - name: README export on the clean result (no mosaic)
+        run: |
+          /tmp/venv/bin/python -W ignore scripts/export_aligned.py --low data/medium_isonet/*.mrc \
+            --high data/high_isonet/*ts_003_*.mrc --results clean/ts_003/results.json \
+            --out clean/ts_003/aligned --no-mosaic
+          ls -la clean/ts_003/aligned | head
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clean-copy
+          path: |
+            clean/**/*.json
+            clean_*.log

@@ -1,0 +1,153 @@
+# 3D membrane-surface term (approach 2, CPU only: classical Hessian sheet filter, no training):
+# the final pipeline plus --membrane3d-weight 0.33 on the IsoNet, raw and deconvolved
+# reconstructions, the standard benchmark and the harder (warped) benchmark. Adoption rules, fixed
+# before the run: reliable cross-reconstruction max <= 4 nm; >= 23/24 standard synthetic within 4 nm;
+# largest reliable standard synthetic error <= 2.33 nm (final); 28/28 null unreliable; and on the
+# harder benchmark no reliable placement more than 4 nm off. Starts on a push to justin that
+# changes .github/membrane3d.trigger, or manually.
+name: membrane3d
+
+on:
+  push:
+    branches: [justin]
+    paths: [".github/membrane3d.trigger"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  real:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        set: [isonet, raw, deconv]
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      OUT: results/membrane3d/${{ matrix.set }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q --no-deps -e .
+      - name: Restore high-mag data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-${{ matrix.set }}-v1
+          fail-on-cache-miss: true
+      - name: Joint fit (4 parallel processes)
+        run: |
+          FLAG="--membrane3d-weight 0.33"
+          cd scripts
+          mapfile -t HIGH < <(ls ../data/high_${{ matrix.set }}/*.mrc)
+          LOW=$(ls ../data/medium_isonet/*.mrc)
+          pids=()
+          for i in 0 1 2 3; do
+            part=()
+            for j in "${!HIGH[@]}"; do (( j % 4 == i )) && part+=("${HIGH[$j]}"); done
+            python -u run_joint_fit.py --low "$LOW" --high "${part[@]}" \
+              --free-results ../results/v5_free_isonet/results.json \
+              --reference ../results/joint_final_isonet/results.json \
+              --evidence fused --slab 0 50 --restarts 4 --no-plots --no-learned-check $FLAG \
+              --out "../$OUT/part$i" > "../part$i.log" 2>&1 &
+            pids+=($!)
+          done
+          status=0
+          for p in "${pids[@]}"; do wait "$p" || status=1; done
+          for i in 0 1 2 3; do echo "---- part$i"; grep -v -i -e deprecat -e "ret = object" -e "Instead of" "../part$i.log" | tail -25; done
+          exit $status
+      - name: Merge parts and pack
+        if: always()
+        run: |
+          python scripts/merge_joint_parts.py "$OUT" || true
+          mkdir -p "$OUT/logs" && cp part*.log "$OUT/logs/" || true
+          tar czf out.tgz "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m3-${{ matrix.set }}
+          path: out.tgz
+
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [standard, hard]
+        shard: [0, 1, 2, 3]
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      OUT: results/membrane3d/${{ matrix.kind }}_bench/shard${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q --no-deps -e .
+      - name: Restore IsoNet data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-isonet-v1
+          fail-on-cache-miss: true
+      - name: Restore deconvolved medium tomogram
+        uses: actions/cache/restore@v4
+        with:
+          path: data_md
+          key: zenodo-medium-deconv-v1
+          fail-on-cache-miss: true
+      - name: Make this shard's standard or harder benchmark tomograms (same seeds as before)
+        run: |
+          python -W ignore -u scripts/make_benchmark.py --source data_md/medium_deconv/*.mrc \
+            --target data/medium_isonet/*.mrc --high-real "data/high_isonet/*.mrc" \
+            --free-results results/v5_free_isonet/results.json --out bench \
+            --shard ${{ matrix.shard }} --nshards 4 \
+            $( [ "${{ matrix.kind }}" = hard ] && echo "--distort 3 --dose 1.5 --z-range 0 12 --seed 2 --prefix hard --no-null" )
+          mkdir -p "$OUT" && cp bench/*.json "$OUT/"
+      - name: Joint fit (4 parallel processes)
+        run: |
+          FLAG="--membrane3d-weight 0.33"
+          cd scripts
+          mapfile -t HIGH < <(ls ../bench/tomograms/*.mrc)
+          LOW=$(ls ../data/medium_isonet/*.mrc)
+          pids=()
+          for i in 0 1 2 3; do
+            part=()
+            for j in "${!HIGH[@]}"; do (( j % 4 == i )) && part+=("${HIGH[$j]}"); done
+            [ ${#part[@]} -eq 0 ] && continue
+            python -u run_joint_fit.py --low "$LOW" --high "${part[@]}" \
+              --free-results ../results/v5_free_isonet/results.json \
+              --reference ../bench/truth_shard${{ matrix.shard }}.json \
+              --evidence fused --slab 0 50 --restarts 4 --no-plots --no-learned-check $FLAG \
+              --out "../$OUT/part$i" > "../part$i.log" 2>&1 &
+            pids+=($!)
+          done
+          status=0
+          for p in "${pids[@]}"; do wait "$p" || status=1; done
+          for i in 0 1 2 3; do echo "---- part$i"; grep -v -i -e deprecat -e "ret = object" -e "Instead of" "../part$i.log" | tail -25; done
+          exit $status
+      - name: Merge parts and pack
+        if: always()
+        run: |
+          python scripts/merge_joint_parts.py "$OUT" || true
+          mkdir -p "$OUT/logs" && cp part*.log "$OUT/logs/" || true
+          tar czf out.tgz "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: m3-${{ matrix.kind }}-bench${{ matrix.shard }}
+          path: out.tgz
+

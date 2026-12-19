@@ -1,0 +1,310 @@
+# Learned channel inside the 2D fusion (intensity + membrane + MIND + learned), on top of the final
+# pipeline (partial outside penalty 0.5). CPU only.
+#   real:  IsoNet / raw / deconvolved high-mag tomograms, with the medium-only model from the
+#          improvements run (results/improvements/learned_synthetic/learned_synthetic.pt).
+#   train: two half-image models (templates from x < 401 or x >= 721 only), so that every synthetic
+#          benchmark case is scored by a model that never saw its region of the medium tomogram
+#          (the synthetic tomograms are cut from that same medium tomogram).
+#   bench: the full benchmark (24 synthetic + 28 null, same seed as benchmark.yml). Synthetic cases
+#          centred at x < 561 use the right-half model, the others the left-half model; null
+#          tomograms use the full model.
+#   low-frame: chain the final high->medium fit into the low-mag frame.
+#   report: comparison and the adoption rule against the final pipeline -> learned_report.md.
+# Starts on a push to justin that changes .github/learned-fusion.trigger, or manually.
+name: learned-fusion
+
+on:
+  push:
+    branches: [justin]
+    paths: [".github/learned-fusion.trigger"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  OMP_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [left, right]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install (CPU torch)
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q --no-deps -e .
+      - name: Restore IsoNet data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-isonet-v1
+          fail-on-cache-miss: true
+      - name: Restore deconvolved medium tomogram
+        uses: actions/cache/restore@v4
+        with:
+          path: data_md
+          key: zenodo-medium-deconv-v1
+          fail-on-cache-miss: true
+      - name: Train on one half of the medium tomogram (1500 steps)
+        env:
+          OMP_NUM_THREADS: "4"
+        run: |
+          if [ "${{ matrix.half }}" = left ]; then R="0 401"; else R="721 1122"; fi
+          python -W ignore -u scripts/learned_channel.py --low data/medium_isonet/*.mrc \
+            --high data/high_isonet/*.mrc --joint results/joint_final_isonet/results.json \
+            --synthetic-source data_md/medium_deconv/*.mrc --train-x-range $R --train-only \
+            --steps 1500 --device cpu --out model_${{ matrix.half }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: model-${{ matrix.half }}
+          path: model_${{ matrix.half }}/learned_synthetic.pt
+
+  real:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        set: [isonet, raw, deconv]
+    env:
+      OUT: results/learned_fusion_${{ matrix.set }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install (CPU torch)
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q --no-deps -e .
+      - name: Restore high-mag data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-${{ matrix.set }}-v1
+          fail-on-cache-miss: true
+      - name: Joint fit with the learned channel (4 parallel processes)
+        run: |
+          MODEL=$PWD/results/improvements/learned_synthetic/learned_synthetic.pt
+          cd scripts
+          mapfile -t HIGH < <(ls ../data/high_${{ matrix.set }}/*.mrc)
+          LOW=$(ls ../data/medium_isonet/*.mrc)
+          pids=()
+          for i in 0 1 2 3; do
+            part=()
+            for j in "${!HIGH[@]}"; do (( j % 4 == i )) && part+=("${HIGH[$j]}"); done
+            python -u run_joint_fit.py --low "$LOW" --high "${part[@]}" \
+              --free-results ../results/v5_free_isonet/results.json \
+              --reference ../results/joint_final_isonet/results.json \
+              --evidence fused --slab 0 50 --restarts 4 --no-plots \
+              --channels intensity membrane mind learned --learned-model "$MODEL" \
+              --out "../$OUT/part$i" > "../part$i.log" 2>&1 &
+            pids+=($!)
+          done
+          status=0
+          for p in "${pids[@]}"; do wait "$p" || status=1; done
+          for i in 0 1 2 3; do echo "---- part$i"; grep -v -i -e deprecat -e "ret = object" -e "Instead of" "../part$i.log" | tail -25; done
+          exit $status
+      - name: Merge parts and pack
+        if: always()
+        run: |
+          python scripts/merge_joint_parts.py "$OUT" || true
+          mkdir -p "$OUT/logs" && cp part*.log "$OUT/logs/" || true
+          tar czf out.tgz "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lf-real-${{ matrix.set }}
+          path: out.tgz
+
+  bench:
+    needs: train
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    env:
+      OUT: results/learned_fusion_bench/shard${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install (CPU torch)
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q --no-deps -e .
+      - name: Restore IsoNet data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-isonet-v1
+          fail-on-cache-miss: true
+      - name: Restore deconvolved medium tomogram
+        uses: actions/cache/restore@v4
+        with:
+          path: data_md
+          key: zenodo-medium-deconv-v1
+          fail-on-cache-miss: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: model-*
+          path: models
+      - name: Make this shard's benchmark tomograms (same seed as benchmark.yml)
+        run: |
+          python -W ignore -u scripts/make_benchmark.py --source data_md/medium_deconv/*.mrc \
+            --target data/medium_isonet/*.mrc --high-real "data/high_isonet/*.mrc" \
+            --free-results results/v5_free_isonet/results.json --out bench \
+            --shard ${{ matrix.shard }} --nshards 4
+          mkdir -p "$OUT" && cp bench/*.json "$OUT/"
+      - name: Assign each tomogram the model that never saw its region
+        run: |
+          python - <<'PY'
+          import json, glob, os
+          import numpy as np
+          truth = json.load(open(glob.glob("bench/truth_shard*.json")[0]))
+          full = os.path.abspath("results/improvements/learned_synthetic/learned_synthetic.pt")
+          left = os.path.abspath("models/model-left/learned_synthetic.pt")
+          right = os.path.abspath("models/model-right/learned_synthetic.pt")
+          with open("assign.tsv", "w") as f:
+              for p in sorted(glob.glob("bench/tomograms/*.mrc")):
+                  name = os.path.basename(p)[:-4]
+                  if name in truth:
+                      x = (np.asarray(truth[name]["matrix"]) @ np.array([33.5, 275.5, 275.5, 1.0]))[2]
+                      m, why = (right, f"x {x:.0f} < 561") if x < 561 else (left, f"x {x:.0f} >= 561")
+                  else:
+                      m, why = full, "null"
+                  f.write(f"{os.path.abspath(p)}\t{m}\n")
+                  print(name, why, os.path.basename(os.path.dirname(m)))
+          PY
+      - name: Joint fit with the learned channel (one process per model, two for big groups)
+        run: |
+          cd scripts
+          LOW=$(ls ../data/medium_isonet/*.mrc)
+          pids=(); k=0
+          for MODEL in $(cut -f2 ../assign.tsv | sort -u); do
+            mapfile -t FILES < <(awk -F'\t' -v m="$MODEL" '$2==m{print $1}' ../assign.tsv)
+            n=${#FILES[@]}; chunks=1; (( n > 4 )) && chunks=2
+            for c in $(seq 0 $((chunks-1))); do
+              part=()
+              for j in "${!FILES[@]}"; do (( j % chunks == c )) && part+=("${FILES[$j]}"); done
+              python -u run_joint_fit.py --low "$LOW" --high "${part[@]}" \
+                --free-results ../results/v5_free_isonet/results.json \
+                --reference ../bench/truth_shard${{ matrix.shard }}.json \
+                --evidence fused --slab 0 50 --restarts 4 --no-plots \
+                --channels intensity membrane mind learned --learned-model "$MODEL" \
+                --out "../$OUT/part$k" > "../part$k.log" 2>&1 &
+              pids+=($!); k=$((k+1))
+            done
+          done
+          status=0
+          for p in "${pids[@]}"; do wait "$p" || status=1; done
+          for f in ../part*.log; do echo "---- $f"; grep -v -i -e deprecat -e "ret = object" -e "Instead of" "$f" | tail -25; done
+          exit $status
+      - name: Merge parts and pack
+        if: always()
+        run: |
+          python scripts/merge_joint_parts.py "$OUT" || true
+          mkdir -p "$OUT/logs" && cp part*.log assign.tsv "$OUT/logs/" || true
+          tar czf out.tgz "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lf-bench-shard${{ matrix.shard }}
+          path: out.tgz
+
+  low-frame:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      OUT: results/low_frame
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy requests
+          pip install -q --no-deps -e .
+      - name: Restore low- and medium-mag data
+        id: lowcache
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-low-medium-v1
+      - name: Fetch low-mag tomogram if the cache is gone
+        if: steps.lowcache.outputs.cache-hit != 'true'
+        run: |
+          command -v zstd || sudo apt-get install -y -qq zstd
+          python scripts/fetch_zenodo.py --sets low_isonet medium_isonet --out data --max-gb 40
+      - name: Restore high-mag data (separate folder)
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-isonet-v1
+          fail-on-cache-miss: true
+      - name: Chain the final fit into the low-mag frame
+        run: |
+          python -W ignore -u scripts/chain_to_low.py --low data/low_isonet/*.mrc --medium data/medium_isonet/*.mrc \
+            --high "data/high_isonet/*.mrc" --m2l results/free_medium_to_low/results.json \
+            --h2m results/joint_final_isonet/results.json --out "$OUT"
+          du -sh "$OUT"/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: low-frame-small
+          path: |
+            ${{ env.OUT }}/mosaic_preview.png
+            ${{ env.OUT }}/transforms_low_frame.json
+
+  report:
+    needs: [real, bench]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q --no-deps -e .
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: lf-*
+          path: dl
+      - name: Unpack
+        run: for f in dl/*/out.tgz; do tar xzf "$f"; done; ls results/learned_fusion_* | head -40
+      - name: Analyse
+        run: |
+          python scripts/compare_variants.py --out results/variants_learned | tee results/variants_learned.log || true
+          python scripts/improvements_report.py --variants-dir results/variants_learned --only-variants \
+            --baseline "final: + partial outside 0.5" --title "Learned channel in the 2D fusion" --out learned_report.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: learned-report
+          path: |
+            learned_report.md
+            results/variants_learned
+            results/learned_fusion_isonet
+            results/learned_fusion_raw
+            results/learned_fusion_deconv
+            results/learned_fusion_bench

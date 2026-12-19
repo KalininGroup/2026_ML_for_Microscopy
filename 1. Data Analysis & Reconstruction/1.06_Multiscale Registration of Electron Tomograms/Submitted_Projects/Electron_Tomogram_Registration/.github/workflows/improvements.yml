@@ -1,0 +1,321 @@
+# NOTE: historical record of run 49942416591. The profile and affine variants used flags
+# (--profile-weight, --affine-polish) that were removed after that run; rerun only partial25/50.
+# Overnight improvement runs (all CPU). Variants of the 3D joint fit, each on the IsoNet, raw and
+# deconvolved high-mag tomograms and on the full benchmark (24 synthetic + 28 null, same seed as
+# benchmark.yml):
+#   profile   --profile-weight 0.5   depth-profile term (per-slice texture profile)
+#   partial25 --outside-weight 0.25  partial outside penalty
+#   partial50 --outside-weight 0.5
+#   affine    --affine-polish 2      +-2% stretch / shear after the rigid+scale fit
+# plus a harder benchmark (smooth distortion, dose blur, shallow 0-12) with the current pipeline,
+# the learned channel trained on medium-vs-medium pairs only, and a report job (depth posterior,
+# layout, comparison, adoption rule) that uploads morning_report.md. Starts on a push to justin
+# that changes .github/improvements.trigger, or manually.
+name: improvements
+
+on:
+  push:
+    branches: [justin]
+    paths: [".github/improvements.trigger"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  OMP_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"
+
+jobs:
+  real:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [profile, partial25, partial50, affine]
+        set: [isonet, raw, deconv]
+    env:
+      OUT: results/improvements/${{ matrix.variant }}_${{ matrix.set }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q --no-deps -e .
+      - name: Restore high-mag data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-${{ matrix.set }}-v1
+          fail-on-cache-miss: true
+      - name: Joint fit (4 parallel processes)
+        run: |
+          case "${{ matrix.variant }}" in
+            profile) FLAG="--profile-weight 0.5" ;;
+            partial25) FLAG="--outside-weight 0.25" ;;
+            partial50) FLAG="--outside-weight 0.5" ;;
+            affine) FLAG="--affine-polish 2" ;;
+          esac
+          cd scripts
+          mapfile -t HIGH < <(ls ../data/high_${{ matrix.set }}/*.mrc)
+          LOW=$(ls ../data/medium_isonet/*.mrc)
+          pids=()
+          for i in 0 1 2 3; do
+            part=()
+            for j in "${!HIGH[@]}"; do (( j % 4 == i )) && part+=("${HIGH[$j]}"); done
+            python -u run_joint_fit.py --low "$LOW" --high "${part[@]}" \
+              --free-results ../results/v5_free_isonet/results.json \
+              --reference ../results/joint_mind_ngf_isonet/results.json \
+              --evidence fused --slab 0 50 --restarts 4 --no-plots $FLAG \
+              --out "../$OUT/part$i" > "../part$i.log" 2>&1 &
+            pids+=($!)
+          done
+          status=0
+          for p in "${pids[@]}"; do wait "$p" || status=1; done
+          for i in 0 1 2 3; do echo "---- part$i"; grep -v -i -e deprecat -e "ret = object" -e "Instead of" "../part$i.log" | tail -25; done
+          exit $status
+      - name: Merge parts and pack
+        if: always()
+        run: |
+          python scripts/merge_joint_parts.py "$OUT" || true
+          mkdir -p "$OUT/logs" && cp part*.log "$OUT/logs/" || true
+          tar czf out.tgz "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: imp-${{ matrix.variant }}-${{ matrix.set }}
+          path: out.tgz
+
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [profile, partial25, partial50, affine]
+        shard: [0, 1, 2, 3]
+    env:
+      OUT: results/improvements/${{ matrix.variant }}_bench/shard${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q --no-deps -e .
+      - name: Restore IsoNet data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-isonet-v1
+          fail-on-cache-miss: true
+      - name: Restore deconvolved medium tomogram
+        uses: actions/cache/restore@v4
+        with:
+          path: data_md
+          key: zenodo-medium-deconv-v1
+          fail-on-cache-miss: true
+      - name: Make this shard's benchmark tomograms (same seed as benchmark.yml)
+        run: |
+          python -W ignore -u scripts/make_benchmark.py --source data_md/medium_deconv/*.mrc \
+            --target data/medium_isonet/*.mrc --high-real "data/high_isonet/*.mrc" \
+            --free-results results/v5_free_isonet/results.json --out bench \
+            --shard ${{ matrix.shard }} --nshards 4
+          mkdir -p "$OUT" && cp bench/*.json "$OUT/"
+      - name: Joint fit (4 parallel processes)
+        run: |
+          case "${{ matrix.variant }}" in
+            profile) FLAG="--profile-weight 0.5" ;;
+            partial25) FLAG="--outside-weight 0.25" ;;
+            partial50) FLAG="--outside-weight 0.5" ;;
+            affine) FLAG="--affine-polish 2" ;;
+          esac
+          cd scripts
+          mapfile -t HIGH < <(ls ../bench/tomograms/*.mrc)
+          LOW=$(ls ../data/medium_isonet/*.mrc)
+          pids=()
+          for i in 0 1 2 3; do
+            part=()
+            for j in "${!HIGH[@]}"; do (( j % 4 == i )) && part+=("${HIGH[$j]}"); done
+            [ ${#part[@]} -eq 0 ] && continue
+            python -u run_joint_fit.py --low "$LOW" --high "${part[@]}" \
+              --free-results ../results/v5_free_isonet/results.json \
+              --reference ../bench/truth_shard${{ matrix.shard }}.json \
+              --evidence fused --slab 0 50 --restarts 4 --no-plots $FLAG \
+              --out "../$OUT/part$i" > "../part$i.log" 2>&1 &
+            pids+=($!)
+          done
+          status=0
+          for p in "${pids[@]}"; do wait "$p" || status=1; done
+          for i in 0 1 2 3; do echo "---- part$i"; grep -v -i -e deprecat -e "ret = object" -e "Instead of" "../part$i.log" | tail -25; done
+          exit $status
+      - name: Merge parts and pack
+        if: always()
+        run: |
+          python scripts/merge_joint_parts.py "$OUT" || true
+          mkdir -p "$OUT/logs" && cp part*.log "$OUT/logs/" || true
+          tar czf out.tgz "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: imp-${{ matrix.variant }}-bench${{ matrix.shard }}
+          path: out.tgz
+
+  hard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    env:
+      OUT: results/improvements/hard_bench/shard${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q --no-deps -e .
+      - name: Restore IsoNet data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-isonet-v1
+          fail-on-cache-miss: true
+      - name: Restore deconvolved medium tomogram
+        uses: actions/cache/restore@v4
+        with:
+          path: data_md
+          key: zenodo-medium-deconv-v1
+          fail-on-cache-miss: true
+      - name: Make the harder benchmark (distortion 3 px, dose 1.5, depth 0-12)
+        run: |
+          python -W ignore -u scripts/make_benchmark.py --source data_md/medium_deconv/*.mrc \
+            --target data/medium_isonet/*.mrc --high-real "data/high_isonet/*.mrc" \
+            --free-results results/v5_free_isonet/results.json --out bench \
+            --distort 3 --dose 1.5 --z-range 0 12 --seed 2 --prefix hard --no-null \
+            --shard ${{ matrix.shard }} --nshards 4
+          mkdir -p "$OUT" && cp bench/*.json "$OUT/"
+      - name: Joint fit, current pipeline (4 parallel processes)
+        run: |
+          cd scripts
+          mapfile -t HIGH < <(ls ../bench/tomograms/*.mrc)
+          LOW=$(ls ../data/medium_isonet/*.mrc)
+          pids=()
+          for i in 0 1 2 3; do
+            part=()
+            for j in "${!HIGH[@]}"; do (( j % 4 == i )) && part+=("${HIGH[$j]}"); done
+            [ ${#part[@]} -eq 0 ] && continue
+            python -u run_joint_fit.py --low "$LOW" --high "${part[@]}" \
+              --free-results ../results/v5_free_isonet/results.json \
+              --reference ../bench/truth_shard${{ matrix.shard }}.json \
+              --evidence fused --slab 0 50 --restarts 4 --no-plots \
+              --out "../$OUT/part$i" > "../part$i.log" 2>&1 &
+            pids+=($!)
+          done
+          status=0
+          for p in "${pids[@]}"; do wait "$p" || status=1; done
+          for i in 0 1 2 3; do echo "---- part$i"; grep -v -i -e deprecat -e "ret = object" -e "Instead of" "../part$i.log" | tail -25; done
+          exit $status
+      - name: Merge parts and pack
+        if: always()
+        run: |
+          python scripts/merge_joint_parts.py "$OUT" || true
+          mkdir -p "$OUT/logs" && cp part*.log "$OUT/logs/" || true
+          tar czf out.tgz "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: imp-hard-shard${{ matrix.shard }}
+          path: out.tgz
+
+  learned:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      OUT: results/improvements/learned_synthetic
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install (CPU torch)
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q --no-deps -e .
+      - name: Restore IsoNet data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-isonet-v1
+          fail-on-cache-miss: true
+      - name: Restore deconvolved medium tomogram
+        uses: actions/cache/restore@v4
+        with:
+          path: data_md
+          key: zenodo-medium-deconv-v1
+          fail-on-cache-miss: true
+      - name: Train on medium-vs-medium pairs only, score all 14
+        env:
+          OMP_NUM_THREADS: "4"
+        run: |
+          python -W ignore -u scripts/learned_channel.py --low data/medium_isonet/*.mrc \
+            --high data/high_isonet/*.mrc --joint results/joint_mind_ngf_isonet/results.json \
+            --synthetic-source data_md/medium_deconv/*.mrc --steps 3000 --device cpu --out "$OUT"
+      - name: Pack
+        if: always()
+        run: tar czf out.tgz "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: imp-learned
+          path: out.tgz
+
+  report:
+    needs: [real, bench, hard, learned]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q --no-deps -e .
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: imp-*
+          path: dl
+      - name: Unpack
+        run: for f in dl/*/out.tgz; do tar xzf "$f"; done; find results/improvements -maxdepth 2 | sort
+      - name: Analyse
+        run: |
+          python scripts/compare_variants.py --out results/variants_improvements | tee results/improvements/compare.log || true
+          python scripts/depth_posterior.py --out results/improvements/depth_posterior || true
+          python scripts/depth_posterior.py --key j_pad --out results/improvements/depth_posterior_pad || true
+          python scripts/layout_analysis.py --joint results/joint_mind_ngf_isonet/results.json \
+            --peaks results/improvements/learned_synthetic/learned_synthetic_peaks.json --out results/improvements/layout || true
+          python scripts/analyse_benchmark.py --runs results/improvements/hard_bench/shard* \
+            --out results/improvements/hard_bench --figure results/improvements/hard_bench/hard_benchmark.png || true
+          python scripts/improvements_report.py --out morning_report.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: morning-report
+          path: |
+            morning_report.md
+            results/variants_improvements
+            results/improvements

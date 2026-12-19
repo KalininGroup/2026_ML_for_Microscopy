@@ -1,0 +1,148 @@
+\documentclass[10pt,twocolumn]{article}
+\usepackage[a4paper,margin=1.3cm,columnsep=0.5cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{xcolor}
+\usepackage[font=small,labelfont=bf,skip=3pt]{caption}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+
+\titleformat{\section}{\normalsize\bfseries}{\thesection}{0.5em}{}
+\titlespacing*{\section}{0pt}{4pt}{1pt}
+\setlist{nosep,leftmargin=1.0em}
+\setlength{\textfloatsep}{5pt plus 2pt minus 2pt}
+\setlength{\floatsep}{4pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{5pt plus 2pt minus 2pt}
+\setlength{\dblfloatsep}{4pt plus 2pt minus 2pt}
+\setlength{\abovedisplayskip}{2pt}
+\setlength{\belowdisplayskip}{2pt}
+\setlength{\parskip}{0pt}
+\renewcommand{\topfraction}{0.95}
+\renewcommand{\dbltopfraction}{0.95}
+\renewcommand{\textfraction}{0.05}
+
+\input{generated/numbers.tex}
+\makeatletter\newcommand{\tablerows}[1]{\@@input #1 }\makeatother
+
+\begin{document}
+\twocolumn[{%
+\begin{center}
+{\Large\bfseries Fill the Gaps: calibrated SICM inpainting and uncertainty-driven scan planning\par}
+\vspace{3pt}
+{\normalsize Challenge 1.2 submission \quad\textperiodcentered\quad ML for Microscopy Hackathon 2026\par}
+\vspace{5pt}
+\includegraphics[width=\textwidth]{figures/qualitative.pdf}
+\captionof{figure}{Inpainting on a held-out frame (crop around the cell). Interpolation streaks across large holes, and Big-LaMa alone leaves line artefacts when 75\% of rows are missing; the fusion avoids both. Error and $\sigma$ share one colour scale; measured pixels are grey. $\sigma$ is high where the error is high, and wider than the typical error by design (90\% of errors within $1.645\sigma$).}
+\label{fig:qualitative}
+\end{center}
+\vspace{3pt}
+}]
+
+\noindent\textbf{Summary.}
+On 4 held-out SICM sequences (83 images, 415 image--mask pairs; official metrics on missing pixels only), our fusion of interpolation and a fine-tuned Big-LaMa reaches \MainPSNR\,dB PSNR (interpolation \InterpPSNR), gains \MainGainMixedHoles\,dB on large holes, and gives 90\% intervals that cover \MainCoverage{} of the true values.
+Its uncertainty also decides which lines to skip in the next frame. At 50\% of rows scanned this beats a regular raster by \ScanGainFifty\,dB, and at 75\% by \ScanGainSeventyFive\,dB, in closed loop.
+
+\section{Approach}
+\begin{itemize}
+\item \textbf{Protocol.} Frozen \emph{sequence-level} split; one held-out sequence ($\dagger$) is an unseen cell and image size. \texttt{scar.py} masks are \texttt{crc32}-seeded per (image, pattern, purpose), with disjoint selection, calibration and evaluation masks. Five patterns skip 9--75\% of pixels.
+\item \textbf{Reconstruction.} A 21k-parameter CNN blends directional interpolation and a fine-tuned Big-LaMa per pixel: $\hat I = M\odot I + (1{-}M)\odot[(1{-}w)\hat I_{\text{interp}} + w\hat I_{\text{LaMa}} + \delta]$, with $|\delta|\le0.05$. Measured pixels are kept exactly. Loss: masked L1, optionally $+$ gradient $+$ log power-spectrum (``tex.'').
+\item \textbf{Uncertainty.} The pipeline is rerun 8$\times$ with 10\% of the \emph{measured} pixels hidden; $\sigma=s_p\,\mathrm{std}$. The per-pattern scale $s_p$ is fitted on calibration masks and cross-fitted, so each held-out sequence uses a scale from the other three.
+\item \textbf{Scan planner.} Before frame $t$, each row is scored by $\alpha\,\mathrm{rank}(u)+(1{-}\alpha)\,\mathrm{rank}(c)$. $u$ is the row uncertainty: rows of the last reconstruction are hidden and refilled with dropout. $c$ is the row change between frames $t{-}2$ and $t{-}1$. Every 8th row is always scanned, and the rest of the budget goes to the top-scoring rows. The loop is closed: each policy sees only its own past reconstructions. $\alpha$ was tuned on \emph{training} sequences, and $\alpha{=}1$ (uncertainty only, \ScanAlphaOne\,dB) beat $\alpha{=}0$ (change only, \ScanAlphaZero\,dB). The planner uses the L1 fusion, which is the most accurate on row gaps.
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\caption{Inpainting on 415 held-out pairs (missing pixels; best in bold). MSE $\times10^{-4}$; Dist.\ = distribution distance $\times10^{-3}$; Spec.\ = spectrum error; Grad.\ = gradient Pearson. BL = Big-LaMa. \textbf{Bold name} = main method.}
+\label{tab:overall}
+\footnotesize
+\setlength{\tabcolsep}{3.4pt}
+\begin{tabular}{lcccccc}
+\toprule
+& \multicolumn{3}{c}{Accuracy} & \multicolumn{3}{c}{Plausibility} \\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Method & PSNR$\uparrow$ & SSIM$\uparrow$ & MSE$\downarrow$ & Spec.$\downarrow$ & Dist.$\downarrow$ & Grad.$\uparrow$ \\
+\midrule
+\tablerows{generated/table_overall_rows.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Generalisation and calibration per unseen sequence: inpainting PSNR (dB); main-method coverage of the 90\% interval (ideal 0.90) and $\rho(\sigma,|e|)$; BL coverage. $\dagger$: unseen cell and image size.}
+\label{tab:sequence}
+\footnotesize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{lccccccc}
+\toprule
+& & \multicolumn{3}{c}{PSNR (dB)} & \multicolumn{2}{c}{Main uncert.} & BL \\
+\cmidrule(lr){3-5}\cmidrule(lr){6-7}\cmidrule(lr){8-8}
+Held-out seq. & $n$ & Interp. & BL & Main & cov$_{90}$ & $\rho(\sigma,|e|)$ & cov$_{90}$ \\
+\midrule
+\tablerows{generated/table_sequence_rows.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Inpainting results}
+\begin{itemize}
+\item \textbf{Fusion wins.} The L1 fusion is best on all accuracy metrics. The texture-loss fusion (main method) is second, and cuts the spectrum error by \SpectrumReduction\% for \TexturePSNRCost\,dB of PSNR. Pretraining matters: LaMa trained from scratch is 2.3\,dB below interpolation.
+\item \textbf{Gap size, not share, decides} (Fig.~\ref{fig:pattern}a). Gains over interpolation are \MainGainMixedHoles\,dB on large holes (95\% of images improved) and 0.3--0.6\,dB on thin gaps. With every 4th row scanned, only the L1 fusion beats interpolation (\FusionLOneEveryFourth{} vs.\ \InterpEveryFourth\,dB).
+\item \textbf{Calibrated on unseen cells} (Table~\ref{tab:sequence}, Fig.~\ref{fig:pattern}c). Coverage is \MainCoverageMin--\MainCoverageMax{} per pattern and $\rho=\MainUncPearson$ overall. The one miss is every-4th-row on 2020-06-04 (coverage 0.73).
+\end{itemize}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/pattern_study.pdf}
+\caption{Inpainting by skipping pattern (415 held-out pairs). (a) PSNR gain over interpolation. (b) Spectrum error: texture-trained models are the most realistic for every pattern. (c) Coverage of the main method's 90\% interval; bar = range over the 4 held-out sequences, each scored with a scale fitted on the other three.}
+\label{fig:pattern}
+\vspace{4pt}
+\includegraphics[width=\textwidth]{figures/scan_prediction.pdf}
+\caption{Next-frame scan planning in closed loop on the 4 held-out sequences (\ScanFramesPerPolicy{} planned frames per policy and budget; whole-frame metrics, so every policy is scored on the same pixels). (a) The uncertainty-driven planner gives the best PSNR at every budget, and its lead grows with the budget. (b) A regular raster keeps a higher SSIM at 25--50\%. (c) Per sequence at 50\%. (d) Frame by frame: the adaptive policy does not drift, although it plans only from its own reconstructions.}
+\label{fig:scan}
+\vspace{4pt}
+\includegraphics[width=\textwidth]{figures/scan_example.pdf}
+\caption{Frame 21 of 2020-06-04 at 50\% of rows (red = skipped; whole-frame PSNR in the titles). The uncertainty planner scans the cell densely and skips the flat background in blocks, covered only by the every-8th-row backbone. The change planner scans where the cell moved and leaves larger errors elsewhere.}
+\label{fig:scanexample}
+\end{figure*}
+
+\begin{table}[t]
+\centering
+\caption{Scan planning: whole-frame PSNR (dB) / SSIM by fraction of rows scanned (75 frames each, held-out sequences).}
+\label{tab:scan}
+\footnotesize
+\setlength{\tabcolsep}{2.4pt}
+\begin{tabular}{lcccc}
+\toprule
+Rows & Adaptive: unc. & Adaptive: change & Regular & Random \\
+\midrule
+\tablerows{generated/table_scan_rows.tex}
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/scan_diagnostics.pdf}
+\caption{(a) Choosing $\alpha$ on two \emph{training} sequences (50\% of rows): pure uncertainty ($\alpha{=}1$) is best. (b) Share of held-out frames on which the uncertainty planner beats each baseline. Against regular rows at 25\% it is a near tie.}
+\label{fig:scandiag}
+\end{figure}
+
+\section{Scan-prediction results}
+\begin{itemize}
+\item \textbf{Fewest lines for a given quality} (Fig.~\ref{fig:scan}a, Table~\ref{tab:scan}). Uncertainty-driven skipping beats a regular raster by +\ScanGainTwentyFive, +\ScanGainFifty{} and +\ScanGainSeventyFive\,dB at 25/50/75\% of rows. It wins on \ScanWinRegularFifty\% / \ScanWinRegularSeventyFive\% of frames at 50/75\% (Fig.~\ref{fig:scandiag}b). At 75\% it reaches 53.87\,dB vs.\ \ScanRegularSeventyFive\,dB.
+\item \textbf{Uncertainty beats motion.} Ranking rows by change is weaker at every budget (\ScanChangeFifty{} vs.\ \ScanAdaptiveFifty\,dB at 50\%), and was rejected by the tuning on training data (Fig.~\ref{fig:scandiag}a).
+\item \textbf{Trade-off} (Fig.~\ref{fig:scan}b, \ref{fig:scanexample}). Skipping quiet regions in blocks wins PSNR on the background, but cell structure inside a skipped block is lost. A regular raster therefore keeps a higher SSIM at 25--50\%. On the unseen cell at 50\%, the two adaptive replicas (\ScanUnseenAdaptive{} / \ScanUnseenCombined\,dB) tie with regular rows (\ScanUnseenRegular\,dB).
+\end{itemize}
+
+\section{Limitations}
+Only SICM data were available: no STEM or lattice results. The skipped fraction was swept only for whole rows (scan planner), not within each inpainting pattern. The planner runs on the L1 fusion, not on the texture-loss main method.
+
+{\footnotesize\raggedright\noindent\textbf{Reproducibility.} All numbers and plots are regenerated from \texttt{results/*/*.csv} by \texttt{paper/make\_results\_assets.py}; notebooks \texttt{01}--\texttt{11} rebuild the CSVs. Big-LaMa: Suvorov et al., WACV 2022.\par}
+
+\end{document}

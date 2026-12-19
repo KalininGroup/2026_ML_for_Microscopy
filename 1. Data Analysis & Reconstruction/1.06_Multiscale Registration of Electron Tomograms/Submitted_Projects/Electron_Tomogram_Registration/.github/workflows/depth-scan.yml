@@ -1,0 +1,55 @@
+# Depth scan (scripts/depth_scan.py): with each fitted pose held fixed, score the 3D match as a
+# function of depth alone, with and without counting the part of the box outside the medium
+# volume as no match. Scans every alternative depth solution found by other runs as well. On the
+# IsoNet, raw and deconvolved high-mag tomograms. CPU only. Starts on a push to justin that changes
+# this file or .github/depth-scan.trigger, or manually.
+name: depth-scan
+
+on:
+  push:
+    branches: [justin]
+    paths: [".github/workflows/depth-scan.yml", ".github/depth-scan.trigger"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        set: [isonet, raw, deconv]
+    env:
+      OMP_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q --no-deps -e .
+      - name: Restore data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-${{ matrix.set }}-v1
+          fail-on-cache-miss: true
+      - name: Scan
+        run: |
+          S=${{ matrix.set }}
+          python -W ignore -u scripts/depth_scan.py --low data/medium_isonet/*.mrc --high data/high_$S/*.mrc \
+            --results results/joint_mind_ngf_$S/results.json \
+            --alt results/v2_wedge_$S/results.json results/v2_multistart_$S/results.json \
+                  results/v2_wedge_multistart_$S/results.json results/joint_mind_$S/results.json \
+                  results/joint_fused_$S/results.json \
+            --out results/depth_scan_$S
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: depth-scan-${{ matrix.set }}
+          path: results/depth_scan_${{ matrix.set }}

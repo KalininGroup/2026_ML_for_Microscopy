@@ -1,0 +1,95 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage[margin=0.65in]{geometry}
+\usepackage{amsmath,amssymb,graphicx,booktabs,tabularx,microtype,xcolor}
+\usepackage[font=small,labelfont=bf,skip=3pt]{caption}
+\usepackage[hidelinks]{hyperref}
+\usepackage{fancyhdr}
+\usepackage{enumitem}
+\definecolor{darkteal}{HTML}{16484D}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3pt}
+\setlength{\headheight}{13pt}
+\setlist{nosep,leftmargin=*}
+\setlist[itemize]{label=$\bullet$}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\textcolor{darkteal}{PED Ambiguity Lab}}
+\fancyhead[R]{\small ML for Microscopy Hackathon}
+\fancyfoot[C]{\small\thepage\ of 2}
+\renewcommand{\headrulewidth}{0.4pt}
+\newcommand{\heading}[1]{\vspace{4pt}\noindent\textbf{\large\textcolor{darkteal}{#1}}\par\vspace{1pt}}
+\newcommand{\Ainv}{\text{\r{A}}^{-1}}
+\begin{document}
+\begin{center}
+{\LARGE\bfseries Evidence-Aware Discrimination of Pseudo-Symmetry\\[2pt] in Precession Electron Diffraction\par}
+\vspace{3pt}
+{\large Rogelio Salazar Ávila\par}
+\vspace{2pt}
+{\small Department of Physics and Astronomy, The University of Texas at San Antonio\par}
+{\small Machine Learning for Microscopy Hackathon \enspace$\vert$\enspace December 17, 2026}
+\end{center}
+\vspace{1pt}
+\textbf{Abstract.} Indexing ambiguity in precession electron diffraction (PED) arises when distinct crystallographic hypotheses produce nearly indistinguishable projected reciprocal lattices. We investigated 664 serial diffraction patterns of acetylsalicylic acid using geometry, subpixel localization, intensity statistics and dynamical scattering. Geometry alone did not reliably resolve the $a/c$ ambiguity. The historical workflow retained 29 conditional preferences among 155 initially ambiguous patterns, associated with 554 of 1,890 original inequivalent observations. An accompanying software prototype supports observed-only indexing, manual spot review and display enhancement. The results are conditional evidence, not independently verified indexing accuracy.
+
+\heading{1. Problem and physical motivation}
+The monoclinic aspirin cell ($P2_1/c$) has $a=11.429$~\r{A}\ and $c=11.395$~\r{A}, differing by $0.034$~\r{A}\ ($\approx0.30\%$). At calibration $0.00583\,\Ainv$/pixel, the ideal first-order in-plane reciprocal-length contrast is $0.045$ pixels (a sensitivity estimate, not a measured displacement). For a reciprocal basis $B$, orientation $R$ and projection $P$, the expected detector coordinates and competing index hypothesis are
+\begin{equation}
+ \widehat{\mathbf q} = \frac{PRB\mathbf h}{s}+\mathbf o,\qquad
+ \mathbf h_B=T\mathbf h_A,\qquad
+ T=\begin{pmatrix}0&0&1\\0&-1&0\\1&0&0\end{pmatrix}.
+\end{equation}
+Orientation refinement can absorb much of this small metric separation; a more precise centroid does not create independent diffraction information.
+
+\heading{2. Approach}
+Inspired by PED and dynamical refinement [1,2], stages 1--28 assessed four complementary approaches:
+\begin{itemize}
+ \item \textbf{Measurement and geometry:} observed-peak detection, subpixel Gaussian fitting, detector calibration, one-to-one assignment, orientation refinement and distance-graph consistency.
+ \item \textbf{Statistical features:} geometry and intensity PCA on grouped synthetic controls; experimental labels were not assumed to be known.
+ \item \textbf{Physical modeling:} kinematic structure factors followed by finite-beam dynamical PED ensembles. Since thickness and voltage metadata were incomplete, thickness was marginalized over 2--120~nm and 200~kV was assumed.
+ \item \textbf{Decision and abstention:} compare measured relative intensities under hypotheses A and B using held-out reflection groups, orientation/thickness integration and sensitivity to extraction, calibration, model and noise assumptions. No unobserved reflection was counted as a measurement.
+\end{itemize}
+For nuisance model states $u$ with weights $\pi_u$, the predictive score uses robust log-intensity scores $\ell_S,\ell_H$ on training and held-out groups:
+\begin{equation}
+ L_b(H\mid S)=\log\sum_u\pi_u e^{\ell_S(u,b)+\ell_H(u,b)}
+ -\log\sum_u\pi_u e^{\ell_S(u,b)}.
+\end{equation}
+This is comparative model evidence, not a calibrated probability of correct indexing.
+\begin{center}
+\includegraphics[height=102pt,keepaspectratio]{figures/geometry_limit.pdf}
+\captionof{figure}{Geometric sensitivity. Ideal contrast and historical median branch separation versus observed fit RMS illustrate the difficulty of discriminating the two branches by position alone.}
+\end{center}
+
+\clearpage
+\heading{3. Results and evidence boundaries}
+Geometry-only calibration and metric tests yielded no reliable new A/B preferences. Hybrid PCA outperformed geometry PCA for moderate-noise synthetic controls (94.29\% versus 56.30\%), but this did not establish experimental correctness. The strongest historical evidence arose from intensity-based dynamical modeling. Stage 28 built 126 candidate profiles, of which 110 supported all held-out directions. Of six newly screened candidates, three survived physical, partition and scramble checks; they added 84 original inequivalent observations. Of 26 previously retained choices, 19 reproduced under the new criterion, seven were inconclusive and none robustly reversed.
+\begin{center}
+\includegraphics[height=142pt,keepaspectratio]{figures/coverage.pdf}
+\captionof{figure}{Historical cumulative conditional preferences and original inequivalent-observation coverage. The total changed from 470/1,890 (24.87\%) to 554/1,890 (29.31\%) in stage 28. These are not confirmed correct HKL labels.}
+\end{center}
+\begin{center}
+\small
+\begin{tabularx}{0.95\linewidth}{@{}Xrrr@{}}
+\toprule
+ & Before stage 28 & Stage 28 increment & Historical total\\
+\midrule
+Conditional pattern preferences & 26 & 3 & 29/155\\
+Original inequivalent observations & 470 & 84 & 554/1,890\\
+\bottomrule
+\end{tabularx}
+\end{center}
+\textbf{Interpretation:} 1,336 original inequivalent observations remain outside the cumulative evidence count. No A/B labels have been independently certified; the model is approximate, and no direct comparative gain against proprietary indexing software is claimed.
+
+\heading{4. Software deliverable}
+The portable \emph{PED Ambiguity Lab} v0.1.2 accepts TIFF, ZIP or supported BLO inputs, a CIF and instrument settings. Users can exclude, restore or propose spots; additions must pass a raw-pixel fit and quality gate. Contrast and filtering modify the display only. Frame 1 manual review retained 59 active spots/36 matches and reduced positional RMS A/B from 1.272/1.298 to 1.210/1.228 pixels, but remained unresolved. The active sets differed, so lower RMS is not proof of improved accuracy.
+
+\heading{5. Next steps: learning-assisted reflection selection}
+Motivated by learning-assisted electron diffraction [3], propose a supervised CNN/U-Net heatmap to locate peaks and estimate uncertainty. Train on reviewed real peaks, confirmed background, masked uncertainty and physically simulated PED images; split by independent crystal or acquisition. Merge learned and classical proposals, fit original detector pixels and retain physical A/B decision gates. Benchmark precision, recall, localization error, false proposals and correct, wrong and unresolved decisions against the frozen baseline. Independent orientation labels from registered tilt data or standards are needed. No neural network has been trained or validated.
+
+\heading{Selected references and reproducibility}
+{\small
+{[1]} Midgley and Eggeman, \emph{IUCrJ} 2 (2015), 126--136. \href{https://doi.org/10.1107/S2052252514022283}{DOI: 10.1107/S2052252514022283}.\\
+{[2]} Palatinus et al., \emph{Acta Cryst. A} 71 (2015), 235--244. \href{https://doi.org/10.1107/S2053273315001266}{DOI: 10.1107/S2053273315001266}.\\
+{[3]} Munshi et al., \emph{npj Comput. Mater.} 8 (2022). \href{https://doi.org/10.1038/s41524-022-00939-9}{DOI: 10.1038/s41524-022-00939-9}.\\
+\textbf{Code:} v0.1.2 source, README, historical steps through 28 and synthetic test fixtures accompany the submission. The extended technical report is a separate document. Experimental raw images and the original CIF are not redistributed in the submission-code archive.
+}
+\end{document}

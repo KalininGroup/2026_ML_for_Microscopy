@@ -1,0 +1,66 @@
+# Low <-> medium registration (secondary goal): fetch the low-mag IsoNet tomogram, then run the
+# full free alignment (all in-plane angles) of the medium-mag tomogram into it. CPU only.
+# Starts on a push that changes this file or .github/low-medium.trigger.
+name: low-medium
+
+on:
+  push:
+    branches: [multiscale-registration]
+    paths: [".github/workflows/low-medium.yml", ".github/low-medium.trigger"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  low-medium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      OUT: results/free_medium_to_low
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q --no-deps -e .
+      - name: Restore data cache
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-low-medium-v1
+      - name: Fetch low- and medium-mag tomograms from Zenodo (stops early; 40 GB read limit)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          command -v zstd || sudo apt-get install -y -qq zstd
+          python scripts/fetch_zenodo.py --sets low_isonet medium_isonet --out data --max-gb 40
+      - name: Save data cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: data
+          key: zenodo-low-medium-v1
+      - name: Inventory
+        run: |
+          python - <<'PY'
+          import glob, mrcfile
+          for p in sorted(glob.glob("data/*/*.mrc")):
+              with mrcfile.mmap(p, permissive=True) as m:
+                  v = m.voxel_size
+                  print(p, m.data.shape, m.data.dtype, "voxel xyz", (float(v.x), float(v.y), float(v.z)))
+          PY
+      - name: Free alignment, medium into low (all angles, 2 degree steps)
+        run: |
+          cd scripts
+          python -u run_alignment.py --low ../data/low_isonet/*.mrc --high "../data/medium_isonet/*.mrc" \
+            --out "../$OUT" --restarts 4 --angle-step 2 2>&1 | grep -v -i -e deprecat -e "ret = object" -e "Instead of"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: low-medium
+          path: ${{ env.OUT }}

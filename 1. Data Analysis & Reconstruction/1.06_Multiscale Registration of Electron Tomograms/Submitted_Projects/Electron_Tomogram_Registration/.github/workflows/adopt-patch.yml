@@ -1,0 +1,236 @@
+# Adopting patch-robust NCC as the final pipeline (results/joint_final_* = run 50077335503 patch runs):
+# learned check on the new final placements (IsoNet, raw, deconvolved) and on its benchmark
+# (results/depth_ideas/patch_bench, half-image models as in learned-check.yml), the harder benchmark
+# with the final pipeline, and the chain into the low-mag frame. Starts on a push to justin that
+# changes .github/adopt-patch.trigger, or manually.
+name: adopt-patch
+
+on:
+  push:
+    branches: [justin]
+    paths: [".github/adopt-patch.trigger"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  OMP_NUM_THREADS: "4"
+
+jobs:
+  real:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        set: [isonet, raw, deconv]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install (CPU torch)
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q --no-deps -e .
+      - name: Restore high-mag data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-${{ matrix.set }}-v1
+          fail-on-cache-miss: true
+      - name: Learned check
+        run: |
+          python -W ignore -u scripts/learned_check.py --low data/medium_isonet/*.mrc \
+            --results results/joint_final_${{ matrix.set }}/results.json \
+            --high "data/high_${{ matrix.set }}/*.mrc" \
+            --model results/improvements/learned_synthetic/learned_synthetic.pt \
+            --out out/learned_check/${{ matrix.set }}.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ap-lc-real-${{ matrix.set }}
+          path: out/learned_check
+
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install (CPU torch)
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q --no-deps -e .
+      - name: Restore IsoNet data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-isonet-v1
+          fail-on-cache-miss: true
+      - name: Restore deconvolved medium tomogram
+        uses: actions/cache/restore@v4
+        with:
+          path: data_md
+          key: zenodo-medium-deconv-v1
+          fail-on-cache-miss: true
+      - name: Make this shard's benchmark tomograms (same seed as benchmark.yml)
+        run: |
+          python -W ignore -u scripts/make_benchmark.py --source data_md/medium_deconv/*.mrc \
+            --target data/medium_isonet/*.mrc --high-real "data/high_isonet/*.mrc" \
+            --free-results results/v5_free_isonet/results.json --out bench \
+            --shard ${{ matrix.shard }} --nshards 4
+      - name: Assign each tomogram the model that never saw its region
+        run: |
+          python - <<'PY'
+          import json, glob, os
+          import numpy as np
+          truth = json.load(open(glob.glob("bench/truth_shard*.json")[0]))
+          full = os.path.abspath("results/improvements/learned_synthetic/learned_synthetic.pt")
+          left = os.path.abspath("results/learned_fusion_models/left/learned_synthetic.pt")
+          right = os.path.abspath("results/learned_fusion_models/right/learned_synthetic.pt")
+          with open("assign.tsv", "w") as f:
+              for p in sorted(glob.glob("bench/tomograms/*.mrc")):
+                  name = os.path.basename(p)[:-4]
+                  if name in truth:
+                      x = (np.asarray(truth[name]["matrix"]) @ np.array([33.5, 275.5, 275.5, 1.0]))[2]
+                      m = right if x < 561 else left
+                  else:
+                      m = full
+                  f.write(f"{os.path.abspath(p)}\t{m}\n")
+          PY
+      - name: Learned check
+        run: |
+          python -W ignore -u scripts/learned_check.py --low data/medium_isonet/*.mrc \
+            --results results/depth_ideas/patch_bench/shard${{ matrix.shard }}/results.json \
+            --high "bench/tomograms/*.mrc" --assign assign.tsv \
+            --out out/learned_check/bench_shard${{ matrix.shard }}.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ap-lc-bench-shard${{ matrix.shard }}
+          path: out/learned_check
+
+  hard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      OUT: results/hard_bench_final/shard${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q --no-deps -e .
+      - name: Restore IsoNet data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-isonet-v1
+          fail-on-cache-miss: true
+      - name: Restore deconvolved medium tomogram
+        uses: actions/cache/restore@v4
+        with:
+          path: data_md
+          key: zenodo-medium-deconv-v1
+          fail-on-cache-miss: true
+      - name: Make the harder benchmark (distortion 3 px, dose 1.5, depth 0-12)
+        run: |
+          python -W ignore -u scripts/make_benchmark.py --source data_md/medium_deconv/*.mrc \
+            --target data/medium_isonet/*.mrc --high-real "data/high_isonet/*.mrc" \
+            --free-results results/v5_free_isonet/results.json --out bench \
+            --distort 3 --dose 1.5 --z-range 0 12 --seed 2 --prefix hard --no-null \
+            --shard ${{ matrix.shard }} --nshards 4
+          mkdir -p "$OUT" && cp bench/*.json "$OUT/"
+      - name: Joint fit, final pipeline (patch-robust NCC) (4 parallel processes)
+        run: |
+          cd scripts
+          mapfile -t HIGH < <(ls ../bench/tomograms/*.mrc)
+          LOW=$(ls ../data/medium_isonet/*.mrc)
+          pids=()
+          for i in 0 1 2 3; do
+            part=()
+            for j in "${!HIGH[@]}"; do (( j % 4 == i )) && part+=("${HIGH[$j]}"); done
+            [ ${#part[@]} -eq 0 ] && continue
+            python -u run_joint_fit.py --low "$LOW" --high "${part[@]}" \
+              --free-results ../results/v5_free_isonet/results.json \
+              --reference ../bench/truth_shard${{ matrix.shard }}.json \
+              --evidence fused --slab 0 50 --restarts 4 --no-plots --no-learned-check \
+              --out "../$OUT/part$i" > "../part$i.log" 2>&1 &
+            pids+=($!)
+          done
+          status=0
+          for p in "${pids[@]}"; do wait "$p" || status=1; done
+          for i in 0 1 2 3; do echo "---- part$i"; grep -v -i -e deprecat -e "ret = object" -e "Instead of" "../part$i.log" | tail -25; done
+          exit $status
+      - name: Merge parts and pack
+        if: always()
+        run: |
+          python scripts/merge_joint_parts.py "$OUT" || true
+          mkdir -p "$OUT/logs" && cp part*.log "$OUT/logs/" || true
+          tar czf out.tgz "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ap-hard-shard${{ matrix.shard }}
+          path: out.tgz
+
+  chain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      OUT: results/low_frame
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy requests
+          pip install -q --no-deps -e .
+      - name: Restore low- and medium-mag data
+        id: lowcache
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-low-medium-v1
+      - name: Fetch low-mag tomogram if the cache is gone
+        if: steps.lowcache.outputs.cache-hit != 'true'
+        run: |
+          command -v zstd || sudo apt-get install -y -qq zstd
+          python scripts/fetch_zenodo.py --sets low_isonet medium_isonet --out data --max-gb 40
+      - name: Restore high-mag data (separate folder)
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-isonet-v1
+          fail-on-cache-miss: true
+      - name: Chain the final fit into the low-mag frame
+        run: |
+          python -W ignore -u scripts/chain_to_low.py --low data/low_isonet/*.mrc --medium data/medium_isonet/*.mrc \
+            --high "data/high_isonet/*.mrc" --m2l results/free_medium_to_low/results.json \
+            --h2m results/joint_final_isonet/results.json --out "$OUT"
+          du -sh "$OUT"/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: low-frame-small
+          path: |
+            ${{ env.OUT }}/mosaic_preview.png
+            ${{ env.OUT }}/transforms_low_frame.json

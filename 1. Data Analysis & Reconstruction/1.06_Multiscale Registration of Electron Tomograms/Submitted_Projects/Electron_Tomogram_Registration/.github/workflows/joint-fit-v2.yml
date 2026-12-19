@@ -1,0 +1,94 @@
+# Wedge-aware 3D scoring and the multistart optimiser, compared with the current final pipeline
+# (MIND + NGF, results/joint_mind_ngf_*). Every variant runs on the real IsoNet, raw and
+# deconvolved high-mag tomograms (cross-reconstruction agreement) and on the 24 synthetic
+# tomograms with known pose from make_benchmark.py (true error). CPU only. Starts on a push to
+# justin that changes this file or .github/joint-fit-v2.trigger, or manually.
+name: joint-fit-v2
+
+on:
+  push:
+    branches: [justin]
+    paths: [".github/workflows/joint-fit-v2.yml", ".github/joint-fit-v2.trigger"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [wedge, multistart, wedge_multistart]
+        set: [isonet, raw, deconv, bench]
+    env:
+      OUT: results/v2_${{ matrix.variant }}_${{ matrix.set }}
+      FLAGS: >-
+        ${{ contains(matrix.variant, 'wedge') && '--wedge-tilt 55' || '' }}
+        ${{ contains(matrix.variant, 'multistart') && '--optimizer multistart --starts 6' || '' }}
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q --no-deps -e .
+      - name: Restore high-mag data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-${{ matrix.set == 'bench' && 'isonet' || matrix.set }}-v1
+          fail-on-cache-miss: true
+      - name: Restore deconvolved medium tomogram (benchmark only)
+        if: matrix.set == 'bench'
+        uses: actions/cache/restore@v4
+        with:
+          path: data_md
+          key: zenodo-medium-deconv-v1
+          fail-on-cache-miss: true
+      - name: Make the synthetic tomograms (same seed as the benchmark run)
+        if: matrix.set == 'bench'
+        run: |
+          python -W ignore -u scripts/make_benchmark.py --source data_md/medium_deconv/*.mrc \
+            --target data/medium_isonet/*.mrc --high-real "data/high_isonet/*.mrc" \
+            --free-results results/v5_free_isonet/results.json --out bench --no-null
+          mkdir -p "$OUT" && cp bench/*.json "$OUT/"
+      - name: Joint fit (4 parallel processes)
+        run: |
+          cd scripts
+          if [ "${{ matrix.set }}" = bench ]; then
+            mapfile -t HIGH < <(ls ../bench/tomograms/*.mrc); REF=../bench/truth_shard0.json
+          else
+            mapfile -t HIGH < <(ls ../data/high_${{ matrix.set }}/*.mrc); REF=../results/joint_mind_ngf_isonet/results.json
+          fi
+          LOW=$(ls ../data/medium_isonet/*.mrc)
+          echo "flags: $FLAGS"
+          pids=()
+          for i in 0 1 2 3; do
+            part=()
+            for j in "${!HIGH[@]}"; do (( j % 4 == i )) && part+=("${HIGH[$j]}"); done
+            python -u run_joint_fit.py --low "$LOW" --high "${part[@]}" \
+              --free-results ../results/v5_free_isonet/results.json --reference "$REF" \
+              --evidence fused --slab 0 50 --restarts 4 --no-plots $FLAGS \
+              --out "../$OUT/part$i" > "../part$i.log" 2>&1 &
+            pids+=($!)
+          done
+          status=0
+          for p in "${pids[@]}"; do wait "$p" || status=1; done
+          for i in 0 1 2 3; do echo "---- part$i"; grep -v -i -e deprecat -e "ret = object" -e "Instead of" "../part$i.log" | tail -25; done
+          exit $status
+      - name: Merge parts
+        run: python scripts/merge_joint_parts.py "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v2-${{ matrix.variant }}-${{ matrix.set }}
+          path: |
+            ${{ env.OUT }}
+            part*.log

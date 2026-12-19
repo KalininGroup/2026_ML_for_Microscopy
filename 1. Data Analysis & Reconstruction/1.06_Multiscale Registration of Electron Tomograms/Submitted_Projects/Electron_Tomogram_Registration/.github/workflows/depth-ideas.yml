@@ -1,0 +1,350 @@
+# Depth-bottleneck variants (all CPU), each on top of the final pipeline, on the IsoNet, raw and
+# deconvolved high-mag tomograms and on the full benchmark (24 synthetic + 28 null, same seed as
+# benchmark.yml):
+#   slab      --channels intensity membrane mind slab   multi-slab 2.5D evidence
+#   physics   --spectral-match                          fitted medium transfer (blur + missing wedge)
+#   mind3d    --mind3d-weight 0.33                       3D MIND term in the 3D objective
+#   specimen  --specimen                                 specimen must land on specimen
+#   patch     --patch-ncc                                patch-robust NCC
+# plus joint registration across reconstructions (IsoNet + raw + deconvolved scored together),
+# a depth scan of the final placements (two-peak test), a listing of what the Zenodo archives
+# hold (tilt series?), and a report job applying the adoption rule fixed before the runs.
+# Labels use the three tests only (--no-learned-check), like the baseline rows they are compared
+# with; the learned check never changed a final label. Starts on a push to justin that changes
+# .github/depth-ideas.trigger, or manually.
+name: depth-ideas
+
+on:
+  push:
+    branches: [justin]
+    paths: [".github/depth-ideas.trigger"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  OMP_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"
+
+jobs:
+  real:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [slab, physics, mind3d, specimen, patch]
+        set: [isonet, raw, deconv]
+    env:
+      OUT: results/depth_ideas/${{ matrix.variant }}_${{ matrix.set }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q --no-deps -e .
+      - name: Restore high-mag data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-${{ matrix.set }}-v1
+          fail-on-cache-miss: true
+      - name: Joint fit (4 parallel processes)
+        run: |
+          case "${{ matrix.variant }}" in
+            slab) FLAG="--channels intensity membrane mind slab" ;;
+            physics) FLAG="--spectral-match" ;;
+            mind3d) FLAG="--mind3d-weight 0.33" ;;
+            specimen) FLAG="--specimen" ;;
+            patch) FLAG="--patch-ncc" ;;
+          esac
+          cd scripts
+          mapfile -t HIGH < <(ls ../data/high_${{ matrix.set }}/*.mrc)
+          LOW=$(ls ../data/medium_isonet/*.mrc)
+          pids=()
+          for i in 0 1 2 3; do
+            part=()
+            for j in "${!HIGH[@]}"; do (( j % 4 == i )) && part+=("${HIGH[$j]}"); done
+            python -u run_joint_fit.py --low "$LOW" --high "${part[@]}" \
+              --free-results ../results/v5_free_isonet/results.json \
+              --reference ../results/joint_final_isonet/results.json \
+              --evidence fused --slab 0 50 --restarts 4 --no-plots --no-learned-check $FLAG \
+              --out "../$OUT/part$i" > "../part$i.log" 2>&1 &
+            pids+=($!)
+          done
+          status=0
+          for p in "${pids[@]}"; do wait "$p" || status=1; done
+          for i in 0 1 2 3; do echo "---- part$i"; grep -v -i -e deprecat -e "ret = object" -e "Instead of" "../part$i.log" | tail -25; done
+          exit $status
+      - name: Merge parts and pack
+        if: always()
+        run: |
+          python scripts/merge_joint_parts.py "$OUT" || true
+          mkdir -p "$OUT/logs" && cp part*.log "$OUT/logs/" || true
+          tar czf out.tgz "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: di-${{ matrix.variant }}-${{ matrix.set }}
+          path: out.tgz
+
+  jointrec:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    env:
+      OUT: results/depth_ideas/jointrec_isonet
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q --no-deps -e .
+      - name: Restore IsoNet data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-isonet-v1
+          fail-on-cache-miss: true
+      - name: Restore raw data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-raw-v1
+          fail-on-cache-miss: true
+      - name: Restore deconvolved data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-deconv-v1
+          fail-on-cache-miss: true
+      - name: Joint fit over three reconstructions (4 parallel processes)
+        run: |
+          ls data; df -h . | tail -1; free -g | head -2
+          cd scripts
+          mapfile -t HIGH < <(ls ../data/high_isonet/*.mrc)
+          LOW=$(ls ../data/medium_isonet/*.mrc)
+          pids=()
+          for i in 0 1 2 3; do
+            part=()
+            for j in "${!HIGH[@]}"; do (( j % 4 == i )) && part+=("${HIGH[$j]}"); done
+            python -u run_joint_fit.py --low "$LOW" --high "${part[@]}" \
+              --free-results ../results/v5_free_isonet/results.json \
+              --reference ../results/joint_final_isonet/results.json \
+              --evidence fused --slab 0 50 --restarts 4 --no-plots --no-learned-check \
+              --joint-high-dirs ../data/high_raw ../data/high_deconv \
+              --out "../$OUT/part$i" > "../part$i.log" 2>&1 &
+            pids+=($!)
+          done
+          status=0
+          for p in "${pids[@]}"; do wait "$p" || status=1; done
+          for i in 0 1 2 3; do echo "---- part$i"; grep -v -i -e deprecat -e "ret = object" -e "Instead of" "../part$i.log" | tail -25; done
+          exit $status
+      - name: Merge parts and pack
+        if: always()
+        run: |
+          python scripts/merge_joint_parts.py "$OUT" || true
+          mkdir -p "$OUT/logs" && cp part*.log "$OUT/logs/" || true
+          tar czf out.tgz "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: di-jointrec
+          path: out.tgz
+
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [slab, physics, mind3d, specimen, patch]
+        shard: [0, 1, 2, 3]
+    env:
+      OUT: results/depth_ideas/${{ matrix.variant }}_bench/shard${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q --no-deps -e .
+      - name: Restore IsoNet data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-isonet-v1
+          fail-on-cache-miss: true
+      - name: Restore deconvolved medium tomogram
+        uses: actions/cache/restore@v4
+        with:
+          path: data_md
+          key: zenodo-medium-deconv-v1
+          fail-on-cache-miss: true
+      - name: Make this shard's benchmark tomograms (same seed as benchmark.yml)
+        run: |
+          python -W ignore -u scripts/make_benchmark.py --source data_md/medium_deconv/*.mrc \
+            --target data/medium_isonet/*.mrc --high-real "data/high_isonet/*.mrc" \
+            --free-results results/v5_free_isonet/results.json --out bench \
+            --shard ${{ matrix.shard }} --nshards 4
+          mkdir -p "$OUT" && cp bench/*.json "$OUT/"
+      - name: Joint fit (4 parallel processes)
+        run: |
+          case "${{ matrix.variant }}" in
+            slab) FLAG="--channels intensity membrane mind slab" ;;
+            physics) FLAG="--spectral-match" ;;
+            mind3d) FLAG="--mind3d-weight 0.33" ;;
+            specimen) FLAG="--specimen" ;;
+            patch) FLAG="--patch-ncc" ;;
+          esac
+          cd scripts
+          mapfile -t HIGH < <(ls ../bench/tomograms/*.mrc)
+          LOW=$(ls ../data/medium_isonet/*.mrc)
+          pids=()
+          for i in 0 1 2 3; do
+            part=()
+            for j in "${!HIGH[@]}"; do (( j % 4 == i )) && part+=("${HIGH[$j]}"); done
+            [ ${#part[@]} -eq 0 ] && continue
+            python -u run_joint_fit.py --low "$LOW" --high "${part[@]}" \
+              --free-results ../results/v5_free_isonet/results.json \
+              --reference ../bench/truth_shard${{ matrix.shard }}.json \
+              --evidence fused --slab 0 50 --restarts 4 --no-plots --no-learned-check $FLAG \
+              --out "../$OUT/part$i" > "../part$i.log" 2>&1 &
+            pids+=($!)
+          done
+          status=0
+          for p in "${pids[@]}"; do wait "$p" || status=1; done
+          for i in 0 1 2 3; do echo "---- part$i"; grep -v -i -e deprecat -e "ret = object" -e "Instead of" "../part$i.log" | tail -25; done
+          exit $status
+      - name: Merge parts and pack
+        if: always()
+        run: |
+          python scripts/merge_joint_parts.py "$OUT" || true
+          mkdir -p "$OUT/logs" && cp part*.log "$OUT/logs/" || true
+          tar czf out.tgz "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: di-${{ matrix.variant }}-bench${{ matrix.shard }}
+          path: out.tgz
+
+  depthscan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        set: [isonet, raw, deconv]
+    env:
+      OMP_NUM_THREADS: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q --no-deps -e .
+      - name: Restore data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-${{ matrix.set }}-v1
+          fail-on-cache-miss: true
+      - name: Depth scan of the final placements
+        run: |
+          S=${{ matrix.set }}
+          python -W ignore -u scripts/depth_scan.py --low data/medium_isonet/*.mrc --high data/high_$S/*.mrc \
+            --results results/joint_final_$S/results.json --out results/depth_scan_final_$S
+          tar czf out.tgz results/depth_scan_final_$S
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: di-depthscan-${{ matrix.set }}
+          path: out.tgz
+
+  listing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        archive: [MediumMag, HighMag, LowMag]
+    steps:
+      - name: List the archive (streamed, nothing stored)
+        run: |
+          case "${{ matrix.archive }}" in
+            MediumMag) REC=24981332 ;;
+            HighMag) REC=24986409 ;;
+            LowMag) REC=24980867 ;;
+          esac
+          F=20261103_VC001_TS_IsonetProcessed_NJ_G04_L15_${{ matrix.archive }}.tar.zst
+          mkdir -p listing
+          curl -fsSL --retry 5 -A curl/8 "https://zenodo.org/records/$REC/files/$F?download=1" | zstd -dc | \
+            python3 -c "import sys, tarfile
+          tf = tarfile.open(fileobj=sys.stdin.buffer, mode='r|')
+          for m in tf:
+              print(f'{m.name}\t{m.size}', flush=True)" > listing/${{ matrix.archive }}.txt
+          wc -l listing/*.txt; grep -i -E '\.(st|tlt|xf|mdoc|ali|rawtlt|xml|tomostar)\b|tiltstack|tiltseries/[^/]*\.mrc' listing/*.txt | head -80 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: di-listing-${{ matrix.archive }}
+          path: listing
+
+  report:
+    needs: [real, jointrec, bench, depthscan, listing]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q --no-deps -e .
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: di-*
+          path: dl
+      - name: Unpack
+        run: |
+          for f in dl/*/out.tgz; do tar xzf "$f"; done
+          mkdir -p listing && cp dl/di-listing-*/*.txt listing/ 2>/dev/null || true
+          find results/depth_ideas results/depth_scan_final_* -maxdepth 2 | sort; ls -la listing
+      - name: Analyse
+        run: |
+          python scripts/compare_variants.py --out results/variants_depth --only "final: + partial outside 0.5" \
+            "+ multi-slab 2.5D" "+ physics transfer" "+ 3D MIND" "+ specimen mask" "+ patch-robust NCC" \
+            | tee results/depth_ideas/compare.log || true
+          python scripts/improvements_report.py --variants-dir results/variants_depth --only-variants \
+            --baseline "final: + partial outside 0.5" --title "Depth-bottleneck variants" --out depth_report.md || true
+          for s in isonet raw deconv; do rm -rf results/depth_scan_$s; cp -r results/depth_scan_final_$s results/depth_scan_$s || true; done
+          python scripts/depth_posterior.py --key j_pad --out results/depth_ideas/depth_posterior || true
+          python scripts/depth_ideas_report.py --out results/depth_ideas/extra.md || true
+          { echo; echo "## Depth posterior of the final placements (two-peak test)"; echo;
+            cat results/depth_ideas/depth_posterior/summary.md 2>/dev/null || echo "_missing_"; echo;
+            cat results/depth_ideas/extra.md 2>/dev/null; } >> depth_report.md
+          cat depth_report.md
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: depth-report
+          path: |
+            depth_report.md
+            results/variants_depth
+            results/depth_ideas
+            results/depth_scan_final_*
+            listing

@@ -1,0 +1,65 @@
+# Learned evidence channel (self-taught features): leave-one-out over the reliable tomograms,
+# then a final model scored on all 14. CPU only. Starts on a push that changes this file or
+# .github/learned-channel.trigger. Data from Zenodo, shared cache with joint-fit.yml.
+name: learned-channel
+
+on:
+  push:
+    branches: [multiscale-registration]
+    paths: [".github/workflows/learned-channel.yml", ".github/learned-channel.trigger"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  learned-channel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      OUT: results/learned_channel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install (CPU torch)
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q --no-deps -e .
+      - name: Restore data cache
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-isonet-v1
+      - name: Fetch tomograms from Zenodo (stops early, ~30 min)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          command -v zstd || sudo apt-get install -y -qq zstd
+          python scripts/fetch_zenodo.py --sets medium_isonet high_isonet --out data
+      - name: Save data cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: data
+          key: zenodo-isonet-v1
+      - name: Smoke test (1 fold, 20 steps)
+        run: |
+          python scripts/learned_channel.py --low data/medium_isonet/*.mrc --high "data/high_isonet/*.mrc" \
+            --joint results/joint_isonet/results.json --out smoke --steps 20 --folds 1 --no-final 2>&1 \
+            | grep -v -i -e deprecat -e "ret = object" -e "Instead of"
+      - name: Leave-one-out + final model (2000 steps each)
+        run: |
+          python -u scripts/learned_channel.py --low data/medium_isonet/*.mrc --high "data/high_isonet/*.mrc" \
+            --joint results/joint_isonet/results.json --out "$OUT" --steps 2000 2>&1 \
+            | grep -v -i -e deprecat -e "ret = object" -e "Instead of" | tee learned.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: learned-channel
+          path: |
+            ${{ env.OUT }}
+            learned.log

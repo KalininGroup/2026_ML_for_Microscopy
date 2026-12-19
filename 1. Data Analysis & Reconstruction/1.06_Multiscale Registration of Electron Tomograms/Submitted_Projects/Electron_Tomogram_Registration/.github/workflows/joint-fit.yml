@@ -1,0 +1,96 @@
+# Joint fit of all 14 high-mag IsoNet tomograms to the medium-mag tomogram, on a GitHub runner (CPU).
+# Starts on a push to multiscale-registration that changes this file or .github/joint-fit.trigger
+# (edit the trigger file to rerun), or manually once the workflow is on the default branch.
+# Data comes straight from Zenodo (public, no credentials) and is cached for later runs.
+name: joint-fit
+
+on:
+  push:
+    branches: [multiscale-registration]
+    paths: [".github/workflows/joint-fit.yml", ".github/joint-fit.trigger"]
+  workflow_dispatch:
+    inputs:
+      evidence:
+        description: "how to choose the position: fused (2D evidence) or intensity (3D NCC of candidates)"
+        default: fused
+        type: choice
+        options: [fused, intensity]
+      restarts:
+        description: "perturbed restarts for the stability estimate"
+        default: "4"
+
+permissions:
+  contents: read
+
+jobs:
+  joint-fit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      OUT: results/joint_${{ inputs.evidence || 'fused' }}_isonet
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q --no-deps -e .
+
+      - name: Restore data cache
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-isonet-v1
+
+      - name: Fetch tomograms from Zenodo (stops early, ~30 min)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          command -v zstd || sudo apt-get install -y -qq zstd
+          python scripts/fetch_zenodo.py --sets medium_isonet high_isonet --out data
+          du -sh data/*
+
+      - name: Save data cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: data
+          key: zenodo-isonet-v1
+
+      - name: Joint fit (4 parallel processes)
+        run: |
+          cd scripts
+          mapfile -t HIGH < <(ls ../data/high_isonet/*.mrc)
+          LOW=$(ls ../data/medium_isonet/*.mrc)
+          pids=()
+          for i in 0 1 2 3; do
+            part=()
+            for j in "${!HIGH[@]}"; do (( j % 4 == i )) && part+=("${HIGH[$j]}"); done
+            python -u run_joint_fit.py --low "$LOW" --high "${part[@]}" \
+              --free-results ../results/v5_free_isonet/results.json \
+              --reference ../results/joint_isonet/results.json \
+              --evidence "${{ inputs.evidence || 'fused' }}" --slab 0 50 \
+              --restarts "${{ inputs.restarts || '4' }}" --out "../$OUT/part$i" > "../part$i.log" 2>&1 &
+            pids+=($!)
+          done
+          status=0
+          for p in "${pids[@]}"; do wait "$p" || status=1; done
+          for i in 0 1 2 3; do echo "---- part$i"; grep -v -i -e deprecat -e "ret = object" -e "Instead of" "../part$i.log" | tail -40; done
+          exit $status
+
+      - name: Merge parts
+        run: python scripts/merge_joint_parts.py "$OUT"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: joint-fit-${{ inputs.evidence || 'fused' }}
+          path: |
+            ${{ env.OUT }}
+            part*.log

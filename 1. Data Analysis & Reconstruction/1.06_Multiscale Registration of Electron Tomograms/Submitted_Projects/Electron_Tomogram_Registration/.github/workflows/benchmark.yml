@@ -1,0 +1,169 @@
+# Ground-truth benchmark and null test for the high -> medium joint fit, and the export of
+# the medium- and high-mag tomograms into the low-mag frame. CPU only. Starts on a push to
+# justin that changes this file or .github/benchmark.trigger, or manually.
+#   bench:     synthetic high-mag tomograms cut from the deconvolved medium tomogram at known
+#              poses (3 difficulty levels x 8), plus 28 null tomograms (real ones mirrored or
+#              rotated 90 deg); the final joint fit (MIND + NGF) against the IsoNet medium tomogram
+#   low-frame: medium -> low and chained high -> low volumes, mosaic and preview
+name: benchmark
+
+on:
+  push:
+    branches: [justin]
+    paths: [".github/workflows/benchmark.yml", ".github/benchmark.trigger"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fetch-medium-deconv:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Restore cache
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: data_md
+          key: zenodo-medium-deconv-v1
+          lookup-only: true
+      - name: Fetch the deconvolved medium-mag tomogram (stops early)
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          pip install -q requests numpy
+          command -v zstd || sudo apt-get install -y -qq zstd
+          python scripts/fetch_zenodo.py --sets medium_deconv --out data_md --max-gb 26
+          du -sh data_md/*
+      - name: Save cache
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: data_md
+          key: zenodo-medium-deconv-v1
+
+  bench:
+    needs: fetch-medium-deconv
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    env:
+      OUT: results/benchmark/shard${{ matrix.shard }}
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy
+          pip install -q --no-deps -e .
+      - name: Restore IsoNet data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-isonet-v1
+          fail-on-cache-miss: true
+      - name: Restore deconvolved medium tomogram
+        uses: actions/cache/restore@v4
+        with:
+          path: data_md
+          key: zenodo-medium-deconv-v1
+          fail-on-cache-miss: true
+      - name: Make this shard's benchmark tomograms
+        run: |
+          python -W ignore -u scripts/make_benchmark.py --source data_md/medium_deconv/*.mrc \
+            --target data/medium_isonet/*.mrc --high-real "data/high_isonet/*.mrc" \
+            --free-results results/v5_free_isonet/results.json --out bench \
+            --shard ${{ matrix.shard }} --nshards 4
+          mkdir -p "$OUT" && cp bench/*.json "$OUT/"
+      - name: Joint fit, final settings (4 parallel processes)
+        run: |
+          cd scripts
+          mapfile -t HIGH < <(ls ../bench/tomograms/*.mrc)
+          LOW=$(ls ../data/medium_isonet/*.mrc)
+          pids=()
+          for i in 0 1 2 3; do
+            part=()
+            for j in "${!HIGH[@]}"; do (( j % 4 == i )) && part+=("${HIGH[$j]}"); done
+            [ ${#part[@]} -eq 0 ] && continue
+            python -u run_joint_fit.py --low "$LOW" --high "${part[@]}" \
+              --free-results ../results/v5_free_isonet/results.json \
+              --reference ../bench/truth_shard${{ matrix.shard }}.json \
+              --evidence fused --slab 0 50 --restarts 4 --no-plots \
+              --out "../$OUT/part$i" > "../part$i.log" 2>&1 &
+            pids+=($!)
+          done
+          status=0
+          for p in "${pids[@]}"; do wait "$p" || status=1; done
+          for i in 0 1 2 3; do echo "---- part$i"; grep -v -i -e deprecat -e "ret = object" -e "Instead of" "../part$i.log" | tail -25; done
+          exit $status
+      - name: Merge parts
+        run: python scripts/merge_joint_parts.py "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: benchmark-shard${{ matrix.shard }}
+          path: |
+            ${{ env.OUT }}
+            part*.log
+
+  low-frame:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    env:
+      OUT: results/low_frame
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -q mrcfile numpy mdocfile pandas matplotlib scikit-image scipy requests
+          pip install -q --no-deps -e .
+      - name: Restore low- and medium-mag data
+        id: lowcache
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-low-medium-v1
+      - name: Fetch low-mag tomogram if the cache is gone
+        if: steps.lowcache.outputs.cache-hit != 'true'
+        run: |
+          command -v zstd || sudo apt-get install -y -qq zstd
+          python scripts/fetch_zenodo.py --sets low_isonet medium_isonet --out data --max-gb 40
+      - name: Save low- and medium-mag data for later runs on this branch
+        if: steps.lowcache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: data
+          key: zenodo-low-medium-v1
+      - name: Restore high-mag data (separate folder)
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: zenodo-isonet-v1
+          fail-on-cache-miss: true
+      - name: Inventory
+        run: ls -la data/*/ && df -h .
+      - name: Chain into the low-mag frame
+        run: |
+          python -W ignore -u scripts/chain_to_low.py --low data/low_isonet/*.mrc --medium data/medium_isonet/*.mrc \
+            --high "data/high_isonet/*.mrc" --m2l results/free_medium_to_low/results.json \
+            --h2m results/joint_mind_ngf_isonet/results.json --out "$OUT"
+          du -sh "$OUT"/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: low-frame
+          path: ${{ env.OUT }}
