@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>DriftTwin: project summary</title>
+<style>
+@page{size:Letter;margin:0.5in 0.55in}
+*{box-sizing:border-box}
+body{font:8.7pt/1.32 "Helvetica Neue",Helvetica,Arial,sans-serif;color:#15171a;margin:0}
+h1{font-size:18pt;margin:0;line-height:1.1}
+.sub{color:#5a6068;font-size:9.3pt;margin:3px 0 7px}
+.bar{height:4px;background:#c8371e;margin:0 0 7px}
+h2{font-size:10pt;margin:6px 0 2px;color:#c8371e;break-after:avoid}
+p{margin:0 0 5px}
+ul{margin:0 0 4px;padding-left:13px}li{margin-bottom:1px}
+table{border-collapse:collapse;width:100%;font-size:8.5pt;margin:3px 0 6px}
+th,td{border-bottom:1px solid #e3e5e8;padding:2.2px 5px;text-align:left;vertical-align:top}
+th{color:#5a6068;font-weight:600}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.me td{font-weight:700}
+.answer{background:#f5f4f2;border-left:4px solid #c8371e;padding:6px 10px;margin:3px 0 6px}
+.answer p{margin:0 0 3px}
+figure{margin:3px 0 6px;break-inside:avoid}figure img{width:100%;display:block}
+figcaption{font-size:8pt;color:#5a6068;margin-top:2px}
+.cols{column-count:2;column-gap:18px}
+.cols figure,.cols table,.cols li{break-inside:avoid}
+.refs{font-size:7.6pt;color:#5a6068}
+.pb{break-before:page}
+</style></head><body>
+<h1>DriftTwin: when a straight AFM image misses the target</h1>
+<div class="sub">Microscopy Hackathon 2026 · Challenge 2.10 "When Heat Bends the Image" (D. Alikin) · Team: <b>Drift Auditors</b> · Code: <a href="https://github.com/Alif1831/DriftTwin">github.com/Alif1831/DriftTwin</a> · Video: <a href="https://drive.google.com/drive/folders/1VrMJbEB7dGf_w9U_eJo5UhBBqGk0RhRD?usp=sharing">Google Drive</a> · Interactive twin: <i>web/index.html</i></div>
+<div class="bar"></div>
+<div class="answer">
+<p>A heated AFM can produce a straight-looking image of the wrong place. DriftTwin is an executable path from a heating programme to tip-sample motion and a timed, distorted image: a virtual heated AFM (16 thermal nodes, passive cooling, stick-slip, scanner gain drift), causal drift predictors calibrated from one run, and a test of <b>when the scan can revisit the intended site, what a position check costs in scan time, and how a plausible-looking registration can fail.</b></p>
+<p><b>Result (simulated).</b> Over 1,656 frames (12 instruments × 4 held-out programmes), heater-history correction kept every frame straight, but without position references after calibration only <b>62%</b> kept every line within one pixel (19.5 nm) of the intended site: 628 straight-looking misses. Re-scanning a texture-selected 8-line strip each frame (8 s) and registering it kept <b>99.3%</b> on target (99.1% when every pixel is scored). The weakest strip kept 8%; in 57% of all frames it was off target right after an accepted registration.</p>
+<p><b>Noise matters more than the model.</b> With 10 nm position checks, weighting heater-history updates by their noise kept <b>97%</b> of frames on target vs 79% with a full reset and 73% for our physical twin. With 3 nm checks the two heater-history variants tie, so no single predictor is best everywhere.</p>
+</div>
+<figure><img style="max-height:3.1in;width:auto;max-width:100%;margin:0 auto" src="../figures/fig10_target_vs_shape.png"><figcaption><b>Fig. 1</b> Nominal instrument, held-out programme B (25 → 80 °C at 10 °C/min, 20 min hold, cool), heater-history correction. Green: in-frame shape distortion; orange: worst line's distance from the intended site (dotted: one pixel). Without references (left) all 23 frames are straight but only 3/23 on target; with one simulated position check per frame (right), 23/23.</figcaption></figure>
+<h2>Model, data and assumptions</h2>
+<ul>
+<li><b>Virtual instrument.</b> Tip-scanning AFM, resistive heater (PI, 15 W, heating only) on a steel holder, Al stage, Al frame columns, head with flexure scanner, cantilever, enclosure air: 16 nodes, nonlinear convection, T³ gap coupling. Displacement = CTE × offset from each part's thermal centre, frame bending, stack heights in Z. Observations: heater controller H (0.1 °C), holder thermistors B1, B3, stage-rim thermistor G2 (0.01 K), cantilever resonance, height channel.</li>
+<li><b>Predictors.</b> Physical twin: 7 thermal states, 16 conductance multipliers and 21 effective lever arms fitted on run A, run as a 13-state Kalman filter. Heater history: heater rise + 9 low-pass copies (5 s–80 min), ridge regression; reset to each position check, or noise-weighted by a scalar random-walk filter per lateral axis (rates fitted on A).</li>
+<li><b>Position checks.</b> Simulated (true displacement + 3 or 10 nm, no scan time charged), or 8 template lines re-scanned (8 s) and registered by sub-pixel SSD within ±3 px (±58.6 nm capture range). A uniqueness screen's threshold (7.05) was set from 30 counterfactual re-scans of run A labelled with simulated truth.</li>
+<li><b>Protocol.</b> One 109-min calibration run A (204 position checks); programmes B–E fixed before testing, F–G added later; test programmes never read in calibration (enforced by a test). External reviews of earlier results informed method changes, so this is not a blind benchmark.</li>
+</ul>
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start">
+<div><h2>Grounding</h2><p>For a 30 → 70 °C ramp in 40 s, Checa Nualart et al. (2023) report ~2 µm of untracked lateral motion; our nominal instrument moves 0.54 µm (27%). Drift numbers describe this simulated family, not a real microscope; we did not tune to this one point. Thermal response and XYZ drift traces for every programme: README Fig. 1 and <code>web/index.html</code>.</p></div>
+<div><h2>Hidden temperature</h2><p>The twin's sample-temperature state errs by 3.3 K median, 20.9 K worst, no better than the heater reading. An extra temporary sample thermometer read at the 204 calibration times gives a 0.15 K map, but that needs an instrument-specific calibration trace. At a 60 °C heater setpoint the (simulated) sample reaches 55 °C.</p></div></div>
+<div class="pb"></div>
+<figure><img src="../figures/fig11_reference_strips.png"><figcaption><b>Fig. 2</b> Measured 8-line strips (8 s each). Left: template and three strips. Right: frames on target and frames off target although the previous registration was accepted ("accepted" is a computational event, not a site confirmation). 1,608–1,656 frames per policy.</figcaption></figure>
+<div class="cols">
+<h2>Position checks and predictors (held-out B–E)</h2>
+<table><tr><th>Predictor, one check per frame</th><th>3 nm: RMS</th><th>3 nm: on target</th><th>10 nm: on target</th></tr>
+<tr><td>No correction</td><td class="n">917 nm</td><td class="n">6%</td><td class="n"></td></tr>
+<tr><td>Lagged sensor regression</td><td class="n">16.4</td><td class="n">76%</td><td class="n"></td></tr>
+<tr><td>Physical twin (Kalman filter)</td><td class="n">6.0</td><td class="n">92%</td><td class="n">73%</td></tr>
+<tr><td>Heater history, reset</td><td class="n">5.0</td><td class="n">99%</td><td class="n">79%</td></tr>
+<tr class="me"><td>Heater history, noise-weighted</td><td class="n">4.6</td><td class="n">99%</td><td class="n">97%</td></tr></table>
+<p>At 10 nm, weighting beats reset in 47/48 runs and the twin in 46/48 (F–G agree). At 3 nm it ties reset (paired CI includes 0); for whole-frame plans made in advance, reset is better in Z (21 vs 42 nm). Strip policies: selected every frame 1,597/1,608; random 1,326; random with uniqueness screen 1,599 (the gain depends on which strip is drawn: 18–272 frames when both start from the same candidate); every 4th frame 1,604/1,656 with a quarter of the visits. Within 5 nm instead of one pixel, the selected strip passes only 56% (all-pixel score): one pixel is an operating threshold, not atomic precision.</p>
+<h2>When to start imaging</h2>
+<p>"Start when the holder thermistor is flat" fires in 92/96 holds, ~10 min after the setpoint; 39/92 first frames are distorted &gt; 1 px and 86/92 move &gt; 1 px. The twin's forecast rule fired in only 7/96 holds, with 0 observed failures (95% upper bound 35%): too sparse for a safety claim.</p>
+<div style="break-inside:avoid">
+<h2>Real AFM frames (negative evidence)</h2>
+<figure><img src="../figures/fig13_real_lattice_strip.png"><figcaption><b>Fig. 3</b> unDrift calcite frame (band-passed), one strip, and its mismatch map against the next frame: no unique minimum.</figcaption></figure>
+<p>Seven published unDrift frame pairs (six calcite in water, one CaF<sub>2</sub> in UHV). Known shifts: 644/644 recovered within one frame, but only 456/644 between frames. The 23 strips per pair disagree by 13–26 px, and an exploratory post-match uniqueness check accepts <b>0/161</b>. Zero coverage: this does not establish safe operation on hardware, and these data lack synchronized thermal input and known tip position.</p>
+</div>
+<h2>Limits and next test</h2>
+<ul>
+<li>All drift is simulated, one instrument architecture; the strip screen was calibrated on simulated truth from one surface.</li>
+<li>Next: synchronized heater/holder data with tracked non-periodic fiducials on a heated specimen; calibrate on one ramp, freeze, and count accepted matches, missed sites, rejected frames and time on an unseen ramp.</li>
+</ul>
+<h2>Reproduce</h2>
+<p><code>pip install -r requirements.txt; python -m pytest -q tests</code> (19 tests incl. browser engine vs Python); <code>python -m drifttwin.pipeline</code> (~25 min). Fitted models and versions in <code>outputs/</code>; twin: <code>web/index.html</code>.</p>
+<p class="refs"><b>AI use:</b> code, analyses, figures and text were produced with an AI assistant (Claude, Anthropic) under the team’s direction; results were checked by re-running the code. Details in the README.</p>
+<p class="refs">Checa Nualart et al., Nanotechnology 2023, 10.1088/1361-6528/acd34d · Dickbreder et al. (unDrift), BJNano 2023, 10.3762/bjnano.14.101 · Salmons 2010 · Kizu 2020 · Robinson &amp; Milanfar 2004 · Shi &amp; Tomasi 1994 · Mareš 2020 (full list in README).</p>
+</div>
+</body></html>

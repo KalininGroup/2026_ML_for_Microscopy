@@ -1,0 +1,564 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DriftTwin: when a straight AFM image misses the target</title>
+<meta name="claude:search" content="An interactive digital twin of thermal drift in an atomic force microscope. Set a heat, hold and cool programme, then watch the virtual instrument's temperatures, its X/Y/Z tip-sample drift and a simulated 5 micrometre AFM scan, in a re-centred shape view or an absolute-position view, uncorrected or corrected by a Kalman-filter twin, a heater-history model or standard baselines. Clean stone and white datasheet look with brick-red accents.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#ffffff,#22201d);--ink:light-dark(#141414,#efece7);--ink2:light-dark(#5b5853,#a8a39b);--rule:light-dark(#cfcac2,#3a3631);--acc:light-dark(#c8371e,#ff6a4d);--blue:light-dark(#257de0,#338ced);--aqua:light-dark(#00a383,#00a888);--yel:light-dark(#c98a00,#d28e05);--mag:light-dark(#d9578e,#e24d8b);--vio:light-dark(#6a4ce2,#9887ef);--gry:light-dark(#8a8a8a,#8d8d8d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(18px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,4.4vw,48px);line-height:1.05;margin:0 0 10px;font-weight:700}
+h2{font-size:20px;margin:0 0 8px}
+p{margin:0 0 10px;max-width:70ch}
+.lead{font-size:17px;color:var(--ink2)}
+.lead b{color:var(--ink)}
+.grid{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}aside{order:2}}
+.panel{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:16px}
+label{display:block;font-size:14px;color:var(--ink2);margin:12px 0 2px}
+label output{float:right;color:var(--ink);font-weight:600}
+input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
+select,button{font:inherit;font-size:16px;min-height:44px;border-radius:6px;border:1px solid var(--rule);background:var(--panel);color:var(--ink);padding:6px 12px}
+button{cursor:pointer}button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.presets{display:flex;flex-wrap:wrap;gap:6px}
+.presets button{flex:1 1 auto;min-width:44px}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,220px);gap:16px}
+@media(max-width:640px){.stage{grid-template-columns:minmax(0,1fr)}}
+canvas{width:100%;aspect-ratio:1;display:block;border-radius:4px;image-rendering:auto;background:#300}
+.read{display:grid;gap:10px;align-content:start}
+.big{font-size:40px;font-weight:700;line-height:1}
+.big small{font-size:16px;font-weight:400;color:var(--ink2)}
+.tag{font-size:14px;color:var(--ink2)}
+.good{color:var(--aqua)}.bad{color:var(--acc)}
+svg{width:100%;display:block;overflow:visible}
+svg text{fill:var(--ink2);font-size:12px}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px}
+.bars div.r{display:grid;grid-template-columns:minmax(0,10em) minmax(0,1fr) 5.5em;gap:8px;align-items:center;font-size:14px;margin:6px 0}
+.bars .b{height:14px;border-radius:0 4px 4px 0}
+.bars .v{text-align:right;font-variant-numeric:tabular-nums}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--ink2);margin-bottom:4px}
+.key i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px;border-radius:2px}
+.note{font-size:13px;color:var(--ink2)}
+.scrub{display:flex;gap:8px;align-items:center}.scrub input{flex:1}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>When a straight AFM image misses the target</h1>
+<p class="lead" id="lead">Set a heating programme. A 16-node virtual AFM heats, drifts and scans; a 7-state twin identified from one calibration run watches four holder sensors, the height channel and one position fix per frame, and steers the scan.</p>
+</div></header>
+<main class="band" style="padding-top:0"><div class="wrap grid">
+<aside class="panel" aria-label="Programme and correction">
+  <h2>Programme</h2>
+  <div class="presets" id="presets"></div>
+  <p class="note" id="seq" hidden></p>
+  <label for="sp">Setpoint <output id="spo"></output></label><input id="sp" type="range" min="30" max="100" step="1" value="80">
+  <label for="rate">Heating rate <output id="rateo"></output></label><input id="rate" type="range" min="1" max="30" step="1" value="10">
+  <label for="hold">Hold <output id="holdo"></output></label><input id="hold" type="range" min="5" max="120" step="5" value="20">
+  <label for="cool">Cooling rate (setpoint) <output id="coolo"></output></label><input id="cool" type="range" min="1" max="30" step="1" value="10">
+  <h2 style="margin-top:18px">Scan correction</h2><p class="note">Switch to the twin to see the same frame straightened.</p>
+  <select id="meth" aria-label="Correction method">
+    <option value="none" selected>No correction</option><option value="offset">Offset tracking (last fix)</option>
+    <option value="linear">Linear extrapolation</option><option value="sensreg">Sensor regression</option>
+    <option value="lagreg">Lagged sensor regression</option><option value="heathist">Heater history</option><option value="heathist_w">Heater history, noise-weighted</option>
+    <option value="twin">Twin (Kalman filter)</option></select>
+  <h2 style="margin-top:18px">View</h2>
+  <div class="presets" id="views"><button data-v="shape" class="on">Shape (re-centred)</button><button data-v="abs">Absolute position</button></div>
+  <h2 style="margin-top:18px">Position references</h2>
+  <div class="presets" id="refs"><button data-r="256" class="on">Every frame</button><button data-r="1024">Every 4th</button><button data-r="0">None</button></div>
+  <h2 style="margin-top:18px">Reference noise</h2>
+  <div class="presets" id="noise"><button data-n="3" class="on">3 nm</button><button data-n="10">10 nm</button></div>
+  <p class="note" style="margin-top:12px">Line-by-line updates. Every method gets the same data: heater + 3 holder sensors, the height channel, and simulated references (true position plus the chosen noise, per lateral axis) at the chosen interval; measured 8-line strip references are evaluated in Python (README Fig. 11, summary PDF Fig. 2), not in this page; with None, only the calibration run had references. Scores below use the simulator's hidden truth: they evaluate, they are not a live go signal.</p>
+</aside>
+<section style="display:grid;gap:16px">
+  <div class="panel stage">
+    <div>
+      <canvas id="cv" width="160" height="160" aria-label="Simulated AFM frame"></canvas>
+      <div class="scrub" style="margin-top:8px"><button id="play" aria-label="Play">Play</button>
+        <input id="t0" type="range" min="0" max="100" step="1" value="0" aria-label="Frame start time"></div>
+    </div>
+    <div class="read">
+      <div><div class="tag">Frame starts at</div><div class="big" id="tnow"></div><div class="tag" id="phase"></div></div>
+      <div><div class="tag">Shape: in-frame distortion</div><div class="big" id="warp"></div><div class="tag" id="warpnote"></div></div>
+      <div><div class="tag">On target: worst line's distance from the intended site</div><div class="big" id="off"></div><div class="tag" id="offnote"></div></div>
+      <p class="note" id="viewnote">5 um pillar grating, 256 lines at 1 s. Cyan crosses mark where pillar centres truly are.</p>
+    </div>
+  </div>
+  <div class="charts">
+    <div class="panel"><h2>Temperatures</h2><div class="key" id="k1"></div><svg id="ch1" height="190"></svg></div>
+    <div class="panel"><h2>Tip-sample drift</h2><div class="key" id="k2"></div><svg id="ch2" height="190"></svg></div>
+  </div>
+  <div class="panel bars"><h2>Lateral error left in the image, this run</h2><div id="bars"></div>
+    <p class="note" id="foot"></p></div>
+</section>
+</div></main>
+<footer class="band" style="padding-top:0"><div class="wrap note">
+<p>Twin: 7 thermal states (sample, holder, stage, two frame sides, head, cantilever) driven by the measured heater temperature, a linear lever-arm read-out to X/Y/Z, and a random-walk residual, run as a Kalman filter. Identified on programme A only. Heater history: ridge regression on the heater temperature and nine low-pass copies (5 s to 80 min), re-anchored at each reference; added after an external audit, and better than the twin when references are clean and frequent. The virtual instrument is richer than either (16 nodes including enclosure air, PI heater, nonlinear convection, passive cooling, stick-slip, scanner gain drift). It under-predicts a published heating experiment (0.54 um vs about 2 um in 40 s, Checa Nualart et al. 2023), so all numbers describe this simulated instrument family. Code: DriftTwin.</p>
+</div></footer>
+<script>// DriftTwin engine: virtual AFM + identified twin (Kalman filter) + baselines, ported from the Python
+// package (drifttwin/instrument.py, observe.py, correct.py, scan.py). Checked against Python by
+// tests/test_web_engine.py (golden values, noiseless run).
+const DT = (() => {
+  // ---------- random numbers (mulberry32 + Box-Muller); zero noise when noiseless ----------
+  function rng(seed, off) {
+    if (off) return { n: () => 0, u: (a) => a };
+    let a = (seed * 2654435761) >>> 0 || 1;
+    const r = () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    return { n: () => Math.sqrt(-2 * Math.log(r() + 1e-12)) * Math.cos(2 * Math.PI * r()), u: (lo, hi) => lo + (hi - lo) * r() };
+  }
+
+  // ---------- programme ----------
+  function knots(p) {
+    const t = [0], T = [p.T_start_C], lab = [];
+    if (p.pre_hold_min > 0) { t.push(p.pre_hold_min * 60); T.push(p.T_start_C); lab.push("pre"); }
+    for (const s of p.steps) {
+      const last = T[T.length - 1];
+      if (s.ramp_to_C !== undefined) {
+        const dT = s.ramp_to_C - last; const dur = dT ? Math.abs(dT) / s.rate_C_per_min * 60 : 0;
+        t.push(t[t.length - 1] + dur); T.push(s.ramp_to_C); lab.push(dT > 0 ? "heat" : "cool");
+      } else { t.push(t[t.length - 1] + s.hold_min * 60); T.push(last); lab.push(last > p.T_start_C + 0.5 ? "hold" : "rest"); }
+    }
+    return { t, T, lab };
+  }
+  function interp(x, xs, ys) {
+    if (x <= xs[0]) return ys[0];
+    for (let i = 1; i < xs.length; i++) if (x <= xs[i]) {
+      const w = xs[i] - xs[i - 1]; return w ? ys[i - 1] + (ys[i] - ys[i - 1]) * (x - xs[i - 1]) / w : ys[i];
+    }
+    return ys[ys.length - 1];
+  }
+  function phaseAt(K, x) { let i = 0; while (i + 1 < K.t.length && K.t[i + 1] <= x) i++; return K.lab[Math.min(i, K.lab.length - 1)]; }
+
+  // ---------- virtual instrument ----------
+  function network(cfg) {
+    const names = Object.keys(cfg.nodes).filter(k => !k.startsWith("_"));
+    const ix = {}; names.forEach((k, i) => ix[k] = i);
+    const n = names.length, C = names.map(k => cfg.nodes[k].C), conv = names.map(k => cfg.nodes[k].conv);
+    const L = Array.from({ length: n }, () => new Float64Array(n));
+    for (const [a, b, g] of cfg.links) { const i = ix[a], j = ix[b]; L[i][j] += g; L[j][i] += g; L[i][i] -= g; L[j][j] -= g; }
+    return { names, ix, n, C, conv, L };
+  }
+  function solve(A, b) { // Gaussian elimination with partial pivoting
+    const n = b.length, M = A.map((r, i) => [...r, b[i]]);
+    for (let c = 0; c < n; c++) {
+      let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[p][c])) p = r;
+      [M[c], M[p]] = [M[p], M[c]];
+      for (let r = c + 1; r < n; r++) { const f = M[r][c] / M[c][c]; for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k]; }
+    }
+    const x = new Array(n).fill(0);
+    for (let r = n - 1; r >= 0; r--) { let s = M[r][n]; for (let k = r + 1; k < n; k++) s -= M[r][k] * x[k]; x[r] = s / M[r][r]; }
+    return x;
+  }
+  function simulate(cfg, prog, opt = {}) {
+    const R = rng(opt.seed || 0, opt.noiseless), net = network(cfg), { names, ix, n, C, conv, L } = net;
+    const amb = cfg.ambient, gap = cfg.gap, ex = cfg.convection_exponent, ht = cfg.heater;
+    const K = knots(prog), N = Math.ceil(K.t[K.t.length - 1]) + 1;
+    const sp = new Float64Array(N), Ta = new Float64Array(N);
+    const ph0 = R.u(0, 2 * Math.PI);
+    let rw = 0;
+    for (let k = 0; k < N; k++) {
+      sp[k] = interp(k, K.t, K.T);
+      rw += R.n() * amb.rw_K_per_sqrt_s;
+      Ta[k] = amb.T_C + amb.sine_amp_K * Math.sin(2 * Math.PI * k / amb.sine_period_s + ph0) + rw;
+    }
+    const sh = Ta[0] - amb.T_C - amb.sine_amp_K * Math.sin(ph0);
+    for (let k = 0; k < N; k++) Ta[k] -= sh;
+    const iS = ix.S, iK = ix.K, iH = ix.H;
+    const q = new Float64Array(n);
+    function deriv(T, Tamb, P, out) {
+      for (let i = 0; i < n; i++) {
+        let s = 0; const Li = L[i]; for (let j = 0; j < n; j++) s += Li[j] * T[j];
+        const d = T[i] - Tamb; const g = conv[i] * (0.6 + 0.4 * Math.pow(Math.abs(d) / 20, ex));
+        out[i] = s - g * d;
+      }
+      const Tm = 0.5 * (T[iS] + T[iK]) + 273.15, gg = gap.G0 + gap.rad_coeff * Math.pow(Tm / 295, 3);
+      const qg = gg * (T[iS] - T[iK]); out[iS] -= qg; out[iK] += qg; out[iH] += P;
+      for (let i = 0; i < n; i++) out[i] /= C[i];
+      return out;
+    }
+    // steady state with heater clamped at T_start
+    let T = new Float64Array(n).fill(Ta[0]); T[iH] = prog.T_start_C;
+    const free = names.map((_, i) => i).filter(i => i !== iH);
+    for (let rep = 0; rep < 3; rep++) for (let it = 0; it < 60; it++) {
+      const f0 = deriv(T, Ta[0], 0, new Float64Array(n)), f = free.map(i => f0[i]);
+      if (Math.max(...f.map(Math.abs)) < 1e-12) break;
+      const J = free.map(() => new Array(free.length).fill(0));
+      free.forEach((j, jj) => { const Tp = Float64Array.from(T); Tp[j] += 1e-4; const fp = deriv(Tp, Ta[0], 0, new Float64Array(n));
+        free.forEach((i, ii) => J[ii][jj] = (fp[i] - f0[i]) / 1e-4); });
+      const dx = solve(J, f); free.forEach((i, ii) => T[i] -= dx[ii]);
+    }
+    const Pss = -deriv(T, Ta[0], 0, new Float64Array(n))[iH] * C[iH];
+    let I = Pss / ht.Ki_W_per_Ks, hs = T[iH];
+    const a_s = 1 / (ht.sensor_tau_s + 1);
+    const Tout = names.map(() => new Float64Array(N)), power = new Float64Array(N);
+    const k1 = new Float64Array(n), k2 = new Float64Array(n), k3 = new Float64Array(n), k4 = new Float64Array(n), tmp = new Float64Array(n);
+    for (let k = 0; k < N; k++) {
+      hs += a_s * (T[iH] - hs);
+      const e = sp[k] - hs; let P = ht.Kp_W_per_K * e + ht.Ki_W_per_Ks * I;
+      if ((P > 0 && P < ht.P_max_W) || (P <= 0 && e > 0) || (P >= ht.P_max_W && e < 0)) I += e;
+      P = Math.min(Math.max(P, 0), ht.P_max_W); power[k] = P;
+      for (let i = 0; i < n; i++) Tout[i][k] = T[i];
+      deriv(T, Ta[k], P, k1);
+      for (let i = 0; i < n; i++) tmp[i] = T[i] + 0.5 * k1[i]; deriv(tmp, Ta[k], P, k2);
+      for (let i = 0; i < n; i++) tmp[i] = T[i] + 0.5 * k2[i]; deriv(tmp, Ta[k], P, k3);
+      for (let i = 0; i < n; i++) tmp[i] = T[i] + k3[i]; deriv(tmp, Ta[k], P, k4);
+      const Tn = new Float64Array(n); for (let i = 0; i < n; i++) Tn[i] = T[i] + (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]) / 6; T = Tn;
+    }
+    const mech = mechanics(Tout, ix, cfg, R, N);
+    const sensors = sensorReadings(Tout, ix, cfg, R, N);
+    const s = cfg.sensors, every = s.f0_period_s, f0_t = [], f0 = [];
+    for (let k = 0; k < N; k += every) { f0_t.push(k); f0.push(s.f0_Hz_per_K * (Tout[iK][k] - Tout[iK][0]) + R.n() * s.f0_noise_Hz); }
+    return { N, sp, T: Tout, names, ix, Ta, power, d: mech.d, gain: mech.gain, sensors, f0_t, f0, K };
+  }
+  function mechanics(T, ix, cfg, R, N) {
+    const m = cfg.mechanics, mat = cfg.materials, nm = 1e9;
+    const g = (k) => { const a = T[ix[k]], o = new Float64Array(N); for (let i = 0; i < N; i++) o[i] = a[i] - a[0]; return o; };
+    const S = g("S"), H = g("H"), B1 = g("B1"), B2 = g("B2"), B3 = g("B3"), G1 = g("G1"), G2 = g("G2"),
+      FN1 = g("FN1"), FN2 = g("FN2"), FN3 = g("FN3"), FF1 = g("FF1"), FF2 = g("FF2"), FF3 = g("FF3"), P = g("P"), Kc = g("K");
+    const bend = mat.alpha_al * m.frame_L ** 2 / (2 * m.frame_w) * nm, th = m.bend_dir_deg * Math.PI / 180;
+    const d = [new Float64Array(N), new Float64Array(N), new Float64Array(N)], gain = new Float64Array(N);
+    const sl = m.slip; let s = 0, thr = sl.threshold_nm + sl.threshold_sd_nm * R.n();
+    const rB = m.r_B, nB = Math.hypot(rB[0], rB[1]) + 1e-30;
+    const rw = [0, 0, 0];
+    for (let k = 0; k < N; k++) {
+      const TB = (B1[k] + B2[k] + B3[k]) / 3, TG = (G1[k] + G2[k]) / 2, TFN = (FN1[k] + FN2[k] + FN3[k]) / 3, TFF = (FF1[k] + FF2[k] + FF3[k]) / 3;
+      const terms = [[m.r_S, mat.alpha_steel, S[k], 1], [m.r_H, mat.alpha_alumina, H[k], 1], [m.r_B, mat.alpha_steel, TB, 1],
+        [m.r_G, mat.alpha_al, TG, 1], [m.r_P, mat.alpha_al, P[k], -1], [m.r_K, mat.alpha_si, Kc[k], -1]];
+      let x = 0, y = 0;
+      for (const [r, a, TT, sg] of terms) { x += sg * r[0] * a * nm * TT; y += sg * r[1] * a * nm * TT; }
+      x -= Math.cos(th) * bend * (TFN - TFF); y -= Math.sin(th) * bend * (TFN - TFF);
+      const z = S[k] * (mat.alpha_steel * m.h_S_steel + mat.alpha_si * m.h_S_si) * nm + H[k] * mat.alpha_alumina * m.h_H * nm
+        + TB * mat.alpha_steel * m.h_B * nm + TG * mat.alpha_al * m.h_G * nm - 0.5 * (TFN + TFF) * mat.alpha_al * m.frame_L * nm
+        + P[k] * mat.alpha_al * m.h_P * nm + Kc[k] * m.bimorph_nm_per_K;
+      const mis = sl.mismatch_nm_per_K * (S[k] - B1[k]), exc = mis - s;
+      if (Math.abs(exc) > thr) { s += sl.release_frac * exc; thr = Math.max(3, sl.threshold_nm + sl.threshold_sd_nm * R.n()); }
+      x += rB[0] / nB * s; y += rB[1] / nB * s;
+      for (let a = 0; a < 3; a++) rw[a] += R.n() * m.rw_nm_per_sqrt_s;
+      d[0][k] = x + rw[0]; d[1][k] = y + rw[1]; d[2][k] = z + rw[2];
+      gain[k] = 1 + m.scanner_gain_per_K * P[k];
+    }
+    for (let a = 0; a < 3; a++) { const d0 = d[a][0]; for (let k = 0; k < N; k++) d[a][k] -= d0; }
+    return { d, gain };
+  }
+  function sensorReadings(T, ix, cfg, R, N) {
+    const s = cfg.sensors, out = {};
+    for (const name of s.candidates) {
+      const tau = name === "H" ? cfg.heater.sensor_tau_s : s.tau_s, res = name === "H" ? s.H_resolution_K : s.resolution_K;
+      const x = T[ix[name]], a = 1 / (tau + 1), y = new Float64Array(N); let acc = x[0];
+      for (let k = 0; k < N; k++) { acc += a * (x[k] - acc); y[k] = Math.round((acc + R.n() * s.noise_K) / res) * res; }
+      out[name] = y;
+    }
+    return out;
+  }
+
+  // ---------- observations ----------
+  function observe(run, tw, opt = {}) {
+    const R = rng((opt.seed || 0) + 1000, opt.noiseless), N = run.N, every = opt.fix_every_s || 256, zs = opt.zline_sigma || 5;
+    const zline = new Float64Array(N); for (let k = 0; k < N; k++) zline[k] = run.d[2][k] + R.n() * zs;
+    const fix_idx = [], fix = [[], [], []], fsig = [opt.fix_sigma || 3, opt.fix_sigma || 3, 1];
+    for (let t = every; t <= N - 1 + 1e-9; t += every) { fix_idx.push(Math.round(t)); }
+    for (const k of fix_idx) for (let a = 0; a < 3; a++) fix[a].push(run.d[a][k] + R.n() * fsig[a]);
+    const sensors = {}; for (const s of tw.sensors) if (s !== "H") sensors[s] = run.sensors[s];
+    return { N, H: run.sensors.H, sensors, f0_t: run.f0_t, f0: run.f0, zline, zline_sigma: zs, fix_idx, fix, fix_sigma: fsig, sp: run.sp };
+  }
+
+  // ---------- corrections ----------
+  function lastFix(obs) { const j = new Int32Array(obs.N).fill(-1); let p = -1;
+    for (let k = 0; k < obs.N; k++) { while (p + 1 < obs.fix_idx.length && obs.fix_idx[p + 1] <= k) p++; j[k] = p; } return j; }
+  function zTrack(obs, c) { const cs = new Float64Array(obs.N + 1); for (let k = 0; k < obs.N; k++) cs[k + 1] = cs[k] + obs.zline[k];
+    c[2][0] = 0; for (let k = 1; k < obs.N; k++) { const a = Math.max(0, k - 5); c[2][k] = (cs[k] - cs[a]) / (k - a); } return c; }
+  function zeros(N) { return [new Float64Array(N), new Float64Array(N), new Float64Array(N)]; }
+  function offset(obs) { const j = lastFix(obs), c = zeros(obs.N);
+    for (let k = 0; k < obs.N; k++) if (j[k] >= 0) for (let a = 0; a < 3; a++) c[a][k] = obs.fix[a][j[k]]; return zTrack(obs, c); }
+  function linear(obs) { const j = lastFix(obs), c = zeros(obs.N);
+    for (let k = 0; k < obs.N; k++) { const b = j[k]; if (b < 0) continue;
+      for (let a = 0; a < 3; a++) { c[a][k] = obs.fix[a][b];
+        if (b >= 1) { const v = (obs.fix[a][b] - obs.fix[a][b - 1]) / (obs.fix_idx[b] - obs.fix_idx[b - 1]); c[a][k] += v * (k + 0.25 - obs.fix_idx[b]); } } }
+    return zTrack(obs, c); }
+  function sensreg(obs, W, lags) {
+    const N = obs.N, base = [Array.from(obs.H, v => v - obs.H[0])];
+    for (const y of Object.values(obs.sensors)) base.push(Array.from(y, v => v - y[0]));
+    const feats = [...base];
+    for (const tau of lags || []) { const a = 1 / (tau * 60 + 1);
+      for (const b of base) { const f = new Float64Array(N); let acc = 0; for (let k = 0; k < N; k++) { acc += a * (b[k] - acc); f[k] = acc; } feats.push(f); } }
+    feats.push(new Float64Array(N).fill(1));
+    const p = zeros(N);
+    for (let a = 0; a < 3; a++) for (let k = 0; k < N; k++) { let s = 0; for (let i = 0; i < feats.length; i++) s += W[a][i] * feats[i][k]; p[a][k] = s; }
+    const j = lastFix(obs), c = zeros(N);
+    for (let k = 0; k < N; k++) for (let a = 0; a < 3; a++) c[a][k] = j[k] >= 0 ? p[a][k] + obs.fix[a][j[k]] - p[a][obs.fix_idx[j[k]]] : p[a][k];
+    return zTrack(obs, c);
+  }
+  // heater-history regression: heater rise + low-pass copies (taus s), linear map W (3 x n), re-anchored at fixes
+  function hhRaw(obs, W, taus) {
+    const N = obs.N, nf = taus.length + 2, a = taus.map(t => 1 / (t + 1)), acc = new Array(taus.length).fill(0);
+    const p = zeros(N);
+    for (let k = 0; k < N; k++) {
+      const h = obs.H[k] - obs.H[0], f = [h];
+      for (let i = 0; i < taus.length; i++) { acc[i] += a[i] * (h - acc[i]); f.push(acc[i]); }
+      f.push(1);
+      for (let ax = 0; ax < 3; ax++) { let s = 0; for (let i = 0; i < nf; i++) s += W[ax][i] * f[i]; p[ax][k] = s; }
+    }
+    return p;
+  }
+  function heathist(obs, W, taus) {
+    const N = obs.N, p = hhRaw(obs, W, taus);
+    const j = lastFix(obs), c = zeros(N);
+    for (let k = 0; k < N; k++) for (let ax = 0; ax < 3; ax++) c[ax][k] = j[k] >= 0 ? p[ax][k] + obs.fix[ax][j[k]] - p[ax][obs.fix_idx[j[k]]] : p[ax][k];
+    return zTrack(obs, c);
+  }
+  // noise-weighted re-anchoring (scalar random-walk Kalman filter on the residual) + height-residual Z
+  function heathistW(obs, W, taus, q) {
+    const N = obs.N, p = hhRaw(obs, W, taus), c = zeros(N);
+    for (let ax = 0; ax < 2; ax++) {
+      let o = 0, P = 0, tl = 0, kp = 0;
+      for (let i = 0; i < obs.fix_idx.length; i++) { const k = obs.fix_idx[i];
+        for (let m = kp; m < k; m++) c[ax][m] = p[ax][m] + o;
+        P += q[ax] * (k - tl); tl = k; const K = P / (P + obs.fix_sigma[ax] ** 2);
+        o += K * (obs.fix[ax][i] - p[ax][k] - o); P *= (1 - K); kp = k; }
+      for (let m = kp; m < N; m++) c[ax][m] = p[ax][m] + o;
+    }
+    const r = new Float64Array(N + 1); for (let k = 0; k < N; k++) r[k + 1] = r[k] + obs.zline[k] - p[2][k];
+    c[2][0] = p[2][0]; for (let k = 1; k < N; k++) { const a = Math.max(0, k - 5); c[2][k] = p[2][k] + (r[k] - r[a]) / (k - a); }
+    return c;
+  }
+  function kalman(obs, tw) {
+    const kf = tw.kf, n = 13, N = obs.N, Ad = tw.Ad, bd = tw.bd, Cd = tw.Cd, hd = tw.hd, qv = kf.q_v;
+    const F = Array.from({ length: n }, (_, i) => new Float64Array(n).fill(0).map((_, j) => i === j ? 1 : 0));
+    for (let i = 0; i < 7; i++) for (let j = 0; j < 7; j++) F[i][j] = Ad[i][j];
+    for (let a = 0; a < 3; a++) F[7 + a][10 + a] = 1;
+    const B = new Float64Array(n); for (let i = 0; i < 7; i++) B[i] = bd[i];
+    const Q = Array.from({ length: n }, () => new Float64Array(n));
+    for (let i = 0; i < 7; i++) Q[i][i] = kf.q_T ** 2;
+    for (let a = 0; a < 3; a++) { const q = qv[a] ** 2, p = 7 + a, v = 10 + a; Q[p][p] = q / 3; Q[p][v] = Q[v][p] = q / 2; Q[v][v] = q; }
+    const Hd = [0, 1, 2].map(a => { const r = new Float64Array(n); for (let i = 0; i < 7; i++) r[i] = Cd[a][i]; r[7 + a] = 1; return r; });
+    let x = new Float64Array(n); let P = Array.from({ length: n }, () => new Float64Array(n));
+    for (let a = 0; a < 3; a++) { P[7 + a][7 + a] = 1; P[10 + a][10 + a] = 1e-4; }
+    const dH = Array.from(obs.H, v => v - obs.H[0]);
+    const nodeIx = {}; tw.nodes.forEach((k, i) => nodeIx[k] = i);
+    const sens = Object.entries(obs.sensors).map(([name, y]) => { const r = new Float64Array(n); r[nodeIx[tw.sensor_node[name]]] = tw.sensor_gain[name] ?? 1; return [r, y, y[0]]; });
+    const f0m = new Map(); if (kf.use_f0) obs.f0_t.forEach((k, i) => f0m.set(k, obs.f0[i] - obs.f0[0]));
+    const f0r = new Float64Array(n); f0r[nodeIx.K] = tw.f0_gain;
+    const fixm = new Map(); obs.fix_idx.forEach((k, i) => fixm.set(k, [obs.fix[0][i], obs.fix[1][i], obs.fix[2][i]]));
+    const c = zeros(N), Ph = new Float64Array(n), tmp = Array.from({ length: n }, () => new Float64Array(n));
+    const dot = (h, v) => { let s = 0; for (let i = 0; i < n; i++) s += h[i] * v[i]; return s; };
+    function upd(h, y, r) {
+      for (let i = 0; i < n; i++) { let s = 0; for (let j = 0; j < n; j++) s += P[i][j] * h[j]; Ph[i] = s; }
+      const S = dot(h, Ph) + r, inn = y - dot(h, x);
+      for (let i = 0; i < n; i++) x[i] += Ph[i] / S * inn;
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) P[i][j] -= Ph[i] * Ph[j] / S;
+    }
+    for (let k = 0; k < N; k++) {
+      if (k > 0) {
+        const xn = new Float64Array(n); for (let i = 0; i < n; i++) { let s = B[i] * dH[k - 1]; for (let j = 0; j < n; j++) s += F[i][j] * x[j]; xn[i] = s; } x = xn;
+        for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { let s = 0; for (let l = 0; l < n; l++) s += F[i][l] * P[l][j]; tmp[i][j] = s; }
+        for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { let s = Q[i][j]; for (let l = 0; l < n; l++) s += tmp[i][l] * F[j][l]; P[i][j] = s; }
+      }
+      for (const [r, y, y0] of sens) upd(r, y[k] - y0, kf.sensor_sigma ** 2);
+      if (f0m.has(k)) upd(f0r, f0m.get(k), 0.25);
+      if (k > 0) upd(Hd[2], obs.zline[k - 1] - hd[2] * dH[k - 1], obs.zline_sigma ** 2);
+      if (fixm.has(k)) { const f = fixm.get(k); for (let a = 0; a < 3; a++) upd(Hd[a], f[a] - hd[a] * dH[k], obs.fix_sigma[a] ** 2); }
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { const m = 0.5 * (P[i][j] + P[j][i]); P[i][j] = P[j][i] = m; }
+      const x1 = new Float64Array(n); for (let i = 0; i < n; i++) { let s = B[i] * dH[k]; for (let j = 0; j < n; j++) s += F[i][j] * x[j]; x1[i] = s; }
+      for (let a = 0; a < 3; a++) { const o0 = dot(Hd[a], x) + hd[a] * dH[k], o1 = dot(Hd[a], x1) + hd[a] * dH[k]; c[a][k] = o0 + 0.25 * (o1 - o0); }
+    }
+    return c;
+  }
+
+  // ---------- sample and images ----------
+  function heightAt(s, x, y) {
+    const p = s.pitch, u = ((x + 0.25 * p) % p + p) % p - 0.5 * p, v = ((y + 0.25 * p) % p + p) % p - 0.5 * p;
+    const sx = 0.5 * (1 - Math.tanh((Math.abs(u) - s.side / 2) / s.edge)), sy = 0.5 * (1 - Math.tanh((Math.abs(v) - s.side / 2) / s.edge));
+    let h = s.height * sx * sy + 1.5 * 0.5 * (1 + Math.tanh((0.35 * x - y + 900) / 20));
+    for (let i = 0; i < s.px.length; i++) { const d2 = (x - s.px[i]) ** 2 + (y - s.py[i]) ** 2; if (d2 < 40000) h += s.ph[i] * Math.exp(-d2 / (2 * s.pr[i] ** 2)); }
+    return h;
+  }
+  // frame of `px` pixels starting at second t0; e = residual (3 arrays), lines last `scale` seconds each
+  function frame(s, t0, e, gain, px, size = 5000, lines = 256, absolute = false) {
+    const img = new Float64Array(px * px), step = lines / px;
+    for (let i = 0; i < px; i++) {
+      const t = Math.min(Math.round(t0 + i * step), e[0].length - 1);
+      const ex = e[0][t] - (absolute ? 0 : e[0][t0]), ey = e[1][t] - (absolute ? 0 : e[1][t0]), g = gain ? gain[t] : 1;
+      const yn = ((i + 0.5) / px - 0.5) * size;
+      for (let j = 0; j < px; j++) { const xn = ((j + 0.5) / px - 0.5) * size; img[i * px + j] = heightAt(s, g * xn - ex, g * yn - ey); }
+    }
+    return img;
+  }
+  function warp(e, t0, L = 256) {
+    let mx = 0, my = 0; const n = Math.min(L, e[0].length - t0);
+    for (let k = t0; k < t0 + n; k++) { mx += e[0][k]; my += e[1][k]; } mx /= n; my /= n;
+    let w = 0; for (let k = t0; k < t0 + n; k++) w = Math.max(w, Math.hypot(e[0][k] - mx, e[1][k] - my)); return w;
+  }
+  // frame metrics (same definitions as drifttwin.evaluate.frame_metrics): shape, mean offset, on-target
+  function metrics(e, t0, L = 256) {
+    const n = Math.min(L, e[0].length - t0); let mx = 0, my = 0;
+    for (let k = t0; k < t0 + n; k++) { mx += e[0][k]; my += e[1][k]; } mx /= n; my /= n;
+    let sh = 0, on = 0;
+    for (let k = t0; k < t0 + n; k++) { sh = Math.max(sh, Math.hypot(e[0][k] - mx, e[1][k] - my)); on = Math.max(on, Math.hypot(e[0][k], e[1][k])); }
+    return { shape: sh, offset: Math.hypot(mx, my), onTarget: on };
+  }
+  function rms(e, mask) { let s = 0, n = 0; for (let k = 0; k < e[0].length; k++) if (!mask || mask[k]) { s += e[0][k] ** 2 + e[1][k] ** 2; n++; } return Math.sqrt(s / Math.max(n, 1)); }
+
+  return { knots, interp, phaseAt, simulate, observe, offset, linear, sensreg, heathist, heathistW, kalman, frame, warp, metrics, rms, heightAt };
+})();
+if (typeof module !== "undefined") module.exports = DT;
+</script>
+<script>
+{
+const D = {"cfg": {"_about": "Virtual AFM ('truth' simulator). Tip-scanning AFM with a resistive sample heater on a steel holder, aluminium XY stage and aluminium frame/head (Cypher/Dimension-like layout). Values are order-of-magnitude engineering estimates from handbook material properties and the anchors in outputs/anchors.csv. The twin never sees this file: it is identified from simulated sensor and position data.", "materials": {"_source": "Room-temperature handbook values: CTE steel 304 17.3e-6/K, Al 6061 23.6e-6/K, alumina 96% 7.0e-6/K, Si 2.6e-6/K (ASM Handbook / MatWeb datasheets).", "alpha_steel": 1.73e-05, "alpha_al": 2.36e-05, "alpha_alumina": 7e-06, "alpha_si": 2.6e-06}, "ambient": {"T_C": 22.0, "sine_amp_K": 0.15, "sine_period_s": 3600.0, "rw_K_per_sqrt_s": 0.0015}, "nodes": {"_units": "heat capacity J/K; conv = conductance to ambient W/K", "H": {"C": 4.0, "conv": 0.01, "desc": "heater plate (alumina, embedded resistor + control thermistor)"}, "S": {"C": 1.0, "conv": 0.004, "desc": "sample + magnetic steel disc"}, "B1": {"C": 8.0, "conv": 0.006, "desc": "holder ring, inner third (steel)"}, "B2": {"C": 8.0, "conv": 0.006, "desc": "holder ring, middle third"}, "B3": {"C": 8.0, "conv": 0.006, "desc": "holder ring, outer third"}, "G1": {"C": 120.0, "conv": 0.05, "desc": "XY stage plate near holder (Al)"}, "G2": {"C": 120.0, "conv": 0.05, "desc": "XY stage plate rim (Al)"}, "FN1": {"C": 150.0, "conv": 0.04, "desc": "frame column on the near side, bottom (Al)"}, "FN2": {"C": 150.0, "conv": 0.04, "desc": "frame column near side, middle"}, "FN3": {"C": 150.0, "conv": 0.04, "desc": "frame column near side, top"}, "FF1": {"C": 150.0, "conv": 0.04, "desc": "frame column far side, bottom"}, "FF2": {"C": 150.0, "conv": 0.04, "desc": "frame column far side, middle"}, "FF3": {"C": 150.0, "conv": 0.04, "desc": "frame column far side, top"}, "P": {"C": 400.0, "conv": 0.08, "desc": "AFM head with flexure scanner (Al/PZT)"}, "K": {"C": 1.5, "conv": 0.003, "desc": "cantilever holder + chip"}, "AIR": {"C": 60.0, "conv": 0.06, "desc": "enclosure air + inner hood surfaces (hidden; heated by the stage, warms head and frame)"}}, "links": [["H", "S", 0.08], ["H", "B1", 0.08], ["B1", "B2", 0.15], ["B2", "B3", 0.15], ["B3", "G1", 0.12], ["G1", "G2", 0.6], ["G2", "FN1", 0.25], ["G2", "FF1", 0.1], ["FN1", "FN2", 0.25], ["FN2", "FN3", 0.25], ["FF1", "FF2", 0.25], ["FF2", "FF3", 0.25], ["FN3", "P", 0.2], ["FF3", "P", 0.2], ["P", "K", 0.01], ["H", "AIR", 0.02], ["S", "AIR", 0.006], ["B2", "AIR", 0.02], ["AIR", "P", 0.06], ["AIR", "K", 0.004], ["AIR", "FN3", 0.02], ["AIR", "FF3", 0.02]], "gap": {"_about": "sample-to-cantilever coupling across the ~0.1-1 mm air gap (conduction + radiation), grows with temperature", "G0": 0.002, "rad_coeff": 0.002}, "convection_exponent": 0.25, "heater": {"P_max_W": 15.0, "Kp_W_per_K": 1.2, "Ki_W_per_Ks": 0.03, "sensor_tau_s": 2.0}, "mechanics": {"_about": "Relative tip-sample displacement d = sample side - tip side. Lateral lever arms are offsets (m) of the imaged spot from each part's thermal centre; vertical lengths (m) are stack heights. Frame bending from a left-right gradient: alpha*L^2/(2w).", "r_S": [0.0005, 0.0003], "r_H": [0.0005, 0.0008], "r_B": [0.003, -0.0018], "r_G": [0.0045, 0.003], "r_P": [-0.0015, 0.0025], "r_K": [0.0004, 0.0], "frame_L": 0.06, "frame_w": 0.08, "bend_dir_deg": 20.0, "h_S_steel": 0.001, "h_S_si": 0.0005, "h_H": 0.002, "h_B": 0.006, "h_G": 0.008, "h_P": 0.025, "bimorph_nm_per_K": 5.0, "scanner_gain_per_K": 0.0004, "slip": {"mismatch_nm_per_K": 2.0, "threshold_nm": 10.0, "threshold_sd_nm": 3.0, "release_frac": 0.7}, "rw_nm_per_sqrt_s": 0.05}, "sensors": {"_about": "Thermistors on the holder/stage (first-order lag, white noise, logging resolution). H is the heater controller's own sensor (0.1 C resolution, Bruker spec). Cantilever free resonance tracked by PLL: -5.2 Hz/K (Broekmaat 2008 citing Ivanov).", "candidates": ["H", "S", "B1", "B2", "B3", "G1", "G2"], "tau_s": 4.0, "noise_K": 0.01, "resolution_K": 0.01, "H_resolution_K": 0.1, "f0_Hz_per_K": -5.2, "f0_noise_Hz": 0.3, "f0_period_s": 10}, "scan": {"size_nm": 5000.0, "pixels": 256, "line_time_s": 1.0, "fix_sigma_xy_nm": 3.0, "fix_sigma_z_nm": 1.0}}, "twin": {"nodes": ["S", "B", "G", "FN", "FF", "P", "K"], "Ad": [[0.8160349218477123, 9.03262703349008e-19, 1.9196423102584646e-14, 2.337308808201527e-10, 8.00253277452283e-10, 4.419805153645115e-06, 0.0014890130824678732], [3.763594597287524e-20, 0.9902639038118924, 0.0023280897065300764, 2.8210380941737e-09, 2.0676373455498049e-07, 3.2870479030166376e-11, 1.7662947447727892e-16], [7.998509626076925e-17, 0.0002328089706530076, 0.9993804873893531, 2.41847658188936e-06, 0.0001772381595543403, 4.2233106880348294e-08, 3.023540892775223e-13], [5.19401957378117e-13, 1.5045536502259725e-10, 1.2898541770076585e-06, 0.9998568421957423, 3.7104484372187694e-08, 0.0001385554212685135, 1.4869884244729347e-09], [1.7783406165606288e-12, 1.1027399176265629e-08, 9.452701842898152e-05, 3.710448437218771e-08, 0.9991670896582281, 0.0004743082931200451, 5.090901462165896e-09], [1.1049512884112785e-08, 1.9722287418099834e-12, 2.5339864128208988e-08, 0.00015587484892707774, 0.0005335968297600508, 0.9992811953112525, 2.1428289209308864e-05], [0.0009926753883119155, 2.826071591636466e-15, 4.8376654284403596e-11, 4.4609652734188045e-07, 1.5272704386497688e-06, 0.005714210455815698, 0.99300372941517]], "bd": [0.1792174108335768, 0.006441641768167758, 7.548170723483177e-07, 3.509125366837392e-13, 2.390545255815121e-11, 7.421448113763362e-10, 0.00010175593184444281], "Cd": [[30.827437540711017, -4.041498602814463, 48.22696088154418, 327.7301136061313, -327.7301136061313, 201.8610888661157, 124.91349874158564], [16.537558813288445, -26.640211111877438, 5.8295275324949305, 50.39090583116504, -50.39090583116504, -30.20016234622115, 38.57133265943615], [-24.873403238965526, 88.1192995640192, 160.27387064698627, -5290.101742140846, -5290.101742140846, 6900.274758889716, -124.93984290139764]], "hd": [-15.030254375125862, -5.115558953554388, 49.865537906708745], "sensor_gain": {"B1": 0.8441024648491622, "B3": 0.35496263036225967, "G2": 0.3306507287284957}, "sensor_node": {"S": "S", "B1": "B", "B2": "B", "B3": "B", "G1": "G", "G2": "G"}, "f0_gain": -7.451982320633912, "cool_law": [0.14331511991557538, -0.0057862374457656575], "kf": {"sensor_sigma": 0.5, "q_T": 0.003, "q_v": [0.001, 0.001, 0.001], "use_f0": false}, "sd_scale": [0.2734013604770798, 0.7603720552001573, 0.03478451660227738], "sensors": ["H", "B1", "B3", "G2"], "tau_min": [0.081977280147936, 1.6931705769540557, 2.37005238295597, 12.873970487660687, 29.018654121716825, 55.52947048567449, 246.32514839204316], "sensreg_W": [[11.29746255563758, 19.963867612227315, 42.87350872966146, 56.20008636864797, 22.620778069598654], [2.3088579101097206, -0.8439525912358375, -8.57788241117636, -19.861700052190518, -0.23072973589894982], [28.812589914446754, 57.82589991780247, 140.03743131523584, -377.7663940666941, -215.95426017108647]], "heathist_W": [[4.0124127132773735, 2.876609711453851, 3.8185356846709175, 7.313016951436406, 6.473686634389927, 6.73525080265641, 8.327511519863629, -7.141471252379693, -3.3248367799062883, 19.13755838150145, -1.2133731374845282], [4.410420187560479, 4.80694247723292, 2.199698608176922, -6.35938695667846, -6.830418462276307, 1.2982008969555596, 0.7282670623429474, -0.15496439942262202, -2.0971828539256547, -0.7806818111926385, -1.9234015053320561], [15.447579091955648, 11.530607486443106, 3.479130927934775, 14.620905384802779, 7.552082900256938, 20.780528153632673, 31.35730346743794, -12.391766870140792, -15.369642840753073, -40.082290815221896, 7.478932974520907]], "heathist_taus": [5, 20, 60, 120, 300, 600, 1200, 2400, 4800], "lagreg_W": [[9.508634338891707, 11.923758697068969, 16.788581442106135, 1.0838717368410289, 6.536637817913393, 7.281433460031075, 8.637180223480355, -4.794769131051279, 1.7964210336554594, 1.0006553937850737, -1.4245607419688222, -8.000889392534988, 0.9745847203133502, 0.9016347313187887, 2.6675185947086213, 50.404106621811586, 15.325308975136473], [2.3552772122243573, 0.4229568241011, -3.6346122446370073, 0.17319868647559136, -0.3146542105248005, -2.0347040031224295, -4.935014231572649, 3.508408849008977, -0.06927122587637669, -0.06667213879670175, 0.5762106545676253, 0.2556762832030421, -0.26722241175513256, -0.5133747885848933, -1.4622700457624047, -15.80435618280596, 5.094804046186423], [23.497777119266964, 27.207972945656017, 34.37266948595382, -35.032123059032564, 14.556959185295288, 15.541694470956724, 18.076738979764468, -42.7366592664791, 7.815724116455965, 9.278950838650532, 10.135750855228947, -94.80054479407052, -2.8665855975188723, -8.264402925603628, -29.917314206580144, -228.70005989527132, 24.49112050247712]], "lagreg_lags": [2, 10, 40], "heathist_q": [0.024249061644846567, 0.0034078579278313814, 0.0025]}, "sample": {"pitch": 1000.0, "side": 500.0, "height": 20.0, "edge": 12.0, "px": [1501.145599256004, 4766.5656116349055, 3308.228282942322, -3297.5137201128978, -2398.0045810652946, 4482.641344755142, -5936.816345213103, 3854.7410205931956, 3564.833145024555, -384.7805658753505, -2363.610878168238, -2658.89265479072, -2941.5649481505047, -659.0843294082415, 54.57910749543953, 641.9682248939098, 5946.003401212713, 3511.9430305650367, 1466.1507532939522, 5867.521772182619, -3416.2956211728124, -4077.4555937058653, 1350.475251276369, -5472.6959044633995, -5571.836654716846, 178.66584325644362, -405.52769609653114, 5006.013278314227, 1550.715053892125, 169.41175919416673, -37.51877527794932, -3029.82093567203, -5858.47169348993, -3691.1742721762726, 2304.385450582071, -3592.7193121560576, -1565.5642727735194, -5955.189095375089, 3960.5727576209465, -4146.467027262722, -2788.8083452345745, 4563.985847769944, 117.48971842107858, 4165.802956390431, 1676.606003310315, 2901.251368342286, -4902.052739243452, 493.7258565178654, 93.26683560419951, 4456.0725203145685, -1664.831291830109, 1178.2088064865566, -5288.980291853956, -1348.4183866712556, -2123.56384490152, -4197.603251154577, 3796.057245828908, -1446.6459413962502, 5744.97461293466, 1079.900316127323], "py": [1260.6750459582154, 1655.9589694599863, 2117.4029257534594, -4190.543769979576, -716.2383937417499, -3125.2324580457203, -1170.0204227522208, -4839.5508728190525, 5613.936612585858, -3419.95155172944, 2061.1819513354194, -2394.9590222511565, 4488.924313794054, 1946.5768600614456, -4420.610210300331, 4140.891850494636, 5339.378053739754, 4847.001458351122, 836.6297743113273, -4254.480554868877, -3690.4380603800114, 5134.868216934292, 627.9178520071655, -3833.3700186130604, 4608.682730357639, 1698.8604626697688, 836.3312936856955, -1484.5459664409582, -1068.5366141144423, -3126.1294478178615, -5543.312559705131, 4514.625697311252, -387.23739823084725, 571.622390564823, -2134.040282637299, 3015.8990382591346, -5697.637550378876, -1533.7767292175522, -5635.796467390661, -4525.294773539888, 5605.778824768413, 1893.128760462173, -861.3570433262239, 284.88129492576354, 4473.710502777292, -1869.471996047686, 1083.491787476576, 2204.212480074524, -1735.034675717855, 229.18183795188088, 3182.968599342272, 4910.151767886602, -4187.252663078214, 5201.032707689143, -5937.853610214815, 3035.7300431730473, 3726.321963806942, -4358.831381489022, -973.1561890417779, 3783.075335940548], "ph": [6.114169517476885, 11.027695582930326, 12.344189264784273, 10.104028662577669, 11.806795364408696, 7.811387861577153, 7.588169183941383, 8.905015604402813, 7.435248220537172, 8.768491512899828, 13.584992491286517, 10.586661740888967, 8.720544539366719, 8.172196958470282, 13.616315925660178, 9.555825677176905, 13.843158007044716, 10.124181352850169, 10.169329032209792, 13.172324189728005, 11.942139345720317, 10.64522291082258, 9.413196030690067, 13.025502875346245, 9.293169199255107, 13.38207660934774, 6.549722816974892, 9.439974895209303, 10.156118559022872, 13.607505564654797, 8.007993973318065, 12.448313178096871, 11.411769599988748, 11.736687234248983, 11.036977462721628, 13.77248566769264, 8.6614516736906, 9.186204477434964, 7.62329401770813, 6.405632442178164, 7.7032655598027135, 13.323715176991266, 12.721350537267117, 6.899245931940632, 10.830232202534923, 9.833571959116998, 10.757478963906228, 11.274200052872505, 8.453275927110976, 13.690806757891655, 9.726720280489, 11.024806838919254, 11.081809471197705, 7.471115172077529, 6.494923345250993, 9.2921345879838, 12.112240707507748, 12.521774306334173, 11.83991399201652, 6.905639620201784], "pr": [43.267097230620905, 41.04073155994568, 42.55382733299067, 35.466083059503546, 43.312708702014646, 25.933044759077745, 25.60577667863204, 25.404311467122938, 30.05537355904913, 29.971395464179658, 28.750066687119332, 36.34111636770791, 25.77971682066091, 36.80775735669704, 28.32022306094434, 38.557474171346186, 25.42150708887782, 31.2114039410639, 43.76682573729228, 35.7679275975449, 41.23174805493501, 38.16052163223452, 37.21501571227053, 28.82505360169795, 36.487894965156116, 25.793728369180002, 41.03328810183747, 44.20141834052352, 42.0801814268369, 26.014192919321225, 31.77320166760437, 31.360063957245643, 27.2543398344574, 37.53223638656242, 40.949163507326666, 31.274429440044877, 42.256184698374696, 40.942538256922596, 27.582758829486494, 40.33718313476311, 42.65241439803837, 28.94565139663493, 36.47282358997046, 37.774999320442056, 37.186685149851996, 26.92491355256087, 38.22382922029898, 37.63909449359037, 41.477709780040286, 41.070253982606566, 31.543364158653112, 39.440946658531075, 42.34546775144712, 42.85895516381579, 28.230246538939983, 25.534047001725693, 38.016148868444574, 29.293525454875265, 36.27419448534138, 43.896090596136816]}, "programmes": {"A_calibration": {"name": "A_calibration", "role": "calibration (only programme used to identify twin parameters)", "T_start_C": 25.0, "pre_hold_min": 10, "steps": [{"ramp_to_C": 60, "rate_C_per_min": 5}, {"hold_min": 45}, {"ramp_to_C": 25, "rate_C_per_min": 5}, {"hold_min": 40}]}, "B_fast_short": {"name": "B_fast_short", "role": "held-out test: faster heating, higher setpoint, short hold", "T_start_C": 25.0, "pre_hold_min": 10, "steps": [{"ramp_to_C": 80, "rate_C_per_min": 10}, {"hold_min": 20}, {"ramp_to_C": 25, "rate_C_per_min": 10}, {"hold_min": 60}]}, "C_slow_long": {"name": "C_slow_long", "role": "held-out test: slow heating, long hold", "T_start_C": 25.0, "pre_hold_min": 10, "steps": [{"ramp_to_C": 50, "rate_C_per_min": 2}, {"hold_min": 90}, {"ramp_to_C": 25, "rate_C_per_min": 2}, {"hold_min": 30}]}, "D_repeat_cycles": {"name": "D_repeat_cycles", "role": "held-out test: three identical heat-hold-cool cycles (reproducibility)", "T_start_C": 25.0, "pre_hold_min": 10, "steps": [{"ramp_to_C": 60, "rate_C_per_min": 10}, {"hold_min": 25}, {"ramp_to_C": 25, "rate_C_per_min": 10}, {"hold_min": 35}, {"ramp_to_C": 60, "rate_C_per_min": 10}, {"hold_min": 25}, {"ramp_to_C": 25, "rate_C_per_min": 10}, {"hold_min": 35}, {"ramp_to_C": 60, "rate_C_per_min": 10}, {"hold_min": 25}, {"ramp_to_C": 25, "rate_C_per_min": 10}, {"hold_min": 35}]}, "E_staircase": {"name": "E_staircase", "role": "held-out test: staircase 40/60/80 C, 20 min holds", "T_start_C": 25.0, "pre_hold_min": 10, "steps": [{"ramp_to_C": 40, "rate_C_per_min": 5}, {"hold_min": 20}, {"ramp_to_C": 60, "rate_C_per_min": 5}, {"hold_min": 20}, {"ramp_to_C": 80, "rate_C_per_min": 5}, {"hold_min": 20}, {"ramp_to_C": 25, "rate_C_per_min": 5}, {"hold_min": 40}]}}, "headline": {"pre": {"realtime": {"n_runs": 48, "median_lat_rms_nm": {"heathist": 5.016716196233872, "heathist_w": 4.645554032998495, "lagreg": 16.3523373323117, "linear": 112.88504110585814, "none": 916.5567929060967, "offset": 140.53790151907467, "sensreg": 17.1047749216947, "twin": 6.048780968368555, "twin_open": 17.774602297076843}, "twin_vs_heathist": {"median_twin": 6.048780968368555, "median_heathist": 5.016716196233872, "twin_lower_in": "2/48", "median_paired_heathist_minus_twin_nm": -0.9527948037439495, "ci95_by_instrument": [-1.9003649419504298, -0.44574038194415744]}, "twin_vs_best_v1_baseline_ratio_median": 2.0894118284025183, "twin_vs_best_v1_baseline_ci95": [1.6776751276773023, 2.6902567581062016], "twin_better_than_best_v1_baseline_in": "47/48"}, "frame_ahead": {"n_runs": 48, "median_lat_rms_nm": {"heathist": 9.641065734208365, "heathist_w": 9.853074290324344, "lagreg": 140.57942887323316, "linear": 112.88504110585814, "offset": 140.53790151907467, "sensreg": 140.59837346422967, "twin": 10.709210066772147}, "twin_vs_heathist": {"median_twin": 10.709210066772147, "median_heathist": 9.641065734208365, "twin_lower_in": "3/48", "median_paired_heathist_minus_twin_nm": -1.01333394700367, "ci95_by_instrument": [-1.9726589637476692, -0.4820437970764866]}, "twin_vs_best_v1_baseline_ratio_median": 7.640300769621794, "twin_vs_best_v1_baseline_ci95": [6.944797147249079, 9.035191356192154], "twin_better_than_best_v1_baseline_in": "48/48"}, "frames": {"frame_ahead/heathist": {"shape_ok": 1607, "on_target_ok": 1560, "n": 1656}, "frame_ahead/heathist_w": {"shape_ok": 1607, "on_target_ok": 1554, "n": 1656}, "frame_ahead/lagreg": {"shape_ok": 830, "on_target_ok": 507, "n": 1656}, "frame_ahead/linear": {"shape_ok": 923, "on_target_ok": 775, "n": 1656}, "frame_ahead/offset": {"shape_ok": 830, "on_target_ok": 530, "n": 1656}, "frame_ahead/sensreg": {"shape_ok": 830, "on_target_ok": 487, "n": 1656}, "frame_ahead/twin": {"shape_ok": 1534, "on_target_ok": 1439, "n": 1656}, "realtime/heathist": {"shape_ok": 1656, "on_target_ok": 1641, "n": 1656}, "realtime/heathist_w": {"shape_ok": 1656, "on_target_ok": 1641, "n": 1656}, "realtime/lagreg": {"shape_ok": 1373, "on_target_ok": 1266, "n": 1656}, "realtime/linear": {"shape_ok": 923, "on_target_ok": 775, "n": 1656}, "realtime/none": {"shape_ok": 830, "on_target_ok": 96, "n": 1656}, "realtime/offset": {"shape_ok": 830, "on_target_ok": 530, "n": 1656}, "realtime/sensreg": {"shape_ok": 1365, "on_target_ok": 1193, "n": 1656}, "realtime/twin": {"shape_ok": 1614, "on_target_ok": 1528, "n": 1656}, "realtime/twin_open": {"shape_ok": 1605, "on_target_ok": 946, "n": 1656}}, "frames_ramp_realtime": {"heathist": {"shape_ok": 264, "on_target_ok": 249, "n": 264}, "heathist_w": {"shape_ok": 264, "on_target_ok": 249, "n": 264}, "lagreg": {"shape_ok": 101, "on_target_ok": 77, "n": 264}, "linear": {"shape_ok": 11, "on_target_ok": 1, "n": 264}, "none": {"shape_ok": 0, "on_target_ok": 0, "n": 264}, "offset": {"shape_ok": 0, "on_target_ok": 0, "n": 264}, "sensreg": {"shape_ok": 92, "on_target_ok": 67, "n": 264}, "twin": {"shape_ok": 234, "on_target_ok": 199, "n": 264}, "twin_open": {"shape_ok": 232, "on_target_ok": 135, "n": 264}}}, "refs": [{"set": "pre-declared", "fix_sigma": 3.0, "ref_every": 0, "method": "heathist", "lat_rms_median": 15.192, "n_frames": 1656, "shape_ok": 1656, "on_target_ok": 1028, "on_target_10": 542, "on_target_5": 210, "ramp_frames": 264, "ramp_on_target_ok": 150}, {"set": "pre-declared", "fix_sigma": 3.0, "ref_every": 0, "method": "heathist_w", "lat_rms_median": 15.192, "n_frames": 1656, "shape_ok": 1656, "on_target_ok": 1028, "on_target_10": 542, "on_target_5": 210, "ramp_frames": 264, "ramp_on_target_ok": 150}, {"set": "pre-declared", "fix_sigma": 3.0, "ref_every": 0, "method": "twin", "lat_rms_median": 15.556, "n_frames": 1656, "shape_ok": 1608, "on_target_ok": 1006, "on_target_10": 439, "on_target_5": 143, "ramp_frames": 264, "ramp_on_target_ok": 140}, {"set": "pre-declared", "fix_sigma": 3.0, "ref_every": 1, "method": "heathist", "lat_rms_median": 5.017, "n_frames": 1656, "shape_ok": 1656, "on_target_ok": 1641, "on_target_10": 1481, "on_target_5": 746, "ramp_frames": 264, "ramp_on_target_ok": 249}, {"set": "pre-declared", "fix_sigma": 3.0, "ref_every": 1, "method": "heathist_w", "lat_rms_median": 4.646, "n_frames": 1656, "shape_ok": 1656, "on_target_ok": 1641, "on_target_10": 1464, "on_target_5": 814, "ramp_frames": 264, "ramp_on_target_ok": 249}, {"set": "pre-declared", "fix_sigma": 3.0, "ref_every": 1, "method": "twin", "lat_rms_median": 6.049, "n_frames": 1656, "shape_ok": 1614, "on_target_ok": 1528, "on_target_10": 1104, "on_target_5": 306, "ramp_frames": 264, "ramp_on_target_ok": 199}, {"set": "pre-declared", "fix_sigma": 3.0, "ref_every": 2, "method": "heathist", "lat_rms_median": 5.722, "n_frames": 1656, "shape_ok": 1656, "on_target_ok": 1622, "on_target_10": 1386, "on_target_5": 657, "ramp_frames": 264, "ramp_on_target_ok": 237}, {"set": "pre-declared", "fix_sigma": 3.0, "ref_every": 2, "method": "heathist_w", "lat_rms_median": 6.078, "n_frames": 1656, "shape_ok": 1656, "on_target_ok": 1629, "on_target_10": 1346, "on_target_5": 649, "ramp_frames": 264, "ramp_on_target_ok": 243}, {"set": "pre-declared", "fix_sigma": 3.0, "ref_every": 2, "method": "twin", "lat_rms_median": 8.258, "n_frames": 1656, "shape_ok": 1612, "on_target_ok": 1438, "on_target_10": 899, "on_target_5": 282, "ramp_frames": 264, "ramp_on_target_ok": 182}, {"set": "pre-declared", "fix_sigma": 3.0, "ref_every": 4, "method": "heathist", "lat_rms_median": 7.504, "n_frames": 1656, "shape_ok": 1656, "on_target_ok": 1592, "on_target_10": 1194, "on_target_5": 508, "ramp_frames": 264, "ramp_on_target_ok": 237}, {"set": "pre-declared", "fix_sigma": 3.0, "ref_every": 4, "method": "heathist_w", "lat_rms_median": 7.708, "n_frames": 1656, "shape_ok": 1656, "on_target_ok": 1597, "on_target_10": 1179, "on_target_5": 510, "ramp_frames": 264, "ramp_on_target_ok": 243}, {"set": "pre-declared", "fix_sigma": 3.0, "ref_every": 4, "method": "twin", "lat_rms_median": 11.41, "n_frames": 1656, "shape_ok": 1606, "on_target_ok": 1265, "on_target_10": 666, "on_target_5": 211, "ramp_frames": 264, "ramp_on_target_ok": 176}, {"set": "pre-declared", "fix_sigma": 3.0, "ref_every": 8, "method": "heathist", "lat_rms_median": 10.497, "n_frames": 1656, "shape_ok": 1656, "on_target_ok": 1496, "on_target_10": 946, "on_target_5": 375, "ramp_frames": 264, "ramp_on_target_ok": 229}, {"set": "pre-declared", "fix_sigma": 3.0, "ref_every": 8, "method": "heathist_w", "lat_rms_median": 9.767, "n_frames": 1656, "shape_ok": 1656, "on_target_ok": 1519, "on_target_10": 977, "on_target_5": 370, "ramp_frames": 264, "ramp_on_target_ok": 237}, {"set": "pre-declared", "fix_sigma": 3.0, "ref_every": 8, "method": "twin", "lat_rms_median": 14.708, "n_frames": 1656, "shape_ok": 1606, "on_target_ok": 1071, "on_target_10": 515, "on_target_5": 176, "ramp_frames": 264, "ramp_on_target_ok": 160}, {"set": "pre-declared", "fix_sigma": 10.0, "ref_every": 0, "method": "heathist", "lat_rms_median": 15.192, "n_frames": 1656, "shape_ok": 1656, "on_target_ok": 1028, "on_target_10": 542, "on_target_5": 210, "ramp_frames": 264, "ramp_on_target_ok": 150}, {"set": "pre-declared", "fix_sigma": 10.0, "ref_every": 0, "method": "heathist_w", "lat_rms_median": 15.192, "n_frames": 1656, "shape_ok": 1656, "on_target_ok": 1028, "on_target_10": 542, "on_target_5": 210, "ramp_frames": 264, "ramp_on_target_ok": 150}, {"set": "pre-declared", "fix_sigma": 10.0, "ref_every": 0, "method": "twin", "lat_rms_median": 15.556, "n_frames": 1656, "shape_ok": 1608, "on_target_ok": 1006, "on_target_10": 439, "on_target_5": 143, "ramp_frames": 264, "ramp_on_target_ok": 140}, {"set": "pre-declared", "fix_sigma": 10.0, "ref_every": 1, "method": "heathist", "lat_rms_median": 14.032, "n_frames": 1656, "shape_ok": 1656, "on_target_ok": 1300, "on_target_10": 518, "on_target_5": 139, "ramp_frames": 264, "ramp_on_target_ok": 172}, {"set": "pre-declared", "fix_sigma": 10.0, "ref_every": 1, "method": "heathist_w", "lat_rms_median": 8.1, "n_frames": 1656, "shape_ok": 1656, "on_target_ok": 1601, "on_target_10": 1076, "on_target_5": 406, "ramp_frames": 264, "ramp_on_target_ok": 243}, {"set": "pre-declared", "fix_sigma": 10.0, "ref_every": 1, "method": "twin", "lat_rms_median": 12.49, "n_frames": 1656, "shape_ok": 1608, "on_target_ok": 1214, "on_target_10": 424, "on_target_5": 103, "ramp_frames": 264, "ramp_on_target_ok": 145}, {"set": "pre-declared", "fix_sigma": 10.0, "ref_every": 2, "method": "heathist", "lat_rms_median": 13.745, "n_frames": 1656, "shape_ok": 1656, "on_target_ok": 1272, "on_target_10": 554, "on_target_5": 171, "ramp_frames": 264, "ramp_on_target_ok": 164}, {"set": "pre-declared", "fix_sigma": 10.0, "ref_every": 2, "method": "heathist_w", "lat_rms_median": 9.471, "n_frames": 1656, "shape_ok": 1656, "on_target_ok": 1532, "on_target_10": 943, "on_target_5": 334, "ramp_frames": 264, "ramp_on_target_ok": 229}, {"set": "pre-declared", "fix_sigma": 10.0, "ref_every": 2, "method": "twin", "lat_rms_median": 14.437, "n_frames": 1656, "shape_ok": 1609, "on_target_ok": 1057, "on_target_10": 373, "on_target_5": 127, "ramp_frames": 264, "ramp_on_target_ok": 129}, {"set": "pre-declared", "fix_sigma": 10.0, "ref_every": 4, "method": "heathist", "lat_rms_median": 14.494, "n_frames": 1656, "shape_ok": 1656, "on_target_ok": 1239, "on_target_10": 535, "on_target_5": 176, "ramp_frames": 264, "ramp_on_target_ok": 180}, {"set": "pre-declared", "fix_sigma": 10.0, "ref_every": 4, "method": "heathist_w", "lat_rms_median": 10.876, "n_frames": 1656, "shape_ok": 1656, "on_target_ok": 1452, "on_target_10": 795, "on_target_5": 289, "ramp_frames": 264, "ramp_on_target_ok": 217}, {"set": "pre-declared", "fix_sigma": 10.0, "ref_every": 4, "method": "twin", "lat_rms_median": 17.882, "n_frames": 1656, "shape_ok": 1607, "on_target_ok": 892, "on_target_10": 299, "on_target_5": 109, "ramp_frames": 264, "ramp_on_target_ok": 129}, {"set": "pre-declared", "fix_sigma": 10.0, "ref_every": 8, "method": "heathist", "lat_rms_median": 14.968, "n_frames": 1656, "shape_ok": 1656, "on_target_ok": 1171, "on_target_10": 504, "on_target_5": 178, "ramp_frames": 264, "ramp_on_target_ok": 164}, {"set": "pre-declared", "fix_sigma": 10.0, "ref_every": 8, "method": "heathist_w", "lat_rms_median": 12.457, "n_frames": 1656, "shape_ok": 1656, "on_target_ok": 1348, "on_target_10": 700, "on_target_5": 249, "ramp_frames": 264, "ramp_on_target_ok": 198}, {"set": "pre-declared", "fix_sigma": 10.0, "ref_every": 8, "method": "twin", "lat_rms_median": 21.426, "n_frames": 1656, "shape_ok": 1605, "on_target_ok": 764, "on_target_10": 270, "on_target_5": 98, "ramp_frames": 264, "ramp_on_target_ok": 109}], "v3": {"pre-declared": {"realtime": {"heathist_w_vs_heathist": {"median_heathist_w": 4.645554032998495, "median_heathist": 5.016716196233872, "heathist_w_lower_in": "29/48", "median_paired_heathist_minus_heathist_w_nm": 0.27257509354468157, "ci95_by_instrument": [-0.030747055669219314, 0.48040783956923816]}, "heathist_w_vs_twin": {"median_heathist_w": 4.645554032998495, "median_twin": 6.048780968368555, "heathist_w_lower_in": "42/48", "median_paired_twin_minus_heathist_w_nm": 1.198857914869175, "ci95_by_instrument": [1.0150691403583787, 2.174285498127836]}}, "frame_ahead": {"heathist_w_vs_heathist": {"median_heathist_w": 9.853074290324344, "median_heathist": 9.641065734208365, "heathist_w_lower_in": "26/48", "median_paired_heathist_minus_heathist_w_nm": 0.04314855560240538, "ci95_by_instrument": [-0.10983290461625472, 0.2828393047465143]}, "heathist_w_vs_twin": {"median_heathist_w": 9.853074290324344, "median_twin": 10.709210066772147, "heathist_w_lower_in": "43/48", "median_paired_twin_minus_heathist_w_nm": 0.8762202255980847, "ci95_by_instrument": [0.72699737715668, 1.9784221995713747]}}, "z_rms_median_nm": {"heathist": 8.886415890639256, "heathist_w": 2.360123001595708, "lagreg": 8.886415890639256, "linear": 8.886415890639256, "none": 1892.8475391300258, "offset": 8.886415890639256, "sensreg": 8.886415890639256, "twin": 4.859458086626038, "twin_open": 36.51968940262704}, "z_heathist_w_lower_than_twin_in": "48/48", "hidden_temperature_rmse_K": {"twin_S_rmse_K": {"median": 3.2716852064172706, "max": 20.4690700484729}, "twin_P_rmse_K": {"median": 0.9289712496757996, "max": 1.5959180838394902}, "twin_K_rmse_K": {"median": 3.5606572593442642, "max": 7.056079497076988}, "map_S_rmse_K": {"median": 0.15178497429284896, "max": 0.2017256223731613}, "heater_as_S_rmse_K": {"median": 3.3175185073589715, "max": 6.835004009740848}}, "strips": [{"policy": "guarded_random_every_frame", "n": 1608, "on_target_ok": 1599, "on_target_10": 1512, "shape_ok": 1608, "verified": 1560, "verified_but_off_target": 9}, {"policy": "no_reference", "n": 1656, "on_target_ok": 1028, "on_target_10": 542, "shape_ok": 1656, "verified": 0, "verified_but_off_target": 0}, {"policy": "random_every_frame", "n": 1608, "on_target_ok": 1326, "on_target_10": 1207, "shape_ok": 1608, "verified": 1491, "verified_but_off_target": 215}, {"policy": "selected_every_4th", "n": 1656, "on_target_ok": 1604, "on_target_10": 1294, "shape_ok": 1656, "verified": 1464, "verified_but_off_target": 44}, {"policy": "selected_every_frame", "n": 1608, "on_target_ok": 1597, "on_target_10": 1509, "shape_ok": 1608, "verified": 1560, "verified_but_off_target": 11}, {"policy": "selected_every_frame_reset", "n": 1608, "on_target_ok": 1596, "on_target_10": 1521, "shape_ok": 1608, "verified": 1560, "verified_but_off_target": 12}, {"policy": "weak_every_frame", "n": 1608, "on_target_ok": 126, "on_target_10": 69, "shape_ok": 1608, "verified": 1001, "verified_but_off_target": 923}], "strip_visits": {"guarded_random_every_frame": {"visits": 1608, "accepted": 1608, "median_err_nm": 0.5825292284498367, "p95_err_nm": 2.5602534909211125}, "random_every_frame": {"visits": 1608, "accepted": 1536, "median_err_nm": 0.7344129436230203, "p95_err_nm": 154.8155937981237}, "selected_every_4th": {"visits": 396, "accepted": 396, "median_err_nm": 0.4095322103583672, "p95_err_nm": 0.7856347177186958}, "selected_every_frame": {"visits": 1608, "accepted": 1608, "median_err_nm": 0.3186047835405333, "p95_err_nm": 1.0068011095632845}, "selected_every_frame_reset": {"visits": 1608, "accepted": 1608, "median_err_nm": 0.2866473893191426, "p95_err_nm": 1.0018710748806812}, "weak_every_frame": {"visits": 1608, "accepted": 1024, "median_err_nm": 52.242822915498195, "p95_err_nm": 124.08564521987978}}, "guarded_random_instruments_without_usable_strip": 0, "twin_readiness": {"triggered": 7, "shape_failures": 0, "programmes": ["C_slow_long"], "one_sided_95_upper_bound_failure_rate": 0.3481636551311609}}, "extra": {"realtime": {"heathist_w_vs_heathist": {"median_heathist_w": 5.363194312563198, "median_heathist": 5.398217156899376, "heathist_w_lower_in": "14/24", "median_paired_heathist_minus_heathist_w_nm": 0.1832260925513487, "ci95_by_instrument": [-0.4625061571689262, 0.3292177252542512]}, "heathist_w_vs_twin": {"median_heathist_w": 5.363194312563198, "median_twin": 6.7891763632509505, "heathist_w_lower_in": "21/24", "median_paired_twin_minus_heathist_w_nm": 1.948038238306327, "ci95_by_instrument": [0.921137302234686, 3.4417834483354173]}}, "frame_ahead": {"heathist_w_vs_heathist": {"median_heathist_w": 8.429633427552352, "median_heathist": 7.368196788992314, "heathist_w_lower_in": "10/24", "median_paired_heathist_minus_heathist_w_nm": -0.20519181099034078, "ci95_by_instrument": [-0.5396731193211788, 0.3145165156621985]}, "heathist_w_vs_twin": {"median_heathist_w": 8.429633427552352, "median_twin": 10.84062547351757, "heathist_w_lower_in": "19/24", "median_paired_twin_minus_heathist_w_nm": 1.7417250562192206, "ci95_by_instrument": [0.8696487374306212, 4.221196128742816]}}, "z_rms_median_nm": {"heathist": 9.695707135355075, "heathist_w": 2.3824802699961483, "lagreg": 9.695707135355075, "linear": 9.695707135355075, "none": 2230.3775474872764, "offset": 9.695707135355075, "sensreg": 9.695707135355075, "twin": 4.988587315257107, "twin_open": 34.91908278224829}, "z_heathist_w_lower_than_twin_in": "24/24", "hidden_temperature_rmse_K": {"twin_S_rmse_K": {"median": 3.7333173316550123, "max": 20.878145472157}, "twin_P_rmse_K": {"median": 1.2303994048528333, "max": 1.524380915901625}, "twin_K_rmse_K": {"median": 4.319391578406279, "max": 7.100398988353683}, "map_S_rmse_K": {"median": 0.16244330112805416, "max": 0.17448514121438258}, "heater_as_S_rmse_K": {"median": 4.153704827092811, "max": 7.00585188094137}}, "strips": [{"policy": "guarded_random_every_frame", "n": 600, "on_target_ok": 595, "on_target_10": 547, "shape_ok": 600, "verified": 576, "verified_but_off_target": 5}, {"policy": "no_reference", "n": 624, "on_target_ok": 354, "on_target_10": 135, "shape_ok": 623, "verified": 0, "verified_but_off_target": 0}, {"policy": "random_every_frame", "n": 600, "on_target_ok": 493, "on_target_10": 437, "shape_ok": 600, "verified": 552, "verified_but_off_target": 85}, {"policy": "selected_every_4th", "n": 612, "on_target_ok": 587, "on_target_10": 452, "shape_ok": 611, "verified": 516, "verified_but_off_target": 11}, {"policy": "selected_every_frame", "n": 600, "on_target_ok": 595, "on_target_10": 546, "shape_ok": 600, "verified": 576, "verified_but_off_target": 5}, {"policy": "selected_every_frame_reset", "n": 600, "on_target_ok": 595, "on_target_10": 550, "shape_ok": 600, "verified": 576, "verified_but_off_target": 5}, {"policy": "weak_every_frame", "n": 600, "on_target_ok": 57, "on_target_10": 34, "shape_ok": 600, "verified": 420, "verified_but_off_target": 387}], "strip_visits": {"guarded_random_every_frame": {"visits": 600, "accepted": 600, "median_err_nm": 0.697599962687666, "p95_err_nm": 2.9785440983076765}, "random_every_frame": {"visits": 600, "accepted": 575, "median_err_nm": 0.9408154412700998, "p95_err_nm": 153.41560665102838}, "selected_every_4th": {"visits": 144, "accepted": 144, "median_err_nm": 0.404404191196153, "p95_err_nm": 0.7024912141488042}, "selected_every_frame": {"visits": 600, "accepted": 600, "median_err_nm": 0.3509617876473473, "p95_err_nm": 1.1423012064499811}, "selected_every_frame_reset": {"visits": 600, "accepted": 600, "median_err_nm": 0.3235785006753503, "p95_err_nm": 1.1723545069986832}, "weak_every_frame": {"visits": 600, "accepted": 430, "median_err_nm": 55.058503633680075, "p95_err_nm": 156.88479577126952}}, "guarded_random_instruments_without_usable_strip": 0, "twin_readiness": {"triggered": 2, "shape_failures": 0, "programmes": ["G_partial_reheat"], "one_sided_95_upper_bound_failure_rate": 0.7763932022500211}}, "reference_frequency_weighted_lower_rms_than_reset": {"extra/sigma3/every0": "0/24", "extra/sigma3/every1": "14/24", "extra/sigma3/every2": "7/24", "extra/sigma3/every4": "12/24", "extra/sigma3/every8": "19/24", "extra/sigma10/every0": "0/24", "extra/sigma10/every1": "23/24", "extra/sigma10/every2": "20/24", "extra/sigma10/every4": "19/24", "extra/sigma10/every8": "17/24", "pre-declared/sigma3/every0": "0/48", "pre-declared/sigma3/every1": "29/48", "pre-declared/sigma3/every2": "19/48", "pre-declared/sigma3/every4": "28/48", "pre-declared/sigma3/every8": "29/48", "pre-declared/sigma10/every0": "0/48", "pre-declared/sigma10/every1": "47/48", "pre-declared/sigma10/every2": "42/48", "pre-declared/sigma10/every4": "39/48", "pre-declared/sigma10/every8": "35/48"}, "strip_guard": {"margin_min": 7.054454864689497}, "period_demo": [{"surface": "grating + particles + terrace", "true_shift_x_nm": 10.0, "estimate_x_nm": 9.980658572071425, "accepted": true, "lock_range_nm": 996.09375}, {"surface": "grating + particles + terrace", "true_shift_x_nm": 500.0, "estimate_x_nm": null, "accepted": false, "lock_range_nm": 996.09375}, {"surface": "grating + particles + terrace", "true_shift_x_nm": 1000.0, "estimate_x_nm": 0.02440054762630362, "accepted": true, "lock_range_nm": 996.09375}, {"surface": "grating only (no particles)", "true_shift_x_nm": 10.0, "estimate_x_nm": 9.980658572071425, "accepted": true, "lock_range_nm": 996.09375}, {"surface": "grating only (no particles)", "true_shift_x_nm": 500.0, "estimate_x_nm": null, "accepted": false, "lock_range_nm": 996.09375}, {"surface": "grating only (no particles)", "true_shift_x_nm": 1000.0, "estimate_x_nm": 0.02440054762630362, "accepted": true, "lock_range_nm": 996.09375}]}}};
+const $ = (i) => document.getElementById(i);
+const tw = D.twin, cfg = D.cfg, smp = D.sample;
+const PRE = { A: D.programmes.A_calibration, B: D.programmes.B_fast_short, C: D.programmes.C_slow_long, E: D.programmes.E_staircase };
+const css = (v) => getComputedStyle(document.body).getPropertyValue(v).trim();
+const NAMES = { none: "No correction", offset: "Offset tracking", linear: "Linear extrapolation", sensreg: "Sensor regression", lagreg: "Lagged sensor regression", heathist: "Heater history", heathist_w: "Heater history, noise-weighted", twin: "Twin (Kalman filter)" };
+const COL = { none: "--gry", offset: "--acc", linear: "--aqua", sensreg: "--yel", lagreg: "--mag", heathist: "--vio", heathist_w: "--ink2", twin: "--blue" };
+const PX = 5000 / 256;
+let view = "shape", refEvery = 256, refNoise = 3;
+let S = null, prog = null, timer = null;
+
+function simple() {
+  return { name: "custom", T_start_C: 25, pre_hold_min: 10, steps: [{ ramp_to_C: +$("sp").value, rate_C_per_min: +$("rate").value },
+    { hold_min: +$("hold").value }, { ramp_to_C: 25, rate_C_per_min: +$("cool").value }, { hold_min: 40 }] };
+}
+function labels() {
+  $("spo").textContent = $("sp").value + " C"; $("rateo").textContent = $("rate").value + " C/min";
+  $("holdo").textContent = $("hold").value + " min"; $("coolo").textContent = $("cool").value + " C/min";
+}
+$("presets").innerHTML = [["custom", "Custom"], ["A", "A: calibration"], ["B", "B: fast"], ["C", "C: slow"], ["E", "E: staircase"]]
+  .map(([k, l]) => `<button data-p="${k}" class="${k === "custom" ? "on" : ""}">${l}</button>`).join("");
+
+function run() {
+  labels();
+  const sim = DT.simulate(cfg, prog, { seed: 7 });
+  const obs = DT.observe(sim, tw, { seed: 7, fix_every_s: refEvery || 1e12, fix_sigma: refNoise });
+  const c = { none: [0, 1, 2].map(() => new Float64Array(sim.N)), offset: DT.offset(obs), linear: DT.linear(obs),
+    sensreg: DT.sensreg(obs, tw.sensreg_W, []), lagreg: DT.sensreg(obs, tw.lagreg_W, tw.lagreg_lags),
+    heathist: DT.heathist(obs, tw.heathist_W, tw.heathist_taus),
+    heathist_w: DT.heathistW(obs, tw.heathist_W, tw.heathist_taus, tw.heathist_q), twin: DT.kalman(obs, tw) };
+  const res = {};
+  for (const m in c) res[m] = [0, 1, 2].map(a => sim.d[a].map((v, k) => (k + 1 < sim.N ? v + 0.25 * (sim.d[a][k + 1] - v) : v) - c[m][a][k]));
+  S = { sim, obs, c, res };
+  const t0 = $("t0"); t0.max = Math.max(0, sim.N - 257);
+  const K = sim.K, hi = K.lab.indexOf("hold"); if (+t0.value > +t0.max || t0.dataset.p !== prog.name) { t0.value = hi >= 0 ? Math.round(K.t[hi]) : 0; t0.dataset.p = prog.name; }
+  bars(); charts(); frame();
+}
+function fmtT(s) { return (s / 60).toFixed(1) + " min"; }
+function frame() {
+  if (!S) return;
+  const m = $("meth").value, t0 = +$("t0").value, e = S.res[m], px = 160;
+  const img = DT.frame(smp, t0, e, S.sim.gain, px, 5000, 256, view === "abs");
+  const cv = $("cv"), ctx = cv.getContext("2d"), id = ctx.createImageData(px, px);
+  for (let i = 0; i < px; i++) for (let j = 0; j < px; j++) {
+    const v = Math.max(0, Math.min(1, (img[i * px + j] + 2) / 26)), o = ((px - 1 - i) * px + j) * 4;
+    id.data[o] = 255 * Math.min(1, v * 1.6 + 0.15); id.data[o + 1] = 255 * Math.max(0, Math.min(1, v * 1.6 - 0.5)); id.data[o + 2] = 255 * Math.max(0, v * 2 - 1.2); id.data[o + 3] = 255;
+  }
+  ctx.putImageData(id, 0, 0);
+  ctx.strokeStyle = "#2bd1ff"; ctx.lineWidth = 1;
+  for (let gx = 750; gx < 5000; gx += 1000) for (let gy = 750; gy < 5000; gy += 1000) {
+    const x = gx / 5000 * px, y = px - gy / 5000 * px; ctx.beginPath(); ctx.moveTo(x - 4, y); ctx.lineTo(x + 4, y); ctx.moveTo(x, y - 4); ctx.lineTo(x, y + 4); ctx.stroke();
+  }
+  const M = DT.metrics(e, t0), w = M.shape, off = M.onTarget;
+  $("tnow").textContent = fmtT(t0); $("phase").textContent = "phase: " + DT.phaseAt(S.sim.K, t0) + ", setpoint " + S.sim.sp[t0].toFixed(1) + " C";
+  $("warp").innerHTML = `${w.toFixed(0)} <small>nm</small>`; $("warp").className = "big " + (w < PX ? "good" : "bad");
+  $("warpnote").textContent = w < PX ? "under 1 pixel (19.53 nm): straight" : `${(w / PX).toFixed(1)} pixels: features bent`;
+  $("off").innerHTML = `${off.toFixed(0)} <small>nm</small>`; $("off").className = "big " + (off < PX ? "good" : "bad");
+  $("offnote").textContent = (off < PX ? "every line within 1 pixel" : `${(off / PX).toFixed(1)} pixels off at worst`) + `; mean offset ${M.offset.toFixed(0)} nm`;
+  $("viewnote").textContent = view === "abs" ? "Absolute view: drawn where the tip really was. Cyan crosses = true pillar centres." :
+    "Shape view: frame re-centred on its first line, so it shows bending but hides how far off target it is. Cyan crosses = true pillar centres.";
+  charts(true);
+}
+function bars() {
+  const ms = ["none", "offset", "linear", "sensreg", "lagreg", "heathist", "heathist_w", "twin"], N = S.sim.N;
+  const v = ms.map(m => DT.rms(S.res[m]));
+  let good = {}; for (const m of ms) { let g = 0, o = 0, n = 0; for (let t = 0; t + 256 <= N; t += 256) { n++; const M = DT.metrics(S.res[m], t); if (M.shape < PX) g++; if (M.onTarget < PX) o++; } good[m] = [g, o, n]; }
+  const mx = Math.log10(Math.max(...v) * 1.2), mn = 0;
+  $("bars").innerHTML = ms.map((m, i) => `<div class="r"><span>${NAMES[m]}</span><div class="b" style="width:${Math.max(2, 100 * Math.log10(Math.max(v[i], 1)) / mx)}%;background:var(${COL[m]})"></div><span class="v">${v[i].toFixed(0)} nm</span></div>`).join("");
+  $("foot").textContent = `RMS of the lateral drift left after correction over the whole run (log scale). Frames straight (shape < 1 px) / on target (every line < 1 px): ` +
+    ms.map(m => `${NAMES[m]} ${good[m][0]}/${good[m][2]} straight, ${good[m][1]}/${good[m][2]} on target`).join("; ") + ".";
+}
+function axis(svg, W, H, xmax, ymin, ymax, ylab) {
+  const X = (t) => 44 + (W - 52) * t / xmax, Y = (v) => 8 + (H - 30) * (1 - (v - ymin) / (ymax - ymin || 1));
+  let g = `<line x1="44" x2="${W - 8}" y1="${H - 22}" y2="${H - 22}" stroke="var(--rule)"/>`;
+  const ty = niceTicks(ymin, ymax); for (const v of ty) g += `<line x1="44" x2="${W - 8}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--rule)" stroke-width=".5"/><text x="40" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+  for (const v of niceTicks(0, xmax / 60)) g += `<text x="${X(v * 60)}" y="${H - 6}" text-anchor="middle">${v}</text>`;
+  g += `<text x="${W - 8}" y="${H - 26}" text-anchor="end">min</text><text x="48" y="14">${ylab}</text>`;
+  return { X, Y, g };
+}
+function niceTicks(a, b) { const r = b - a || 1, s = Math.pow(10, Math.floor(Math.log10(r / 4))), st = [1, 2, 5, 10].map(k => k * s).find(k => r / k <= 5);
+  const o = []; for (let v = Math.ceil(a / st) * st; v <= b + 1e-9; v += st) o.push(+v.toFixed(6)); return o; }
+function path(arr, X, Y, step = 20) { let d = ""; for (let k = 0; k < arr.length; k += step) d += (k ? "L" : "M") + X(k).toFixed(1) + "," + Y(arr[k]).toFixed(1); return d; }
+function charts(cursorOnly) {
+  const t0 = +$("t0").value;
+  for (const id of ["ch1", "ch2"]) {
+    const svg = $(id), W = svg.clientWidth || 400, H = 190;
+    if (!cursorOnly || !svg.dataset.w || +svg.dataset.w !== W) { svg.dataset.w = W; draw(id, svg, W, H); }
+    const ax = svg._ax; const cur = svg.querySelector(".cur");
+    if (ax && cur) { cur.setAttribute("x", ax.X(t0)); cur.setAttribute("width", Math.max(1, ax.X(t0 + 256) - ax.X(t0))); }
+  }
+}
+function draw(id, svg, W, H) {
+  const sim = S.sim, N = sim.N;
+  if (id === "ch1") {
+    const ser = [["Heater", sim.T[sim.ix.H], "--acc"], ["Sample (hidden)", sim.T[sim.ix.S], "--ink2"], ["Holder sensor B1", sim.sensors.B1, "--yel"], ["Stage sensor G2", sim.sensors.G2, "--aqua"], ["Head (hidden)", sim.T[sim.ix.P], "--vio"], ["Cantilever (hidden)", sim.T[sim.ix.K], "--mag"]];
+    const all = ser.flatMap(s => [Math.min(...s[1]), Math.max(...s[1])]);
+    const ax = axis(svg, W, H, N, Math.floor(Math.min(...all)), Math.ceil(Math.max(...all)), "C"); svg._ax = ax;
+    svg.innerHTML = `<rect class="cur" y="8" height="${H - 30}" fill="var(--rule)" opacity=".6"/>` + ax.g + ser.map(s => `<path d="${path(s[1], ax.X, ax.Y)}" fill="none" stroke="var(${s[2]})" stroke-width="2"/>`).join("");
+    $("k1").innerHTML = ser.map(s => `<span><i style="background:var(${s[2]})"></i>${s[0]}</span>`).join("");
+  } else {
+    const m = $("meth").value, d = sim.d, c = S.c[m];
+    const ser = [["true x", d[0], "--blue", ""], ["true y", d[1], "--aqua", ""], ["true z / 4", d[2].map(v => v / 4), "--mag", ""],
+      [NAMES[m] + " x", c[0], "--ink", "4 3"]];
+    const all = ser.flatMap(s => [Math.min(...s[1]), Math.max(...s[1])]);
+    const ax = axis(svg, W, H, N, Math.min(...all), Math.max(...all), "nm"); svg._ax = ax;
+    svg.innerHTML = `<rect class="cur" y="8" height="${H - 30}" fill="var(--rule)" opacity=".6"/>` + ax.g + ser.map(s => `<path d="${path(s[1], ax.X, ax.Y)}" fill="none" stroke="var(${s[2]})" stroke-width="${s[3] ? 1.5 : 2}" stroke-dasharray="${s[3]}"/>`).join("")
+      + S.obs.fix_idx.map((k, i) => `<circle cx="${ax.X(k)}" cy="${ax.Y(S.obs.fix[0][i])}" r="2.5" fill="var(--panel)" stroke="var(--blue)"/>`).join("");
+    $("k2").innerHTML = ser.map(s => `<span><i style="background:var(${s[2]})"></i>${s[0]}</span>`).join("") + `<span>circles: position fixes</span>`;
+  }
+}
+let deb = null;
+function schedule() { clearTimeout(deb); deb = setTimeout(run, 60); }
+for (const id of ["sp", "rate", "hold", "cool"]) $(id).addEventListener("input", () => { prog = simple(); setPreset("custom"); labels(); schedule(); });
+$("meth").addEventListener("change", () => { charts(); draw("ch2", $("ch2"), $("ch2").clientWidth || 400, 190); frame(); });
+$("t0").addEventListener("input", frame);
+function setPreset(k) { for (const b of $("presets").children) b.classList.toggle("on", b.dataset.p === k); }
+function describe(p) { return p.steps.map(s => s.ramp_to_C !== undefined ? `to ${s.ramp_to_C} C at ${s.rate_C_per_min} C/min` : `hold ${s.hold_min} min`).join(", then "); }
+function applyPreset(k) {
+  setPreset(k); prog = k === "custom" ? simple() : PRE[k];
+  const st = prog.steps, single = st.length === 4 && st[0].ramp_to_C !== undefined && st[1].hold_min !== undefined && st[2].ramp_to_C === prog.T_start_C;
+  if (k !== "custom" && single) { $("sp").value = st[0].ramp_to_C; $("rate").value = st[0].rate_C_per_min; $("hold").value = st[1].hold_min; $("cool").value = st[2].rate_C_per_min; }
+  const lock = k !== "custom" && !single;
+  for (const id of ["sp", "rate", "hold", "cool"]) $(id).disabled = lock;
+  $("seq").hidden = k === "custom"; $("seq").textContent = k === "custom" ? "" : `Programme ${prog.name}: from ${prog.T_start_C} C, ${describe(prog)}.` + (lock ? " Choose Custom to use the sliders." : "");
+  labels(); schedule();
+}
+$("presets").addEventListener("click", (ev) => { const k = ev.target.dataset?.p; if (!k) return; applyPreset(k); });
+$("noise").addEventListener("click", (ev) => { const n = ev.target.dataset?.n; if (n === undefined) return; refNoise = +n; for (const b of $("noise").children) b.classList.toggle("on", b.dataset.n === n); run(); });
+$("refs").addEventListener("click", (ev) => { const r = ev.target.dataset?.r; if (r === undefined) return; refEvery = +r; for (const b of $("refs").children) b.classList.toggle("on", b.dataset.r === r); run(); });
+$("views").addEventListener("click", (ev) => { const v = ev.target.dataset?.v; if (!v) return; view = v; for (const b of $("views").children) b.classList.toggle("on", b.dataset.v === v); frame(); });
+$("play").addEventListener("click", () => {
+  if (timer) { clearInterval(timer); timer = null; $("play").textContent = "Play"; return; }
+  $("play").textContent = "Pause";
+  timer = setInterval(() => { const t = $("t0"); t.value = (+t.value + 30) % (+t.max + 1); frame(); }, 120);
+});
+const ro = new ResizeObserver(() => S && charts()); ro.observe($("ch1"));
+if (D.headline) {
+  const h = D.headline.pre, rt = h.realtime.median_lat_rms_nm, fa = h.frame_ahead.median_lat_rms_nm;
+  const r = (n, m, sg = 3) => D.headline.refs.find(x => x.ref_every === n && x.method === m && x.fix_sigma === sg);
+  const pct = (x) => (100 * x.on_target_ok / x.n_frames).toFixed(0);
+  $("lead").innerHTML = `A heated AFM can give a straight-looking image of the wrong place. In ${r(0, "heathist").n_frames} simulated frames, a heater-history model kept every frame straight, but without further position references only <b>${pct(r(0, "heathist"))}%</b> stayed within one pixel of the intended site; one reference every 4th frame gave <b>${pct(r(4, "heathist"))}%</b>, every frame <b>${pct(r(1, "heathist"))}%</b>. With noisy 10 nm references every frame, noise-weighted heater history kept <b>${pct(r(1, "heathist_w", 10))}%</b> on target, plain heater history ${pct(r(1, "heathist", 10))}%, our physical twin ${pct(r(1, "twin", 10))}%. Line-by-line median drift left (3 nm references): noise-weighted <b>${rt.heathist_w.toFixed(1)} nm</b>, twin ${rt.twin.toFixed(1)} nm, uncorrected ${rt.none.toFixed(0)} nm. Switch views to see shape versus position.`;
+}
+prog = simple(); run();
+}
+</script>
+</body>
+</html>

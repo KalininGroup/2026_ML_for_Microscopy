@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Where did the AFM tip land? · 2.10</title>
+<style>
+:root{--ink:#112f39;--muted:#48626c;--ground:#f4f5f1;--light:#d4dfdb;--sea:#006f6e;--red:#b74929;--blue:#2b609d}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--ground);font:16px/1.52 system-ui,-apple-system,sans-serif}
+main{max-width:1232px;margin:auto;padding:clamp(15px,3vw,42px)}
+header{display:grid;grid-template-columns:1fr 1fr;align-items:end;gap:30px;border-top:4px solid var(--sea);padding:20px 0 14px}
+.eyebrow{font-size:.74rem;font-weight:760;color:var(--sea);text-transform:uppercase;letter-spacing:.14em}
+h1,h2,p,figure{margin:0}
+h1{font-size:clamp(1.7rem,3.8vw,3.2rem);line-height:1.04;letter-spacing:-.045em;margin-top:8px}
+h2{font-size:1.11rem;line-height:1.32}
+p,figcaption{color:var(--muted)}
+a{color:var(--sea);text-underline-offset:.18em}
+a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #9d6428;outline-offset:2px}
+#controls{display:grid;grid-template-columns:auto 1fr 1fr;align-items:center;gap:24px;background:var(--ink);padding:15px 20px;color:white}
+label{display:flex;align-items:center;gap:10px;font-size:.88rem;font-weight:600;white-space:nowrap}
+select{padding:7px;border:1px solid white;color:var(--ink);background:#fff;font:inherit;border-radius:4px}
+input{width:100%;min-width:60px;accent-color:#91e4cc}
+output{min-width:4.5em;text-align:right;font-variant-numeric:tabular-nums}
+.charts{display:grid;grid-template-columns:40% 60%;background:white}
+.path,.profiles{padding:19px}
+.path{border-right:1px solid var(--light)}
+.profile+.profile{border-top:1px solid var(--light);padding-top:13px}
+.legend{font-size:.84rem;display:flex;gap:16px;flex-wrap:wrap;padding:4px 0 0}
+.legend span:before{content:"";display:inline-block;width:16px;border-top:3px solid currentColor;margin:0 5px 3px 0}
+.legend .dashed:before{border-top-style:dashed}
+svg{width:100%;height:auto;display:block;overflow:visible;font-family:inherit;font-variant-numeric:tabular-nums}
+#detail{background:white;padding:13px 20px;border-top:1px solid var(--light);font-variant-numeric:tabular-nums}
+#pixel{font-size:.95rem}
+#timing,#tip,.small,footer{font-size:.87rem}
+#timing{margin-top:7px}
+#tip{padding:8px 0}
+section{margin-top:26px}
+.table{overflow-x:auto;background:white;margin:12px 0 7px}
+table{width:100%;border-collapse:collapse;white-space:nowrap;font-size:.88rem;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:10px;border-bottom:1px solid var(--light)}
+th:first-child,td:last-child,th:last-child{text-align:left}
+thead{background:#e4ede8}
+td strong{color:var(--red)}
+#figures{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+img{display:block;width:100%;height:auto}
+figure{background:white;align-self:start}
+figure:first-of-type{grid-column:1/-1}
+figcaption{font-size:.87rem;padding:9px 14px}
+footer{margin-top:26px;border-top:1px solid var(--light);padding-top:14px}
+code{overflow-wrap:anywhere}
+@media(max-width:820px){
+header,#controls,.charts,#figures{grid-template-columns:1fr;gap:12px}
+.path{border-right:0;border-bottom:1px solid var(--light)}
+#path{max-width:410px;margin:auto}
+.path,.profiles{padding:14px}
+}
+@media print{body{background:white}#controls{background:#eee;color:var(--ink)}section,figure{break-inside:avoid}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><div class="eyebrow">2.10 · AFM forward simulation</div><h1>Where did the tip land?</h1></div>
+<p>@@STORY@@</p>
+</header>
+<noscript>To inspect individual pixels, enable JavaScript in your local browser. The static tables and images below are also available without JavaScript.</noscript>
+<div id="explorer" hidden>
+<div id="controls">
+<label>Scan <select id="run"></select></label>
+<label>Row <input id="row" type="range" min="0" step="1"><output id="rowValue" for="row"></output></label>
+<label>Column <input id="col" type="range" min="0" step="1"><output id="colValue" for="col"></output></label>
+</div>
+<div class="charts">
+<div class="path">
+<h2>Sample positions in the plane</h2>
+<div class="legend"><span class="dashed">Nominal</span><span style="color:var(--sea)">Sampled</span></div>
+<svg id="path" viewBox="0 0 430 420" role="img" aria-label="Nominal and displaced positions on selected and surrounding scan rows"></svg>
+<p id="timing"></p>
+</div>
+<div class="profiles">
+<div class="profile">
+<h2>Height along this row</h2>
+<div class="legend"><span class="dashed">Reference</span><span style="color:var(--sea)">Indicated height</span></div>
+<svg id="heights" viewBox="0 0 610 181" role="img" aria-label="Reference and simulated height against nominal X on the selected row"></svg>
+</div>
+<div class="profile">
+<h2>What changed the height?</h2>
+<div class="legend"><span style="color:var(--blue)">Lateral</span><span style="color:var(--red)">Vertical</span><span>Total error</span></div>
+<svg id="effects" viewBox="0 0 610 181" role="img" aria-label="Height error from lateral resampling, vertical offset and their sum"></svg>
+</div>
+</div>
+</div>
+<div id="detail" aria-live="polite"><div id="pixel"></div><p id="terms"></p></div>
+<p id="tip">Indices start at zero, with row 0 at the bottom. Use the sliders or arrow keys. Dots mark the selected pixel. Faint lines show a sample of other rows. Lines connect samples only along each trace.</p>
+</div>
+<section>
+<h2>Whole scan · errors and displacement in nm</h2>
+<div class="table"><table>
+<thead><tr><th scope="col">Scan</th><th scope="col">Hold</th><th scope="col">XYZ RMS</th><th scope="col">XYZ peak</th><th scope="col">Lateral RMS</th><th scope="col">Vertical RMS</th><th scope="col">Height RMS</th><th scope="col">Data</th></tr></thead>
+<tbody>@@SUMMARY@@</tbody></table></div>
+<p class="small">XYZ uses the length of the displacement vector at each pixel. The final three columns of numbers describe height errors. The signed lateral and vertical terms add before squaring, so their RMS values need a cross term. Every sampled pixel counts. No flattening or alignment.</p>
+</section>
+<section id="figures">@@FIGURES@@</section>
+<footer>
+<p>The thermal network starts at 20 °C. Fixed mechanical coefficients determine relative tip motion. The simulated holder probes have lag and bias. No random noise, cantilever feedback dynamics, drift correction or experimental calibration is included.</p>
+<p>Numerical record · SHA-256 <code>@@RECORD@@</code></p>
+</footer>
+</main>
+<script id="payload" type="application/json">@@DATA@@</script>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const runs = JSON.parse($("payload").textContent);
+const ink = "#112f39", sea = "#006f6e", red = "#b74929", blue = "#2b609d", muted = "#48626c";
+const f = (v,d=3) => Number(v).toFixed(d).replace(/^-0\.000$/, "0.000");
+const tick = n => Number(n.toPrecision(4)).toString();
+function line(x0,y0,x1,y1,c,w,dash="") {
+  return '<line x1="'+x0+'" y1="'+y0+'" x2="'+x1+'" y2="'+y1+'" stroke="'+c+'" stroke-width="'+w+'" stroke-dasharray="'+dash+'"/>';
+}
+function label(x,y,txt,anchor="middle") {
+  return '<text x="'+x+'" y="'+y+'" font-size="12" text-anchor="'+anchor+'" fill="'+muted+'">'+txt+'</text>';
+}
+function dot(x,y,c) {
+  return '<circle cx="'+x+'" cy="'+y+'" r="4.5" stroke="white" stroke-width="1.5" fill="'+c+'"/>';
+}
+function trace(xs,ys,X,Y,color,width,dash="",opacity=1) {
+  const points = xs.map((x,i) => f(X(x),2)+","+f(Y(ys[i]),2)).join(" ");
+  return '<polyline fill="none" points="'+points+'" stroke="'+color+'" stroke-width="'+width+'" stroke-dasharray="'+dash+'" opacity="'+opacity+'" stroke-linejoin="round"/>';
+}
+function positions(d,r,c) {
+  const cx = (d.maxX+d.minX)/2, cy = (d.maxY+d.minY)/2;
+  const span = Math.max(d.maxX-d.minX, d.maxY-d.minY)*1.1;
+  const X = x => 234+(x-cx)*337/span, Y = y => 201-(y-cy)*337/span;
+  let s = label(63,16,"Y (nm)","start")+label(234,411,"X (nm)");
+  for (const a of [-.4,0,.4]) {
+    const x = cx+a*span, y = cy+a*span;
+    s += line(X(x),30,X(x),370,"#e3e8e6",1)+label(X(x),389,tick(x));
+    s += line(65,Y(y),403,Y(y),"#e3e8e6",1)+label(58,Y(y)+4,tick(y),"end");
+  }
+  const rows = new Set(Array.from({length:9},(_,i)=>Math.round((d.rows-1)*i/8)));
+  rows.delete(r);
+  for (const j of [...rows,r]) {
+    const xx = d.x.map((x,k)=>x+d.dx[j][k]);
+    const yy = d.dy[j].map(v=>d.y[j]+v);
+    s += trace(d.x,d.x.map(()=>d.y[j]),X,Y,ink,j===r?2:1,"5 4",j===r?1:.21);
+    s += trace(xx,yy,X,Y,sea,j===r?2.4:1.2,"",j===r?1:.24);
+    if (j===r) s += dot(X(d.x[c]),Y(d.y[j]),ink)+dot(X(xx[c]),Y(yy[c]),sea);
+  }
+  $("path").innerHTML = s;
+}
+function profile(id,d,c,series) {
+  const values = series.flatMap(q=>q[0]);
+  if (id==="effects") values.push(0);
+  const lo = Math.min(...values), hi = Math.max(...values), mid = (lo+hi)/2;
+  const span = Math.max(hi-lo,1e-6);
+  const X = x => 72+516*(x-d.x[0])/(d.x[d.cols-1]-d.x[0]);
+  const Y = y => 78-109*(y-mid)/span;
+  let s = label(72,12,"Height (nm)","start")+label(330,178,"Nominal X (nm)");
+  for (const t of [0,.5,1]) {
+    const y = lo+t*span, x = d.x[0]+t*(d.x[d.cols-1]-d.x[0]);
+    s += line(72,Y(y),588,Y(y),"#dce4e1",1)+label(64,Y(y)+4,tick(y),"end");
+    s += label(X(x),155,tick(x));
+  }
+  if (id==="effects") s += line(72,Y(0),588,Y(0),"#9aacae",1);
+  s += line(X(d.x[c]),17,X(d.x[c]),140,"#778890",1.3,"3 3");
+  for (const [ys,color,dash] of series) s += trace(d.x,ys,X,Y,color,2,dash);
+  for (const [ys,color] of series) s += dot(X(d.x[c]),Y(ys[c]),color);
+  $(id).innerHTML = s;
+}
+function draw() {
+  const d = runs[Number($("run").value)], r = Number($("row").value), c = Number($("col").value);
+  const times = d.t[r], err = d.lat[r].map((v,i)=>v+d.z[r][i]);
+  $("rowValue").textContent = r+" / "+(d.rows-1);
+  $("colValue").textContent = c+" / "+(d.cols-1);
+  positions(d,r,c);
+  profile("heights",d,c,[[d.ref[r],ink,"5 4"],[d.scan[r],sea,""]]);
+  profile("effects",d,c,[[d.lat[r],blue,""],[d.z[r],red,"6 3"],[err,ink,""]]);
+  const rms = Math.sqrt(err.reduce((sum,v)=>sum+v*v,0)/d.cols);
+  $("timing").textContent = "Row "+r+" · "+f(Math.min(...times))+" to "+f(Math.max(...times))+" s · "+
+    (times[0]<times[1]?"left to right":"right to left")+" · height RMS "+f(rms)+" nm. Profiles rescale for each row.";
+  $("pixel").textContent = f(times[c],6)+" s · Nominal XY ("+f(d.x[c])+", "+f(d.y[r])+") nm → sampled XY ("+
+    f(d.x[c]+d.dx[r][c])+", "+f(d.y[r]+d.dy[r][c])+") nm · ΔXYZ ("+f(d.dx[r][c])+", "+f(d.dy[r][c])+", "+f(d.z[r][c])+") nm";
+  $("terms").textContent = "Reference "+f(d.ref[r][c])+" nm · lateral "+f(d.lat[r][c])+" nm · vertical "+
+    f(d.z[r][c])+" nm · indicated "+f(d.scan[r][c])+" nm · total error "+f(err[c])+" nm";
+}
+runs.forEach((d,i)=>{
+  const label = d.tag==="custom" ? "Input" : "Run "+d.tag;
+  $("run").add(new Option(label+" · "+d.hold+" s hold",String(i)));
+});
+for (const [key,n] of [["row",runs[0].rows],["col",runs[0].cols]]) {
+  $(key).max = n-1;
+  $(key).value = Math.floor(n/2);
+  $(key).addEventListener("input",draw);
+}
+$("run").addEventListener("change",draw);
+draw();
+$("explorer").hidden = false;
+</script>
+</body>
+</html>

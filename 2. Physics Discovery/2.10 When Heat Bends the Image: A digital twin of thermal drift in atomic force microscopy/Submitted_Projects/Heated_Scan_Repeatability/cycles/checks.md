@@ -1,0 +1,19 @@
+# Independent review · One-thermometer reset bound
+
+**Conditional pass.** The nominal derivation and calibration-box derivation support **49.393 and 54.865 nm/K**, respectively, for the prescribed NE channel. Both round the reported numerical upper estimates upward. I checked the algebra and source, without recomputing the eigensystem or enclosing floating-point errors. The analytic implication is sound provided the reported modal prefix inequalities hold. This is not a machine-verified numerical certificate.
+
+## Why the argument works
+
+- Identical subsequent forcing on the same fixed instrument cancels in a common coordinate frame. A passive, positive heat kernel and positive lag recurrence allow earlier readings to be discarded for a lower bound. In reset_bound.py the 59 young impulse-age intervals plus one unbounded older interval cover continuous ages. Abel summation controls signed mechanical contributions. Integrating those bounds covers arbitrary finite nonnegative stage histories from equilibrium, including repeated cycles.
+- The robust implementation keeps the capacity metric and modes fixed, multiplies all decay rates by one fixed r ∈ [0.95,1.05], and allows independent ±5% deviations on the 36 source weights and 18 signed mechanical coefficients. Dividing by the positive slow-mode excitation removes a common nonnegative source gain. Zero input contributes zero. This cancellation does not justify unknown thermometer gain or unbounded heating scale in a separate command-only predictor.
+- At r above the lower endpoint l, the remaining numerator weights exp[−(r−l)((λⱼ−λ₁)n+λⱼt₀)] decrease with mode index. Partial summation controls every prefix. The lag recurrence brackets positive weights before multiplying signed coefficients. Taking the tighter of two *complete* valid bounds is sound. Neither the exact motion nor the filtered reading must decrease monotonically. Only propagate a prior bound that includes exponential tail control, with rate 0.95λ₁ in the box, while the intervening stage rise stays zero.
+
+## How to apply it safely in the model
+
+Use the carried NE filter with 3.3 s lag, updated every second through the restart tick. The original code initializes a new filter on each call. A continuous history or explicit carry is essential. Use the actual first exposure at least 96.0041015625 s later. A stale sample, earlier exposure or re-zeroed displacement needs its own bound.
+
+For a 1 nm tolerance compare the unrounded product **factor × (corrected rise + total error) ≤ 1**. At 0.001 mK display precision round allowable upper rises **down** to 20.245 mK nominal or 18.226 mK robust. With total error 3 mK the robust corrected readout ceiling becomes **15.226 mK** at that precision. Using 18.227 mK would allow 1.000024355 nm. Reject a negative upper rise as inconsistent.
+
+Remove the −0.02 K output bias once. If an equilibrium baseline is available, subtraction already cancels constant additive offsets. The heater comparison assumes a fixed per-session offset. Baseline subtraction is then a stronger same-sensor control if both readings are available. Nearest-step digitization alone costs half a step on a single reading, up to a full step on a difference. Internal filter quantization needs a separate accumulated-error bound. Error limits must cover all checks simultaneously. With unknown positive gain a known lower gain limit is necessary.
+
+The reported unrounded upper-minus-old-pulse gaps are approximately 0.97 and 1.1 millionths of a nm/K. Those are numerical tightness checks, not error bars. The result bounds matched-raster XYZ disagreement. It does not establish matching internal temperatures, image fidelity at steps, hardware safety or actual wait savings. Independent thermal-link changes, hidden loads, subambient forcing and changing mechanical maps lie outside the proof.

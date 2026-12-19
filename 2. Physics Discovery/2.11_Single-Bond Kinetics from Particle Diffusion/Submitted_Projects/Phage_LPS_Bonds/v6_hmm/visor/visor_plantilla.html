@@ -1,0 +1,863 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>v6 viewer: phage bonds (challenge 2.11)</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface-1: #ffffff;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11,11,11,0.10);
+  --series-1: #257de0;   /* modelo v6 */
+  --series-2: #f47230;   /* datos / verdad */
+  --wash: rgba(37,125,224,0.08);
+  --neutral: #a8a8a8;
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --page: #0b0b0b;
+  --surface-1: #191919;
+  --text-primary: #efefef;
+  --text-secondary: #9c9c9c;
+  --grid: #303030;
+  --axis: #474747;
+  --border: rgba(255,255,255,0.10);
+  --series-1: #338ced;
+  --series-2: #e76624;
+  --wash: rgba(51,140,237,0.12);
+  --neutral: #6b6b6b;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface-1: #191919; --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --series-1: #338ced; --series-2: #e76624; --wash: rgba(51,140,237,0.12); --neutral: #6b6b6b;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root {
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: var(--page); color: var(--text-primary); min-height: 100vh;
+  padding: 16px 20px 40px; font-size: 14px;
+}
+h1 { font-size: 18px; font-weight: 600; margin: 0; }
+h2 { font-size: 14px; font-weight: 600; margin: 0; }
+.sub { color: var(--text-secondary); font-size: 12px; }
+header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 12px; }
+header .grow { flex: 1; }
+button, select, input[type=file]::file-selector-button {
+  font: inherit; color: var(--text-primary); background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; cursor: pointer;
+}
+button:hover, select:hover { background: var(--wash); }
+button[aria-pressed="true"] { border-color: var(--series-1); background: var(--wash); }
+button:focus-visible, select:focus-visible, input:focus-visible, canvas:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+.row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.filters { margin-bottom: 12px; }
+.filters label { color: var(--text-secondary); font-size: 12px; display: flex; gap: 6px; align-items: center; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; }
+.seg button + button { border-left: 1px solid var(--border); }
+.grid-top { display: grid; grid-template-columns: minmax(360px, 1.35fr) minmax(300px, 1fr); gap: 12px; }
+.grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+@media (max-width: 1100px) { .grid-top, .grid-3 { grid-template-columns: 1fr; } }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+.card header { margin-bottom: 6px; gap: 8px; }
+#campo-wrap { position: relative; width: 100%; aspect-ratio: 1 / 1; max-height: 72vh; }
+#campo { width: 100%; height: 100%; display: block; border-radius: 6px; cursor: crosshair; touch-action: none; }
+.player { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
+.player input[type=range] { flex: 1; accent-color: var(--series-1); }
+.tnum { font-variant-numeric: tabular-nums; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin: 8px 0 12px; }
+.tile { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+.tile .lab { color: var(--text-secondary); font-size: 12px; }
+.tile .val { font-size: 20px; font-weight: 600; margin-top: 2px; }
+.tile .det { color: var(--text-secondary); font-size: 11px; margin-top: 2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 12px; color: var(--text-secondary); font-size: 12px; align-items: center; }
+.legend .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+.legend .ln { display: inline-block; width: 14px; height: 0; border-top: 2px solid; margin-right: 4px; vertical-align: 3px; }
+.legend .ln.dash { border-top-style: dashed; }
+.legend .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+.ramp { display: inline-block; width: 120px; height: 10px; border-radius: 3px; vertical-align: -1px; margin: 0 4px; }
+svg text { fill: var(--text-secondary); font-size: 11px; font-family: inherit; }
+svg .t-strong { fill: var(--text-primary); }
+.chart { width: 100%; height: 220px; display: block; }
+.chart.tall { height: 170px; }
+#tooltip {
+  position: fixed; pointer-events: none; z-index: 10; display: none;
+  background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+  min-width: 140px;
+}
+#tooltip .tt-h { color: var(--text-secondary); margin-bottom: 4px; }
+#tooltip .tt-r { display: flex; align-items: center; gap: 6px; }
+#tooltip .tt-r b { font-weight: 600; min-width: 48px; }
+#tooltip .tt-r .k { display: inline-block; width: 12px; border-top: 2px solid; }
+#tooltip .tt-r .s { color: var(--text-secondary); }
+details { margin-top: 6px; }
+details summary { color: var(--text-secondary); font-size: 12px; cursor: pointer; }
+table { border-collapse: collapse; font-size: 12px; margin-top: 6px; font-variant-numeric: tabular-nums; }
+th, td { padding: 2px 8px; border-bottom: 1px solid var(--grid); text-align: right; }
+th { color: var(--text-secondary); font-weight: 500; }
+.tablewrap { max-height: 220px; overflow: auto; }
+#drop {
+  position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 20;
+  background: rgba(37,125,224,0.12); border: 3px dashed var(--series-1); font-size: 18px; font-weight: 600;
+}
+.msg { color: var(--text-secondary); font-size: 12px; padding: 18px 0; }
+.kv { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; font-size: 12px; }
+.kv dt { color: var(--text-secondary); }
+.kv dd { margin: 0; }
+footer { margin-top: 16px; color: var(--text-secondary); font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="viz-root" id="root">
+<header>
+  <div>
+    <h1>v6 viewer: how many bonds each phage holds</h1>
+    <div class="sub" id="fuente">Main solution: v6 hidden Markov model (LPS depletion, rates and diffusion for each particle)</div>
+  </div>
+  <div class="grow"></div>
+  <label class="sub" for="archivo">Load data (.json from the exporter, or .csv)</label>
+  <input type="file" id="archivo" accept=".json,.csv" multiple>
+  <select id="dataset" aria-label="Loaded movie"></select>
+  <button id="tema" aria-label="Switch light or dark theme">Theme</button>
+</header>
+
+<div class="row filters" role="toolbar" aria-label="Controls">
+  <label>Colour particles by
+    <span class="seg" id="modo">
+      <button data-m="v6" aria-pressed="true">v6 bonds</button>
+      <button data-m="verdad">Truth</button>
+      <button data-m="error">Error: v6 − truth</button>
+    </span>
+  </label>
+  <label for="estela">Trail <input type="range" id="estela" min="0" max="80" value="20"> <span id="estela-v" class="tnum">20</span> frames</label>
+  <label for="velocidad">Speed
+    <select id="velocidad">
+      <option value="5">5 frames/s</option><option value="15">15 frames/s</option>
+      <option value="30" selected>30 frames/s</option><option value="60">60 frames/s</option>
+      <option value="150">150 frames/s</option><option value="400">400 frames/s</option>
+    </select>
+  </label>
+  <label><input type="checkbox" id="solo-sel"> Selected track only</label>
+</div>
+
+<div class="grid-top">
+  <section class="card" aria-labelledby="h-campo">
+    <header class="row"><h2 id="h-campo">Field of view</h2><span class="sub" id="campo-info"></span></header>
+    <div id="campo-wrap"><canvas id="campo" tabindex="0" aria-label="Animation of the particles on the bilayer, coloured by number of bonds. Click a particle to select it."></canvas></div>
+    <div class="player">
+      <button id="play" aria-label="Play or pause">▶</button>
+      <button id="atras" aria-label="Previous frame">◀︎</button>
+      <button id="adelante" aria-label="Next frame">▶︎</button>
+      <input type="range" id="tiempo" min="0" max="0" value="0" aria-label="Movie time">
+      <span class="tnum" id="reloj">00:00</span>
+    </div>
+    <div class="legend" id="leyenda-campo" style="margin-top:8px"></div>
+    <div class="sub" style="margin-top:4px">Wheel: zoom · drag: move · double click: full view · click: select a track · space: play · ← →: frame</div>
+  </section>
+
+  <section class="card" aria-labelledby="h-ajuste">
+    <header class="row"><h2 id="h-ajuste">v6 fit of this movie</h2></header>
+    <div class="sub" id="meta-linea"></div>
+    <div class="tiles" id="tiles"></div>
+    <h2 style="margin-top:4px">Selected track</h2>
+    <div id="traza-info" class="msg">Click a particle in the field.</div>
+    <svg class="chart tall" id="g-traza-k" role="img" aria-label="Bonds of the selected track over time"></svg>
+    <div class="legend" id="leyenda-traza-k"></div>
+    <svg class="chart tall" id="g-traza-d" role="img" aria-label="Apparent diffusion of the selected track against the one the fit predicts"></svg>
+    <div class="legend" id="leyenda-traza-d"></div>
+    <details><summary>Show the track table</summary><div class="tablewrap" id="tabla-traza"></div></details>
+  </section>
+</div>
+
+<div class="grid-3">
+  <section class="card" aria-labelledby="h-ocu">
+    <header class="row"><h2 id="h-ocu">Particles on the surface, by number of bonds</h2></header>
+    <div class="sub" id="ocu-sub"></div>
+    <svg class="chart" id="g-ocu" role="img" aria-label="Visible particles by number of bonds during the movie"></svg>
+    <div class="legend" id="leyenda-ocu"></div>
+    <details><summary>Show table</summary><div class="tablewrap" id="tabla-ocu"></div></details>
+  </section>
+  <section class="card" aria-labelledby="h-lps">
+    <header class="row"><h2 id="h-lps">LPS left, c(t)</h2></header>
+    <div class="sub" id="lps-sub">kon(t) = kon · c(t): binding slows down as LPS is digested</div>
+    <svg class="chart" id="g-lps" role="img" aria-label="Fraction of LPS left during the movie, from the fit"></svg>
+    <details><summary>Show table</summary><div class="tablewrap" id="tabla-lps"></div></details>
+  </section>
+  <section class="card" aria-labelledby="h-ley">
+    <header class="row"><h2 id="h-ley">Diffusion law D(k)</h2></header>
+    <div class="sub" id="ley-sub"></div>
+    <svg class="chart" id="g-ley" role="img" aria-label="Diffusion measured for each number of bonds against the fitted law"></svg>
+    <div class="legend" id="leyenda-ley"></div>
+    <details><summary>Show table</summary><div class="tablewrap" id="tabla-ley"></div></details>
+  </section>
+</div>
+<footer id="pie">Formats: JSON from <code>v6_hmm/visor/exportar_visor.py</code> · CSV with <code>track_id, frame, x_um, y_um</code> (optional <code>bonds</code>, <code>bonds_true</code>) · CSV with the bonds of a submission (<code>track_id, frame, bonds</code>) to compare it with the active movie · CSV of constants (<code>movie_id, kon, koff, kdig, D_anchor</code>). Files are read in your browser and are not sent anywhe</footer>
+<div id="tooltip" role="status" aria-live="polite"></div>
+<div id="drop">Drop the files here</div>
+</div>
+
+<script id="demo" type="application/json">/*__DEMO__*/null</script>
+<script>
+"use strict";
+// ------------------------------------------------------------------ paleta
+const RAMPA = {   // rampa azul secuencial (pasos 250..700 claro; 600..150 oscuro, ordinal)
+  light: ["#84b9f3", "#6aabf1", "#519ced", "#338ced", "#257de0", "#2370cd", "#1b64be", "#1757ac", "#0f4a96", "#0e3d7e"],
+  dark:  ["#1757ac", "#1b64be", "#2370cd", "#257de0", "#338ced", "#519ced", "#6aabf1", "#84b9f3", "#9dc8f7", "#b6d5f8"],
+};
+const DIVERG = {  // error v6 - verdad: azul = subestima, rojo = sobreestima, gris = exacto
+  light: { neg: ["#84b9f3", "#338ced", "#1757ac"], pos: ["#f4a3a3", "#ec4647", "#b3292a"] },
+  dark:  { neg: ["#1b64be", "#338ced", "#9dc8f7"], pos: ["#a83334", "#eb6263", "#f5a6a6"] },
+};
+const tema = () => document.documentElement.dataset.theme ||
+  (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+const css = (v) => getComputedStyle(document.getElementById("root")).getPropertyValue(v).trim();
+function hex2rgb(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+function rgb2hex(c) { return "#" + c.map(v => Math.round(v).toString(16).padStart(2, "0")).join(""); }
+function colorK(k, N) {               // k = 1..N -> rampa ordinal
+  const r = RAMPA[tema()];
+  const u = N <= 1 ? 1 : (k - 1) / (N - 1);
+  const p = u * (r.length - 1), i = Math.min(Math.floor(p), r.length - 2), f = p - i;
+  const a = hex2rgb(r[i]), b = hex2rgb(r[i + 1]);
+  return rgb2hex(a.map((v, j) => v + (b[j] - v) * f));
+}
+function colorErr(e) {
+  const d = DIVERG[tema()];
+  if (e === 0) return css("--neutral");
+  const i = Math.min(Math.abs(e), 3) - 1;
+  return e < 0 ? d.neg[i] : d.pos[i];
+}
+
+// ------------------------------------------------------------------ estado
+const S = { datasets: [], ds: null, frame: 0, playing: false, modo: "v6", estela: 20, fps: 30, sel: -1,
+            vista: null, soloSel: false, params: {} };
+const $ = (id) => document.getElementById(id);
+
+// ------------------------------------------------------------------ carga de datos
+function construir(meta, col, trazas) {
+  const n = col.track.length;
+  let orden = null;
+  for (let i = 1; i < n; i++) {
+    if (col.track[i] < col.track[i - 1] || (col.track[i] === col.track[i - 1] && col.frame[i] <= col.frame[i - 1])) {
+      orden = Array.from({ length: n }, (_, j) => j)
+        .sort((a, b) => (col.track[a] - col.track[b]) || (col.frame[a] - col.frame[b]));
+      break;
+    }
+  }
+  const pick = (arr, T) => { if (!arr) return null; const o = new T(n); for (let i = 0; i < n; i++) o[i] = arr[orden ? orden[i] : i]; return o; };
+  const ds = { meta, n,
+    track: pick(col.track, Int32Array), frame: pick(col.frame, Int32Array),
+    x: pick(col.x, Float32Array), y: pick(col.y, Float32Array),
+    k: pick(col.k, Int16Array), kv: pick(col.kv, Int16Array) };
+  if (!ds.k) ds.k = ds.kv ? Int16Array.from(ds.kv) : new Int16Array(n).fill(1);
+  // trazas contiguas
+  const tr = []; const tOf = new Int32Array(n);
+  const esc = new Map();
+  if (trazas && trazas.track) trazas.track.forEach((t, i) => esc.set(t, trazas.escala[i]));
+  for (let i = 0; i < n; i++) {
+    if (i === 0 || ds.track[i] !== ds.track[i - 1]) tr.push({ id: ds.track[i], a: i, b: i + 1, esc: esc.get(ds.track[i]) ?? 1 });
+    else tr[tr.length - 1].b = i + 1;
+    tOf[i] = tr.length - 1;
+  }
+  ds.trazas = tr; ds.tOf = tOf;
+  let fmax = 0, kmax = 1, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (let i = 0; i < n; i++) {
+    if (ds.frame[i] > fmax) fmax = ds.frame[i];
+    if (ds.k[i] > kmax) kmax = ds.k[i];
+    if (ds.kv && ds.kv[i] > kmax) kmax = ds.kv[i];
+    const X = ds.x[i], Y = ds.y[i];
+    if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y;
+  }
+  meta.n_frames = Math.max(meta.n_frames || 0, fmax + 1);
+  meta.N = meta.N || (kmax > 6 ? 18 : 6);
+  ds.bbox = [x0, y0, x1, y1];
+  // indice por fotograma (CSR)
+  const nf = meta.n_frames, ini = new Int32Array(nf + 1);
+  for (let i = 0; i < n; i++) ini[ds.frame[i] + 1]++;
+  for (let f = 0; f < nf; f++) ini[f + 1] += ini[f];
+  const filas = new Int32Array(n), pos = ini.slice(0, nf);
+  for (let i = 0; i < n; i++) filas[pos[ds.frame[i]]++] = i;
+  ds.fIni = ini; ds.fFilas = filas;
+  return ds;
+}
+
+function desdeJSON(j, nombre) {
+  if (!j || !j.columnas || !j.meta) throw new Error("JSON without 'meta' and 'columnas' (use exportar_visor.py)");
+  const m = j.meta; m.nombre = m.movie_id || nombre;
+  return construir(m, j.columnas, j.trazas);
+}
+
+function parseCSV(txt) {
+  const lin = txt.split(/\r?\n/).filter(l => l.trim().length);
+  const cab = lin[0].split(",").map(s => s.trim().replace(/^"|"$/g, ""));
+  const cols = {}; cab.forEach(c => cols[c] = []);
+  for (let i = 1; i < lin.length; i++) {
+    const v = lin[i].split(",");
+    for (let j = 0; j < cab.length; j++) cols[cab[j]].push(v[j]);
+  }
+  return { cab, cols, n: lin.length - 1 };
+}
+const num = (a) => a.map(Number);
+
+function cargarCSV(txt, nombre) {
+  const { cab, cols } = parseCSV(txt);
+  const tiene = (c) => cab.includes(c);
+  if (tiene("kon") && tiene("D_anchor") && tiene("movie_id")) {          // tabla de parametros
+    cols.movie_id.forEach((m, i) => S.params[m] = { kon: +cols.kon[i], koff: +cols.koff[i], kdig: +cols.kdig[i], D_anchor: +cols.D_anchor[i] });
+    S.datasets.forEach(d => { if (S.params[d.meta.movie_id]) d.meta.entrega = S.params[d.meta.movie_id]; });
+    avisar(`Constants loaded from ${nombre} (${cols.movie_id.length} movies).`);
+    return null;
+  }
+  if (tiene("track_id") && tiene("frame") && !tiene("x_um")) {             // enlaces de una entrega
+    if (!S.ds || !tiene("bonds")) throw new Error("To compare bonds, load the movie first (with positions)");
+    const d = S.ds, mapa = new Map();
+    for (let i = 0; i < d.n; i++) mapa.set(d.track[i] * 1e6 + d.frame[i], i);
+    const tk = num(cols.track_id), fr = num(cols.frame), b = num(cols.bonds);
+    let hits = 0;
+    const nuevo = Int16Array.from(d.k);
+    for (let i = 0; i < tk.length; i++) { const r = mapa.get(tk[i] * 1e6 + fr[i]); if (r !== undefined) { nuevo[r] = b[i]; hits++; } }
+    if (!hits) throw new Error("No row matches the active movie (track_id, frame)");
+    if (!d.kv) d.kv = d.k;                       // el ajuste v6 pasa a ser la referencia
+    d.k = nuevo; d.meta.comparando = nombre;
+    avisar(`Bonds of ${nombre} on ${d.meta.nombre}: ${hits} rows. “Truth” now shows the previous reference.`);
+    return null;
+  }
+  if (!(tiene("track_id") && tiene("frame") && tiene("x_um") && tiene("y_um"))) throw new Error("CSV without track_id, frame, x_um, y_um");
+  const col = { track: num(cols.track_id), frame: num(cols.frame), x: num(cols.x_um), y: num(cols.y_um),
+                k: tiene("bonds") ? num(cols.bonds) : null,
+                kv: tiene("bonds_true") ? num(cols.bonds_true) : (tiene("kv") ? num(cols.kv) : null) };
+  let dt = 1;
+  if (tiene("t_s")) { const t = num(cols.t_s); for (let i = 1; i < t.length; i++) if (col.track[i] === col.track[i - 1] && col.frame[i] > col.frame[i - 1]) { dt = (t[i] - t[i - 1]) / (col.frame[i] - col.frame[i - 1]); break; } }
+  const mid = tiene("movie_id") ? cols.movie_id[0] : nombre.replace(/\.csv$/i, "");
+  const meta = { movie_id: mid, nombre: mid, dt, label_fraction: 1, entrega: S.params[mid] || null };
+  return construir(meta, col, null);
+}
+
+function avisar(t) { $("fuente").textContent = t; }
+
+async function leerArchivos(files) {
+  for (const f of files) {
+    try {
+      const txt = await f.text();
+      let ds = null;
+      if (/\.json$/i.test(f.name)) ds = desdeJSON(JSON.parse(txt), f.name);
+      else ds = cargarCSV(txt, f.name);
+      if (ds) { S.datasets.push(ds); activar(ds); }
+      else activar(S.ds);
+    } catch (e) { avisar(`Could not read ${f.name}: ${e.message}`); }
+  }
+  refrescarSelector();
+}
+function refrescarSelector() {
+  const s = $("dataset"); s.textContent = "";
+  S.datasets.forEach((d, i) => {
+    const o = document.createElement("option"); o.value = i;
+    o.textContent = `${d.meta.nombre}${d.meta.condicion ? " · " + d.meta.condicion : ""}${d.meta.conjunto ? " · " + d.meta.conjunto : ""}`;
+    if (d === S.ds) o.selected = true; s.appendChild(o);
+  });
+}
+
+// ------------------------------------------------------------------ utilidades
+const fmtT = (s) => { s = Math.max(0, Math.round(s)); const m = Math.floor(s / 60); return `${String(m).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`; };
+const fmtN = (v, d = 3) => (v === null || v === undefined || !isFinite(v)) ? "—" : (Math.abs(v) >= 0.01 || v === 0 ? v.toFixed(d) : v.toExponential(2));
+function sig(v, n = 3) { if (v === null || v === undefined || !isFinite(v)) return "—"; if (v === 0) return "0"; return Number(v.toPrecision(n)).toString(); }
+function ticks(a, b, n = 5) {
+  if (!(b > a)) return [a];
+  const paso0 = (b - a) / n, mag = Math.pow(10, Math.floor(Math.log10(paso0)));
+  const paso = [1, 2, 2.5, 5, 10].map(m => m * mag).find(p => p >= paso0) || 10 * mag;
+  const out = []; for (let v = Math.ceil(a / paso) * paso; v <= b + 1e-9; v += paso) out.push(+v.toFixed(10));
+  return out;
+}
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, at, padre) { const e = document.createElementNS(NS, tag); for (const k in at) e.setAttribute(k, at[k]); if (padre) padre.appendChild(e); return e; }
+function texto(padre, x, y, t, at = {}) { const e = el("text", { x, y, ...at }, padre); e.textContent = t; return e; }
+function marco(svg, opt) {
+  svg.textContent = "";
+  const W = svg.clientWidth || 400, H = svg.clientHeight || 200;
+  const m = { l: opt.l ?? 40, r: opt.r ?? 12, t: opt.t ?? 10, b: opt.b ?? 24 };
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const w = W - m.l - m.r, h = H - m.t - m.b;
+  const sx = (v) => m.l + (v - opt.x0) / (opt.x1 - opt.x0 || 1) * w;
+  const sy = (v) => m.t + h - (v - opt.y0) / (opt.y1 - opt.y0 || 1) * h;
+  const g = el("g", {}, svg);
+  for (const v of (opt.yt || ticks(opt.y0, opt.y1, 4))) {
+    el("line", { x1: m.l, x2: m.l + w, y1: sy(v), y2: sy(v), stroke: css("--grid"), "stroke-width": 1 }, g);
+    texto(g, m.l - 6, sy(v) + 3.5, opt.fy ? opt.fy(v) : sig(v, 3), { "text-anchor": "end", class: "tnum" });
+  }
+  el("line", { x1: m.l, x2: m.l + w, y1: m.t + h, y2: m.t + h, stroke: css("--axis"), "stroke-width": 1 }, g);
+  for (const v of (opt.xt || ticks(opt.x0, opt.x1, 5))) texto(g, sx(v), m.t + h + 15, opt.fx ? opt.fx(v) : sig(v, 3), { "text-anchor": "middle", class: "tnum" });
+  if (opt.ylab) texto(g, m.l, m.t - 1, opt.ylab, { "text-anchor": "start", "font-size": 10 });
+  return { W, H, m, w, h, sx, sy, g };
+}
+function tooltip(e, cab, filas) {
+  const t = $("tooltip"); t.textContent = "";
+  const h = document.createElement("div"); h.className = "tt-h"; h.textContent = cab; t.appendChild(h);
+  for (const f of filas) {
+    const r = document.createElement("div"); r.className = "tt-r";
+    const k = document.createElement("span"); k.className = "k"; k.style.borderColor = f.c || "transparent"; r.appendChild(k);
+    const b = document.createElement("b"); b.textContent = f.v; r.appendChild(b);
+    const s = document.createElement("span"); s.className = "s"; s.textContent = f.n; r.appendChild(s);
+    t.appendChild(r);
+  }
+  t.style.display = "block";
+  const x = Math.min(e.clientX + 14, innerWidth - t.offsetWidth - 8), y = Math.min(e.clientY + 14, innerHeight - t.offsetHeight - 8);
+  t.style.left = x + "px"; t.style.top = y + "px";
+}
+const ocultarTT = () => { $("tooltip").style.display = "none"; };
+function tabla(cont, cab, filas) {
+  cont.textContent = "";
+  const t = document.createElement("table"), tr = document.createElement("tr");
+  cab.forEach(c => { const th = document.createElement("th"); th.textContent = c; tr.appendChild(th); });
+  t.appendChild(tr);
+  filas.forEach(f => { const r = document.createElement("tr"); f.forEach(v => { const td = document.createElement("td"); td.textContent = v; r.appendChild(td); }); t.appendChild(r); });
+  cont.appendChild(t);
+}
+function leyenda(cont, items) {
+  cont.textContent = "";
+  for (const it of items) {
+    const s = document.createElement("span");
+    const m = document.createElement("span");
+    if (it.tipo === "ln" || it.tipo === "dash") { m.className = "ln" + (it.tipo === "dash" ? " dash" : ""); m.style.borderColor = it.c; }
+    else if (it.tipo === "dot") { m.className = "dot"; m.style.background = it.c; }
+    else if (it.tipo === "ramp") { m.className = "ramp"; m.style.background = `linear-gradient(90deg, ${it.c.join(",")})`; }
+    else { m.className = "sw"; m.style.background = it.c; }
+    if (it.tipo === "ramp") { s.appendChild(document.createTextNode(it.a)); s.appendChild(m); s.appendChild(document.createTextNode(it.b)); }
+    else { s.appendChild(m); s.appendChild(document.createTextNode(it.t)); }
+    cont.appendChild(s);
+  }
+}
+
+// ------------------------------------------------------------------ calculos por pelicula
+function kFuente(ds) { return (S.modo === "verdad" && ds.kv) ? ds.kv : ds.k; }
+
+function ocupacion(ds) {
+  const N = ds.meta.N, nf = ds.meta.n_frames, nb = Math.min(120, nf);
+  const k = kFuente(ds);
+  const occ = Array.from({ length: nb }, () => new Float64Array(N));
+  const porBin = new Float64Array(nb);
+  for (let f = 0; f < nf; f++) porBin[Math.floor(f * nb / nf)]++;
+  for (let i = 0; i < ds.n; i++) { const b = Math.floor(ds.frame[i] * nb / nf); const kk = Math.min(Math.max(k[i], 1), N); occ[b][kk - 1]++; }
+  occ.forEach((o, b) => { for (let j = 0; j < N; j++) o[j] /= porBin[b]; });
+  return { nb, occ, dtBin: nf * ds.meta.dt / nb };
+}
+
+function curvaC(ds) {
+  const a = ds.meta.ajuste; if (!a || !(a.c_fin < 1.0001)) return null;
+  const nf = ds.meta.n_frames, dt = ds.meta.dt;
+  const esc = (ds.meta.trazas_total || ds.trazas.length) / ds.trazas.length / (ds.meta.label_fraction || 1);
+  const B = new Float64Array(nf);
+  for (let i = 0; i < ds.n; i++) B[ds.frame[i]] += ds.k[i];
+  const A = new Float64Array(nf + 1);
+  for (let f = 0; f < nf; f++) A[f + 1] = A[f] + B[f] * esc * dt;
+  const AT = A[nf] || 1, np_ = 200, out = [];
+  for (let i = 0; i <= np_; i++) { const f = Math.round(i * nf / np_); out.push({ t: f * dt, c: Math.max(1 - (1 - a.c_fin) * A[f] / AT, 0.02) }); }
+  return out;
+}
+
+function leyD(ds) {
+  const N = ds.meta.N, dt = ds.meta.dt, a = ds.meta.ajuste;
+  const usaV = !!ds.kv && !ds.meta.comparando;
+  const k = usaV ? ds.kv : ds.k;
+  const off = a ? a.off_enlaces : 0;
+  const s = new Float64Array(N), c = new Float64Array(N);
+  for (let i = 0; i + 1 < ds.n; i++) {
+    if (ds.track[i + 1] !== ds.track[i] || ds.frame[i + 1] !== ds.frame[i] + 1) continue;
+    if (k[i + 1] !== k[i]) continue;
+    const dx = ds.x[i + 1] - ds.x[i], dy = ds.y[i + 1] - ds.y[i];
+    s[k[i] - 1] += dx * dx + dy * dy; c[k[i] - 1]++;
+  }
+  const escM = ds.trazas.reduce((u, t) => u + t.esc, 0) / ds.trazas.length;
+  const filas = [];
+  for (let j = 0; j < N; j++) {
+    const kk = j + 1;
+    filas.push({ k: kk, n: c[j], med: c[j] > 20 ? (s[j] / c[j] - 2 * off) / (4 * dt) : null,
+      ajuste: a ? escM / (kk / a.D_anchor_enlaces + a.c_enlaces) : null,
+      enunciado: a ? escM * a.D_anchor_enlaces / kk : null });
+  }
+  return { filas, usaV };
+}
+
+// ------------------------------------------------------------------ campo (canvas)
+const cv = $("campo"), ctx = cv.getContext("2d");
+function encuadre(ds) {
+  const [x0, y0, x1, y1] = ds.bbox, cm = ds.meta.campo_um;
+  // las particulas aterrizan en el campo nominal pero difunden fuera: el encuadre cubre todo
+  const a = cm ? [Math.min(x0, 0), Math.min(y0, 0), Math.max(x1, cm), Math.max(y1, cm)] : [x0, y0, x1, y1];
+  const pad = 0.02 * Math.max(a[2] - a[0], a[3] - a[1]);
+  const L = Math.max(a[2] - a[0], a[3] - a[1]) + 2 * pad;
+  S.vista = { cx: (a[0] + a[2]) / 2, cy: (a[1] + a[3]) / 2, L };
+}
+function aPx(x, y) {
+  const W = cv.width, v = S.vista, s = W / v.L;
+  return [(x - v.cx) * s + W / 2, cv.height / 2 - (y - v.cy) * s];
+}
+function colorFila(ds, i) {
+  if (S.modo === "error" && ds.kv) return colorErr(ds.k[i] - ds.kv[i]);
+  if (S.modo === "verdad" && ds.kv) return colorK(ds.kv[i], ds.meta.N);
+  return colorK(ds.k[i], ds.meta.N);
+}
+function dibujarCampo() {
+  const ds = S.ds; if (!ds) return;
+  const dpr = devicePixelRatio || 1, W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  ctx.fillStyle = css("--surface-1"); ctx.fillRect(0, 0, W, H);
+  const cm = ds.meta.campo_um;
+  if (cm) {
+    const [a, b] = aPx(0, cm), [c, d] = aPx(cm, 0);
+    ctx.strokeStyle = css("--text-secondary"); ctx.lineWidth = 1.5 * dpr; ctx.setLineDash([6 * dpr, 4 * dpr]);
+    ctx.strokeRect(a, b, c - a, d - b); ctx.setLineDash([]);
+    ctx.fillStyle = css("--text-secondary"); ctx.font = `${11 * dpr}px system-ui, sans-serif`;
+    ctx.fillText(`field of ${sig(cm, 3)} µm`, a + 4 * dpr, b - 5 * dpr);
+  }
+  const f = S.frame, i0 = ds.fIni[f], i1 = ds.fIni[f + 1];
+  const surf = css("--surface-1");
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  // traza seleccionada completa
+  if (S.sel >= 0) {
+    const t = ds.trazas[S.sel];
+    ctx.strokeStyle = css("--text-secondary"); ctx.globalAlpha = 0.45; ctx.lineWidth = 1 * dpr; ctx.beginPath();
+    for (let i = t.a; i < t.b; i++) { const [px, py] = aPx(ds.x[i], ds.y[i]); i === t.a ? ctx.moveTo(px, py) : ctx.lineTo(px, py); }
+    ctx.stroke(); ctx.globalAlpha = 1;
+  }
+  // estelas
+  if (S.estela > 0) {
+    ctx.lineWidth = 2 * dpr; ctx.globalAlpha = 0.4;
+    for (let r = i0; r < i1; r++) {
+      const i = ds.fFilas[r], ti = ds.tOf[i];
+      if (S.soloSel && ti !== S.sel) continue;
+      const a = ds.trazas[ti].a; let j = i;
+      ctx.strokeStyle = colorFila(ds, i); ctx.beginPath();
+      let [px, py] = aPx(ds.x[i], ds.y[i]); ctx.moveTo(px, py);
+      while (j > a && ds.frame[j - 1] >= f - S.estela) { j--; [px, py] = aPx(ds.x[j], ds.y[j]); ctx.lineTo(px, py); }
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  }
+  // particulas: punto de 8 px con anillo del color de la superficie
+  const R = 4 * dpr;
+  let visibles = 0, selRow = -1;
+  for (let r = i0; r < i1; r++) {
+    const i = ds.fFilas[r], ti = ds.tOf[i];
+    if (ti === S.sel) selRow = i;
+    if (S.soloSel && ti !== S.sel) continue;
+    visibles++;
+    const [px, py] = aPx(ds.x[i], ds.y[i]);
+    ctx.beginPath(); ctx.arc(px, py, R + 1.5 * dpr, 0, 6.2832); ctx.fillStyle = surf; ctx.fill();
+    ctx.beginPath(); ctx.arc(px, py, R, 0, 6.2832); ctx.fillStyle = colorFila(ds, i); ctx.fill();
+  }
+  if (selRow >= 0) {
+    const [px, py] = aPx(ds.x[selRow], ds.y[selRow]);
+    ctx.beginPath(); ctx.arc(px, py, R + 5 * dpr, 0, 6.2832); ctx.strokeStyle = css("--text-primary"); ctx.lineWidth = 1.5 * dpr; ctx.stroke();
+  }
+  // barra de escala
+  const s = W / S.vista.L, obj = S.vista.L / 6, mag = Math.pow(10, Math.floor(Math.log10(obj)));
+  const um = [5, 2, 1].map(m => m * mag).find(v => v <= obj) || mag;
+  ctx.fillStyle = css("--text-secondary"); ctx.font = `${11 * dpr}px system-ui, sans-serif`;
+  ctx.fillRect(12 * dpr, H - 14 * dpr, um * s, 2 * dpr); ctx.fillText(`${sig(um, 2)} µm`, 12 * dpr, H - 20 * dpr);
+  $("campo-info").textContent = `${visibles} visible particles · frame ${f}`;
+  $("reloj").textContent = `${fmtT(f * ds.meta.dt)} / ${fmtT(ds.meta.n_frames * ds.meta.dt)}`;
+  $("tiempo").value = f;
+  moverMarcas();
+}
+
+// ------------------------------------------------------------------ graficas
+const MARCAS = [];      // lineas de "tiempo actual" en las graficas: {line, sx}
+function marcaTiempo(svg, fr, sx, y0, y1) {
+  const l = el("line", { y1: y0, y2: y1, stroke: css("--text-primary"), "stroke-width": 1, opacity: 0.6, "pointer-events": "none" }, svg);
+  MARCAS.push({ l, sx, svg });
+}
+function moverMarcas() {
+  const ds = S.ds; if (!ds) return;
+  const t = S.frame * ds.meta.dt;
+  for (const m of MARCAS) { const x = m.sx(t); m.l.setAttribute("x1", x); m.l.setAttribute("x2", x); }
+}
+function limpiarMarcas(svg) { for (let i = MARCAS.length - 1; i >= 0; i--) if (MARCAS[i].svg === svg) MARCAS.splice(i, 1); }
+function buscar(e, svg, F, xs) {     // posicion del puntero -> indice mas cercano en xs (pixeles)
+  const r = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal, x = (e.clientX - r.left) * vb.width / r.width;
+  let best = 0, bd = Infinity; xs.forEach((v, i) => { const d = Math.abs(v - x); if (d < bd) { bd = d; best = i; } });
+  return best;
+}
+
+function grafOcupacion() {
+  const ds = S.ds, svg = $("g-ocu"); limpiarMarcas(svg);
+  const O = ocupacion(ds), N = ds.meta.N, T = ds.meta.n_frames * ds.meta.dt;
+  const tot = O.occ.map(o => o.reduce((a, b) => a + b, 0));
+  const ymax = Math.max(1, ...tot) * 1.05;
+  const M = marco(svg, { x0: 0, x1: T, y0: 0, y1: ymax, fx: fmtT, xt: ticks(0, T, 4), ylab: "visible particles" });
+  const xs = O.occ.map((_, b) => M.sx((b + 0.5) * O.dtBin));
+  const acum = O.occ.map(() => 0);
+  for (let j = 0; j < N; j++) {
+    const baja = acum.slice(); O.occ.forEach((o, b) => acum[b] += o[j]);
+    let d = ""; xs.forEach((x, b) => d += (b ? "L" : "M") + x.toFixed(1) + "," + M.sy(acum[b]).toFixed(1));
+    for (let b = xs.length - 1; b >= 0; b--) d += "L" + xs[b].toFixed(1) + "," + M.sy(baja[b]).toFixed(1);
+    el("path", { d: d + "Z", fill: colorK(j + 1, N), stroke: css("--surface-1"), "stroke-width": 1 }, M.g);
+  }
+  marcaTiempo(svg, 0, (t) => M.sx(t), M.m.t, M.m.t + M.h);
+  const cross = el("line", { y1: M.m.t, y2: M.m.t + M.h, stroke: css("--text-secondary"), "stroke-width": 1, opacity: 0 }, svg);
+  const hit = el("rect", { x: M.m.l, y: M.m.t, width: M.w, height: M.h, fill: "transparent" }, svg);
+  hit.addEventListener("pointermove", (e) => {
+    const b = buscar(e, svg, null, xs); cross.setAttribute("x1", xs[b]); cross.setAttribute("x2", xs[b]); cross.setAttribute("opacity", 1);
+    const filas = [{ v: tot[b].toFixed(1), n: "total", c: null }];
+    for (let j = N - 1; j >= 0; j--) if (N <= 6 || O.occ[b][j] >= 0.05) filas.push({ v: O.occ[b][j].toFixed(1), n: `${j + 1} bond${j ? "s" : ""}`, c: colorK(j + 1, N) });
+    tooltip(e, `${fmtT(b * O.dtBin)}–${fmtT((b + 1) * O.dtBin)}`, filas);
+  });
+  hit.addEventListener("pointerleave", () => { cross.setAttribute("opacity", 0); ocultarTT(); });
+  hit.addEventListener("click", (e) => { const b = buscar(e, svg, null, xs); irA(Math.round((b + 0.5) * O.dtBin / ds.meta.dt)); });
+  const fuente = (S.modo === "verdad" && ds.kv) ? "true bonds" : "v6 bonds";
+  $("ocu-sub").textContent = `Mean per frame, ${fuente}; ${ds.trazas.length} tracks loaded${ds.meta.trazas_total && ds.meta.trazas_total > ds.trazas.length ? ` out of ${ds.meta.trazas_total}` : ""}. Click: go to that moment.`;
+  leyenda($("leyenda-ocu"), N <= 6
+    ? Array.from({ length: N }, (_, j) => ({ t: `${j + 1}`, c: colorK(j + 1, N) })).concat([{ t: "bonds", c: "transparent" }])
+    : [{ tipo: "ramp", a: "1 bond", b: `${N} bonds`, c: [colorK(1, N), colorK(N / 2, N), colorK(N, N)] }]);
+  tabla($("tabla-ocu"), ["from", "total", ...Array.from({ length: N }, (_, j) => `k=${j + 1}`)],
+    O.occ.map((o, b) => [fmtT(b * O.dtBin), tot[b].toFixed(1), ...Array.from(o, v => v.toFixed(1))]));
+}
+
+function grafLPS() {
+  const ds = S.ds, svg = $("g-lps"); limpiarMarcas(svg);
+  const C = curvaC(ds), a = ds.meta.ajuste, T = ds.meta.n_frames * ds.meta.dt;
+  if (!C) { svg.textContent = ""; texto(svg, 10, 30, "No v6 fit: load a JSON from the exporter."); $("tabla-lps").textContent = ""; return; }
+  const M = marco(svg, { x0: 0, x1: T, y0: 0, y1: 1.05, yt: [0, 0.25, 0.5, 0.75, 1], fx: fmtT, xt: ticks(0, T, 4), fy: (v) => `${Math.round(v * 100)} %`, ylab: "LPS left", r: 56 });
+  el("line", { x1: M.m.l, x2: M.m.l + M.w, y1: M.sy(1), y2: M.sy(1), stroke: css("--text-secondary"), "stroke-width": 1.5, "stroke-dasharray": "6 4" }, M.g);
+  texto(M.g, M.m.l + M.w + 4, M.sy(1) + 4, "start");
+  let d = ""; C.forEach((p, i) => d += (i ? "L" : "M") + M.sx(p.t).toFixed(1) + "," + M.sy(p.c).toFixed(1));
+  el("path", { d: d + `L${M.sx(T)},${M.sy(0)}L${M.sx(0)},${M.sy(0)}Z`, fill: css("--series-1"), opacity: 0.1 }, M.g);
+  el("path", { d, fill: "none", stroke: css("--series-1"), "stroke-width": 2, "stroke-linejoin": "round" }, M.g);
+  const fin = C[C.length - 1];
+  el("circle", { cx: M.sx(fin.t), cy: M.sy(fin.c), r: 4, fill: css("--series-1"), stroke: css("--surface-1"), "stroke-width": 2 }, M.g);
+  texto(M.g, M.sx(fin.t) + 6, M.sy(fin.c) + 4, `${Math.round(fin.c * 100)} %`, { class: "t-strong" });
+  marcaTiempo(svg, 0, (t) => M.sx(t), M.m.t, M.m.t + M.h);
+  const xs = C.map(p => M.sx(p.t));
+  const cross = el("line", { y1: M.m.t, y2: M.m.t + M.h, stroke: css("--text-secondary"), "stroke-width": 1, opacity: 0 }, svg);
+  const hit = el("rect", { x: M.m.l, y: M.m.t, width: M.w, height: M.h, fill: "transparent" }, svg);
+  hit.addEventListener("pointermove", (e) => {
+    const i = buscar(e, svg, null, xs); cross.setAttribute("x1", xs[i]); cross.setAttribute("x2", xs[i]); cross.setAttribute("opacity", 1);
+    tooltip(e, fmtT(C[i].t), [{ v: `${(C[i].c * 100).toFixed(1)} %`, n: "LPS left", c: css("--series-1") },
+                               { v: sig(a.kon * C[i].c, 3), n: "kon(t), 1/s", c: null }]);
+  });
+  hit.addEventListener("pointerleave", () => { cross.setAttribute("opacity", 0); ocultarTT(); });
+  hit.addEventListener("click", (e) => irA(Math.round(C[buscar(e, svg, null, xs)].t / ds.meta.dt)));
+  $("lps-sub").textContent = `kon(t) = kon · c(t). BIC chose ${a.elegido === "M1" ? "the model with depletion" : "the model without depletion"} (ΔBIC = ${(a.BIC_M0 - a.BIC_M1).toFixed(1)}); c at the end = ${Math.round(a.c_fin * 100)} %.`;
+  tabla($("tabla-lps"), ["t", "LPS left", "kon(t)"], C.filter((_, i) => i % 10 === 0).map(p => [fmtT(p.t), (p.c * 100).toFixed(1) + " %", sig(a.kon * p.c, 3)]));
+}
+
+function grafLey() {
+  const ds = S.ds, svg = $("g-ley"); limpiarMarcas(svg);
+  const L = leyD(ds), N = ds.meta.N, F = L.filas;
+  const vals = F.flatMap(f => [f.med, f.ajuste, f.enunciado]).filter(v => v !== null && isFinite(v));
+  const ymax = Math.max(0.05, ...vals) * 1.1;
+  const M = marco(svg, { x0: 0.5, x1: N + 0.5, y0: 0, y1: ymax, xt: N <= 6 ? F.map(f => f.k) : ticks(1, N, 6), ylab: "D, µm²/s", b: 30 });
+  texto(M.g, M.m.l + M.w, M.m.t + M.h + 28, "number of bonds k", { "text-anchor": "end" });
+  const linea = (key, at) => { const p = F.filter(f => f[key] !== null); if (!p.length) return; let d = ""; p.forEach((f, i) => d += (i ? "L" : "M") + M.sx(f.k) + "," + M.sy(f[key])); el("path", { d, fill: "none", "stroke-linejoin": "round", "stroke-linecap": "round", ...at }, M.g); };
+  linea("enunciado", { stroke: css("--text-secondary"), "stroke-width": 1.5, "stroke-dasharray": "6 4" });
+  linea("ajuste", { stroke: css("--series-1"), "stroke-width": 2 });
+  F.forEach(f => { if (f.med !== null) el("circle", { cx: M.sx(f.k), cy: M.sy(f.med), r: 4, fill: css("--series-2"), stroke: css("--surface-1"), "stroke-width": 2 }, M.g); });
+  const xs = F.map(f => M.sx(f.k));
+  const hit = el("rect", { x: M.m.l, y: M.m.t, width: M.w, height: M.h, fill: "transparent" }, svg);
+  hit.addEventListener("pointermove", (e) => { const i = buscar(e, svg, null, xs), f = F[i];
+    tooltip(e, `k = ${f.k} bonds · ${f.n} steps`, [{ v: sig(f.med, 3), n: "measured", c: css("--series-2") }, { v: sig(f.ajuste, 3), n: "v6 fit", c: css("--series-1") }, { v: sig(f.enunciado, 3), n: "D_anchor / k", c: css("--text-secondary") }]); });
+  hit.addEventListener("pointerleave", ocultarTT);
+  $("ley-sub").textContent = `One-frame steps with no change of k (${L.usaV ? "true bonds" : "v6 bonds"}), minus the noise term. v6 fit: 1/D = k/D_anchor + c.`;
+  leyenda($("leyenda-ley"), [{ tipo: "dot", t: `measured (${L.usaV ? "truth" : "v6"})`, c: css("--series-2") }, { tipo: "ln", t: "v6 fit", c: css("--series-1") }, { tipo: "dash", t: "law in the statement, D_anchor/k", c: css("--text-secondary") }]);
+  tabla($("tabla-ley"), ["k", "steps", "measured", "v6 fit", "D_anchor/k"], F.map(f => [f.k, f.n, sig(f.med, 3), sig(f.ajuste, 3), sig(f.enunciado, 3)]));
+}
+
+function grafTraza() {
+  const ds = S.ds, sk = $("g-traza-k"), sd = $("g-traza-d"); limpiarMarcas(sk); limpiarMarcas(sd);
+  if (S.sel < 0) { sk.textContent = ""; sd.textContent = ""; $("leyenda-traza-k").textContent = ""; $("leyenda-traza-d").textContent = ""; $("tabla-traza").textContent = ""; return; }
+  const t = ds.trazas[S.sel], N = ds.meta.N, dt = ds.meta.dt, a = ds.meta.ajuste;
+  const tt = [], kk = [], kv = [];
+  for (let i = t.a; i < t.b; i++) { tt.push(ds.frame[i] * dt); kk.push(ds.k[i]); if (ds.kv) kv.push(ds.kv[i]); }
+  const t0 = tt[0], t1 = tt[tt.length - 1] + dt;
+  let ex = 0; if (ds.kv) for (let i = 0; i < kk.length; i++) if (kk[i] === kv[i]) ex++;
+  const info = $("traza-info"); info.className = "kv"; info.textContent = "";
+  const par = (k, v) => { const a_ = document.createElement("dt"); a_.textContent = k; const b = document.createElement("dd"); b.textContent = v; info.appendChild(a_); info.appendChild(b); };
+  par("track", `${t.id} · ${kk.length} positions · ${fmtT(t0)}–${fmtT(t1)} (${sig(t1 - t0, 3)} s)`);
+  par("diffusion scale of the particle", `${sig(t.esc, 3)} × that of the movie`);
+  par("v6 bonds", `max. ${Math.max(...kk)} · mean ${sig(kk.reduce((u, v) => u + v, 0) / kk.length, 3)}`);
+  if (ds.kv) par(ds.meta.comparando ? "matches the reference" : "matches the truth", `${(100 * ex / kk.length).toFixed(1)} %`);
+  // k(t)
+  const kmax = Math.max(...kk, ...(kv.length ? kv : [1]));
+  const M = marco(sk, { x0: t0, x1: t1, y0: 0, y1: Math.max(kmax, 2) + 0.5, yt: ticks(0, Math.max(kmax, 2), Math.min(kmax, 6)).filter(v => Number.isInteger(v)), fx: fmtT, xt: ticks(t0, t1, 4), ylab: "bonds" });
+  const escal = (vals) => { let d = ""; vals.forEach((v, i) => { const x = M.sx(tt[i]), x2 = M.sx(i + 1 < tt.length ? tt[i + 1] : t1); d += (i ? "L" : "M") + x.toFixed(1) + "," + M.sy(v).toFixed(1) + "L" + x2.toFixed(1) + "," + M.sy(v).toFixed(1); }); return d; };
+  if (kv.length) el("path", { d: escal(kv), fill: "none", stroke: css("--series-2"), "stroke-width": 2, "stroke-linejoin": "round" }, M.g);
+  el("path", { d: escal(kk), fill: "none", stroke: css("--series-1"), "stroke-width": 2, "stroke-linejoin": "round" }, M.g);
+  marcaTiempo(sk, 0, (x) => M.sx(x), M.m.t, M.m.t + M.h);
+  // D aparente en ventana de 15 pasos frente a la del ajuste
+  const off = a ? a.off_enlaces : 0, W = 7, dap = [], dfit = [];
+  const r2 = [], ss = [];
+  for (let i = t.a; i < t.b - 1; i++) { const dx = ds.x[i + 1] - ds.x[i], dy = ds.y[i + 1] - ds.y[i]; r2.push(dx * dx + dy * dy); ss.push(ds.frame[i + 1] - ds.frame[i]); }
+  for (let i = 0; i < r2.length; i++) {
+    let s = 0, c = 0; for (let j = Math.max(0, i - W); j <= Math.min(r2.length - 1, i + W); j++) { s += (r2[j] - 2 * off) / (4 * dt * ss[j]); c++; }
+    dap.push(Math.max(s / c, 0));
+    dfit.push(a ? t.esc / (kk[i] / a.D_anchor_enlaces + a.c_enlaces) : null);
+  }
+  if (r2.length) {
+    const ym = Math.max(0.05, ...dap, ...dfit.filter(v => v !== null)) * 1.08;
+    const M2 = marco(sd, { x0: t0, x1: t1, y0: 0, y1: ym, fx: fmtT, xt: ticks(t0, t1, 4), ylab: "D, µm²/s (15-step window)" });
+    const ln = (vals, col) => { let d = ""; vals.forEach((v, i) => { if (v === null) return; d += (d ? "L" : "M") + M2.sx(tt[i]).toFixed(1) + "," + M2.sy(v).toFixed(1); }); el("path", { d, fill: "none", stroke: col, "stroke-width": 2, "stroke-linejoin": "round" }, M2.g); };
+    ln(dap, css("--series-2")); if (a) ln(dfit, css("--series-1"));
+    marcaTiempo(sd, 0, (x) => M2.sx(x), M2.m.t, M2.m.t + M2.h);
+    const xs2 = tt.slice(0, r2.length).map(M2.sx);
+    const cr2 = el("line", { y1: M2.m.t, y2: M2.m.t + M2.h, stroke: css("--text-secondary"), opacity: 0 }, sd);
+    const h2 = el("rect", { x: M2.m.l, y: M2.m.t, width: M2.w, height: M2.h, fill: "transparent" }, sd);
+    h2.addEventListener("pointermove", (e) => { const i = buscar(e, sd, null, xs2); cr2.setAttribute("x1", xs2[i]); cr2.setAttribute("x2", xs2[i]); cr2.setAttribute("opacity", 1);
+      tooltip(e, fmtT(tt[i]), [{ v: sig(dap[i], 3), n: "measured", c: css("--series-2") }, { v: sig(dfit[i], 3), n: `v6 fit with k = ${kk[i]}`, c: css("--series-1") }]); });
+    h2.addEventListener("pointerleave", () => { cr2.setAttribute("opacity", 0); ocultarTT(); });
+    h2.addEventListener("click", (e) => irA(Math.round(tt[buscar(e, sd, null, xs2)] / dt)));
+  } else sd.textContent = "";
+  const xs = tt.map(M.sx);
+  const cr = el("line", { y1: M.m.t, y2: M.m.t + M.h, stroke: css("--text-secondary"), opacity: 0 }, sk);
+  const h = el("rect", { x: M.m.l, y: M.m.t, width: M.w, height: M.h, fill: "transparent" }, sk);
+  h.addEventListener("pointermove", (e) => { const i = buscar(e, sk, null, xs); cr.setAttribute("x1", xs[i]); cr.setAttribute("x2", xs[i]); cr.setAttribute("opacity", 1);
+    const f = [{ v: String(kk[i]), n: ds.meta.comparando ? "compared file" : "v6", c: css("--series-1") }];
+    if (kv.length) f.push({ v: String(kv[i]), n: ds.meta.comparando ? "reference" : "truth", c: css("--series-2") });
+    tooltip(e, `${fmtT(tt[i])} · frame ${Math.round(tt[i] / dt)}`, f); });
+  h.addEventListener("pointerleave", () => { cr.setAttribute("opacity", 0); ocultarTT(); });
+  h.addEventListener("click", (e) => irA(Math.round(tt[buscar(e, sk, null, xs)] / dt)));
+  const nV = ds.meta.comparando ? "compared file" : "v6 bonds", nR = ds.meta.comparando ? "reference (v6)" : "true bonds";
+  leyenda($("leyenda-traza-k"), kv.length ? [{ tipo: "ln", t: nV, c: css("--series-1") }, { tipo: "ln", t: nR, c: css("--series-2") }] : [{ tipo: "ln", t: nV, c: css("--series-1") }]);
+  leyenda($("leyenda-traza-d"), a ? [{ tipo: "ln", t: "measured apparent D", c: css("--series-2") }, { tipo: "ln", t: "D the fit predicts from the v6 bonds", c: css("--series-1") }] : [{ tipo: "ln", t: "measured apparent D", c: css("--series-2") }]);
+  tabla($("tabla-traza"), ["frame", "t", "x µm", "y µm", "k v6", ...(kv.length ? ["k ref."] : [])],
+    tt.map((v, i) => [Math.round(v / dt), fmtT(v), ds.x[t.a + i].toFixed(3), ds.y[t.a + i].toFixed(3), kk[i], ...(kv.length ? [kv[i]] : [])]));
+}
+
+function tiles() {
+  const ds = S.ds, m = ds.meta, a = m.ajuste, e = m.entrega, c = $("tiles"); c.textContent = "";
+  const add = (lab, val, det) => { const d = document.createElement("div"); d.className = "tile";
+    [["lab", lab], ["val", val], ["det", det]].forEach(([k, v]) => { if (v === undefined) return; const s = document.createElement("div"); s.className = k; s.textContent = v; d.appendChild(s); }); c.appendChild(d); };
+  if (a) {
+    add("kon (1/s)", sig(e ? e.kon : a.kon, 3), `without depletion: ${sig(a.kon_sin_agotamiento, 3)}`);
+    add("koff + kdig (1/s)", sig(a.koff_kdig, 3), "per bond");
+  }
+  if (!a && e) add("kon (1/s)", sig(e.kon, 3), "submission");
+  if (e) { add("koff (1/s)", sig(e.koff, 3), "submission"); add("kdig (1/s)", sig(e.kdig, 3), e.kdig === 0 ? "no digestion" : (a ? "estimated split" : "submission")); }
+  if (a || e) add("D_anchor (µm²/s)", sig(e ? e.D_anchor : a.D_anchor, 3), a ? `c = ${sig(a.c, 3)} s/µm²` : undefined);
+  if (a) add("LPS at the end", `${Math.round(a.c_fin * 100)} %`, a.elegido === "M1" ? "BIC: with depletion" : "BIC: without depletion");
+  if (ds.kv) {
+    let ex = 0, u1 = 0; for (let i = 0; i < ds.n; i++) { const d = Math.abs(ds.k[i] - ds.kv[i]); if (!d) ex++; if (d <= 1) u1++; }
+    add(m.comparando ? "Matches v6" : "Exactly right", `${(100 * ex / ds.n).toFixed(1)} %`, `±1: ${(100 * u1 / ds.n).toFixed(1)} %`);
+  }
+  if (!a && !e) add("Constants", "—", "load a JSON from the exporter or a CSV of constants");
+  $("meta-linea").textContent = [m.movie_id, m.condicion, m.conjunto, `N = ${m.N}`, `dt = ${m.dt} s`,
+    `${ds.trazas.length}${m.trazas_total && m.trazas_total > ds.trazas.length ? "/" + m.trazas_total : ""} tracks`,
+    `${ds.n.toLocaleString("en")} positions`, m.label_fraction ? `labelled fraction ${m.label_fraction}` : null].filter(Boolean).join(" · ");
+}
+
+function leyendaCampo() {
+  const ds = S.ds, N = ds.meta.N;
+  if (S.modo === "error" && ds.kv) {
+    leyenda($("leyenda-campo"), [{ t: "underestimates ≤ −3", c: colorErr(-3) }, { t: "−2", c: colorErr(-2) }, { t: "−1", c: colorErr(-1) }, { t: "exact", c: colorErr(0) }, { t: "+1", c: colorErr(1) }, { t: "+2", c: colorErr(2) }, { t: "overestimates ≥ +3", c: colorErr(3) }].map(x => ({ ...x, tipo: "dot" })));
+  } else if (N <= 6) {
+    leyenda($("leyenda-campo"), Array.from({ length: N }, (_, j) => ({ tipo: "dot", t: `${j + 1}`, c: colorK(j + 1, N) })).concat([{ t: S.modo === "verdad" && ds.kv ? "true bonds" : "v6 bonds", c: "transparent" }]));
+  } else {
+    leyenda($("leyenda-campo"), [{ tipo: "ramp", a: "1 bond", b: `${N} bonds`, c: [colorK(1, N), colorK(N / 2, N), colorK(N, N)] }]);
+  }
+  const sinV = !ds.kv;
+  document.querySelectorAll("#modo button").forEach(b => { b.disabled = sinV && b.dataset.m !== "v6"; b.title = b.disabled ? "This movie has no reference bonds" : ""; });
+}
+
+function todo() { document.body.style.background = css("--page"); if (!S.ds) return; tiles(); leyendaCampo(); grafOcupacion(); grafLPS(); grafLey(); grafTraza(); dibujarCampo(); }
+
+function activar(ds) {
+  if (!ds) return;
+  if (S.ds !== ds) { S.ds = ds; S.sel = -1; S.frame = 0; encuadre(ds); }
+  if (!ds.kv && S.modo !== "v6") fijarModo("v6");
+  $("tiempo").max = ds.meta.n_frames - 1;
+  if (ds.meta.fuente) avisar(ds.meta.fuente);
+  // seleccionar por defecto la traza mas larga
+  if (S.sel < 0) { let b = 0; ds.trazas.forEach((t, i) => { if (t.b - t.a > ds.trazas[b].b - ds.trazas[b].a) b = i; }); S.sel = b; S.frame = ds.frame[ds.trazas[b].a]; }
+  refrescarSelector(); todo();
+}
+function irA(f) { if (!S.ds) return; S.frame = Math.max(0, Math.min(S.ds.meta.n_frames - 1, f)); dibujarCampo(); }
+function fijarModo(m) { S.modo = m; document.querySelectorAll("#modo button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.m === m))); }
+
+// ------------------------------------------------------------------ animacion
+let ult = 0, acum = 0;
+function bucle(ts) {
+  if (S.playing && S.ds) {
+    acum += (ts - ult) / 1000 * S.fps;
+    const paso = Math.floor(acum);
+    if (paso > 0) { acum -= paso; S.frame = (S.frame + paso) % S.ds.meta.n_frames; dibujarCampo(); }
+  }
+  ult = ts; requestAnimationFrame(bucle);
+}
+requestAnimationFrame(bucle);
+function playPause(v) { S.playing = v ?? !S.playing; $("play").textContent = S.playing ? "❚❚" : "▶"; acum = 0; }
+
+// ------------------------------------------------------------------ eventos
+$("play").onclick = () => playPause();
+$("atras").onclick = () => { playPause(false); irA(S.frame - 1); };
+$("adelante").onclick = () => { playPause(false); irA(S.frame + 1); };
+$("tiempo").oninput = (e) => irA(+e.target.value);
+$("estela").oninput = (e) => { S.estela = +e.target.value; $("estela-v").textContent = e.target.value; dibujarCampo(); };
+$("velocidad").onchange = (e) => S.fps = +e.target.value;
+$("solo-sel").onchange = (e) => { S.soloSel = e.target.checked; dibujarCampo(); };
+$("modo").onclick = (e) => { const b = e.target.closest("button"); if (!b || b.disabled) return; fijarModo(b.dataset.m); todo(); };
+$("dataset").onchange = (e) => activar(S.datasets[+e.target.value]);
+$("archivo").onchange = (e) => { leerArchivos([...e.target.files]); e.target.value = ""; };
+$("tema").onclick = () => { document.documentElement.dataset.theme = tema() === "dark" ? "light" : "dark"; todo(); };
+document.addEventListener("keydown", (e) => {
+  if (e.target.matches("input, select, textarea")) return;
+  if (e.code === "Space") { e.preventDefault(); playPause(); }
+  else if (e.key === "ArrowRight") irA(S.frame + (e.shiftKey ? 10 : 1));
+  else if (e.key === "ArrowLeft") irA(S.frame - (e.shiftKey ? 10 : 1));
+});
+let arrastre = null;
+cv.addEventListener("pointerdown", (e) => { arrastre = { x: e.clientX, y: e.clientY, cx: S.vista.cx, cy: S.vista.cy, mov: false }; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener("pointermove", (e) => {
+  if (!arrastre) return;
+  const dx = e.clientX - arrastre.x, dy = e.clientY - arrastre.y;
+  if (Math.abs(dx) + Math.abs(dy) > 3) arrastre.mov = true;
+  const s = S.vista.L / cv.clientWidth; S.vista.cx = arrastre.cx - dx * s; S.vista.cy = arrastre.cy + dy * s; dibujarCampo();
+});
+cv.addEventListener("pointerup", (e) => {
+  const fue = arrastre && arrastre.mov; arrastre = null; if (fue || !S.ds) return;
+  const r = cv.getBoundingClientRect(), dpr = cv.width / r.width, px = (e.clientX - r.left) * dpr, py = (e.clientY - r.top) * dpr;
+  const ds = S.ds; let best = -1, bd = (14 * dpr) ** 2;
+  for (let q = ds.fIni[S.frame]; q < ds.fIni[S.frame + 1]; q++) { const i = ds.fFilas[q]; const [x, y] = aPx(ds.x[i], ds.y[i]); const d = (x - px) ** 2 + (y - py) ** 2; if (d < bd) { bd = d; best = i; } }
+  if (best >= 0) { S.sel = ds.tOf[best]; grafTraza(); dibujarCampo(); }
+});
+cv.addEventListener("wheel", (e) => {
+  e.preventDefault(); const r = cv.getBoundingClientRect();
+  const fx = (e.clientX - r.left) / r.width - 0.5, fy = 0.5 - (e.clientY - r.top) / r.height;
+  const z = Math.exp(e.deltaY * 0.0015), v = S.vista;
+  const wx = v.cx + fx * v.L, wy = v.cy + fy * v.L; v.L *= z; v.cx = wx - fx * v.L; v.cy = wy - fy * v.L; dibujarCampo();
+}, { passive: false });
+cv.addEventListener("dblclick", () => { encuadre(S.ds); dibujarCampo(); });
+cv.addEventListener("pointermove", (e) => {
+  if (arrastre || !S.ds) return;
+  const r = cv.getBoundingClientRect(), dpr = cv.width / r.width, px = (e.clientX - r.left) * dpr, py = (e.clientY - r.top) * dpr;
+  const ds = S.ds; let best = -1, bd = (12 * dpr) ** 2;
+  for (let q = ds.fIni[S.frame]; q < ds.fIni[S.frame + 1]; q++) { const i = ds.fFilas[q]; const [x, y] = aPx(ds.x[i], ds.y[i]); const d = (x - px) ** 2 + (y - py) ** 2; if (d < bd) { bd = d; best = i; } }
+  if (best < 0) { ocultarTT(); return; }
+  const f = [{ v: String(ds.k[best]), n: "v6 bonds", c: colorK(ds.k[best], ds.meta.N) }];
+  if (ds.kv) f.push({ v: String(ds.kv[best]), n: ds.meta.comparando ? "reference" : "truth", c: colorK(ds.kv[best], ds.meta.N) });
+  tooltip(e, `track ${ds.track[best]} · diffusion scale ${sig(ds.trazas[ds.tOf[best]].esc, 3)}`, f);
+});
+cv.addEventListener("pointerleave", ocultarTT);
+["dragenter", "dragover"].forEach(t => document.addEventListener(t, (e) => { e.preventDefault(); $("drop").style.display = "flex"; }));
+$("drop").addEventListener("dragleave", () => $("drop").style.display = "none");
+document.addEventListener("drop", (e) => { e.preventDefault(); $("drop").style.display = "none"; leerArchivos([...e.dataTransfer.files]); });
+let rz; new ResizeObserver(() => { clearTimeout(rz); rz = setTimeout(todo, 120); }).observe(document.body);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", todo);
+
+// ------------------------------------------------------------------ demo incrustada
+try {
+  const demo = JSON.parse($("demo").textContent);
+  if (demo) { const ds = desdeJSON(demo, "demo"); ds.meta.nombre += " (demo)"; S.datasets.push(ds); activar(ds); }
+  else avisar("Load a .json file from the exporter or a .csv to start.");
+} catch (e) { avisar("Demo not available: " + e.message); }
+</script>
+</body>
+</html>

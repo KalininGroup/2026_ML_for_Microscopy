@@ -1,0 +1,29 @@
+--- a/scripts/run_fit.py
++++ b/scripts/run_fit.py
+@@ -16,6 +16,7 @@
+ 
+ import argparse
+ import json
++import os
+ import sys
+ import time
+ 
+@@ -41,11 +42,17 @@
+ def model_choice(st, consts: dict, conditions: pd.DataFrame) -> dict:
+     """N and δ for one movie, with where they come from."""
+     lad = consts["ladder"]
++    if os.environ.get("N_ALL"):   # control of N: same start (pooled delta), N forced
++        n = int(os.environ["N_ALL"])
++        return {"n_sites": n, "n_sites_source": f"forced_{n}", "particle": "unknown",
++                "delta": float(lad["delta"]), "delta_source": "pooled"}
+     if st.condition_id is not None:
+         particle = str(conditions.loc[st.condition_id, "particle"])
+         return {"n_sites": int(st.n_sites), "n_sites_source": "condition", "particle": particle,
+                 "delta": float(lad["delta_by_particle"][particle]), "delta_source": "particle"}
+-    return {"n_sites": PROVISIONAL_N, "n_sites_source": f"provisional_{PROVISIONAL_N}",
++    n = int(pd.read_csv(bondkin.REPO_ROOT / "config" / "n_test.csv"
++                        ).set_index("movie_id").N.loc[st.movie_id])   # v1_hmm classifier
++    return {"n_sites": n, "n_sites_source": "v1_classifier",
+             "particle": "unknown", "delta": float(lad["delta"]), "delta_source": "pooled"}
+ 
+ 

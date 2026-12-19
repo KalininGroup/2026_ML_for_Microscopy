@@ -1,0 +1,16 @@
+# Identifiability atlas (WP9; 2026-12-17T11:31:26Z, code c424df7+uncommitted)
+
+One factor at a time around SAUJ7P (C09 kinetics example, true parameters); seeds 20261218 + i. score: share exact by the organisers' score.py (`scripts/py data/raw/Phage_tracking_kinetics_hackaton/public/score.py bonds data/interim/twin/atlas/tracks data/interim/twin/atlas/pred`). kdig from the movie alone (flat prior on f, L_ref posterior moved to the true L0); errors in log10 (scorer's formula for kdig and koff; signed for kon, kloss, D_anchor). f_width90: width of the 90 % interval of f = kdig/kloss.
+
+| cell     | factor                 |   level |   n |   tracks |        positions |   score |   c_end_true |   c_hat |   f_true |   f_star |   f_width90 |   err_kdig |   err_koff |   err_kon |   err_kloss |   err_D |   kdig_in_90 |   hours |
+|:---------|:-----------------------|--------:|----:|---------:|-----------------:|--------:|-------------:|--------:|---------:|---------:|------------:|-----------:|-----------:|----------:|------------:|--------:|-------------:|--------:|
+| lps_1/6  | LPS concentration      |  0.1667 |   2 |    943.5 |  71335           |  0.8232 |       0.9482 |   0.9   |   0.5477 |   0.5175 |      0.9025 |     0.0836 |     0.0315 |   -0.0861 |     -0.0589 | -0.0201 |            2 |  0.2231 |
+| lps_6    | LPS concentration      |  6      |   2 |    995   |      1.73034e+06 |  0.4411 |       0.8679 |   0.875 |   0.5477 |   0.475  |      0.485  |     0.0755 |     0.0499 |   -0.0001 |     -0.014  |  0.0006 |            2 |  3.5379 |
+| dt_0.2   | frame interval (s)     |  0.2    |   2 |   1042   |      1.71953e+06 |  0.7044 |       0.9147 |   0.925 |   0.5477 |   0.44   |      0.8125 |     0.0884 |     0.0978 |    0.0045 |      0.0062 | -0.0023 |            2 |  0.911  |
+| dt_5     | frame interval (s)     |  5      |   2 |    784   |  63442.5         |  0.4216 |       0.9161 |   0.875 |   0.5477 |   0.575  |      0.8375 |     0.0425 |     0.0547 |    0.0378 |      0.0063 | -0.0027 |            2 |  0.2195 |
+| len_0.5  | movie length (h)       |  0.5    |   2 |    481   | 142458           |  0.5304 |       0.9643 |   0.95  |   0.5477 |   0.51   |      0.8975 |     0.0397 |     0.0254 |   -0.0034 |     -0.0085 |  0.0022 |            2 |  0.288  |
+| len_2    | movie length (h)       |  2      |   2 |   1865   | 644109           |  0.54   |       0.8394 |   0.825 |   0.5477 |   0.56   |      0.5375 |     0.0624 |     0.0785 |   -0      |     -0.0051 | -0.0016 |            2 |  1.344  |
+| part_1/6 | particle concentration |  0.1667 |   2 |    173.5 |  67239           |  0.5325 |       0.9825 |   0.9   |   0.5477 |   0.51   |      0.905  |     0.059  |     0.009  |   -0.032  |     -0.028  |  0.0023 |            2 |  0.1882 |
+| part_6   | particle concentration |  6      |   2 |   4863   |      1.37655e+06 |  0.5593 |       0.6658 |   0.675 |   0.5477 |   0.5075 |      0.3375 |     0.0444 |     0.025  |   -0.0201 |     -0.0115 | -0.006  |            2 |  2.965  |
+| ref      | reference              |  1      |   2 |    954   | 321946           |  0.5346 |       0.9178 |   0.9   |   0.5477 |   0.53   |      0.8    |     0.1024 |     0.1088 |    0.0031 |     -0.0026 |  0.001  |            2 |  0.7139 |
+

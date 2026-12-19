@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>AFM calibration · One approach at a time</title>
+<style>
+:root{color-scheme:light;--ink:#153735;--paper:#fffcf5;--teal:#00685d;--mint:#deeee8;--rust:#ae4314;--blue:#48536b;--faint:#62716c;--rule:#d0d9cf;--soft:#f4f3eb;--gold:#996017}
+*{box-sizing:border-box}
+body,button,input{font:16px/1.38 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums}
+body{margin:0;background:var(--paper);color:var(--ink)}
+button,input{color:inherit;cursor:pointer}
+button{border:1px solid var(--rule);border-radius:7px;background:transparent;min-height:38px;padding:5px 11px;font-size:14px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}
+button:not(:disabled):hover{background:#edf1e8}
+button:disabled{cursor:default;opacity:.4}
+button:focus-visible,input:focus-visible{outline:3px solid #95630c;outline-offset:4px}
+svg{display:block}
+h1,h2,p,fieldset,legend{margin:0;padding:0;border:0}
+main{width:min(1160px,100%);padding:clamp(18px,4vh,48px) clamp(19px,3.8vw,48px) 18px;margin:auto}
+header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.kicker{font-size:13px;font-weight:730;color:var(--teal);letter-spacing:.115em;text-transform:uppercase;display:flex;gap:10px;align-items:center}
+.kicker:before{content:"";width:24px;height:3px;background:var(--teal)}
+h1{font-size:clamp(28px,3.8vw,44px);font-family:Georgia,"Times New Roman",serif;font-weight:500;line-height:1.1;letter-spacing:-.025em;margin:6px 0}
+p.subtitle{font-size:16px;color:#425e58;margin-bottom:24px}
+#method{border:none;color:var(--teal);margin-right:-8px}
+.control{display:flex;gap:15px;align-items:center;margin-bottom:16px}
+.control .choice{display:flex;align-items:center;gap:10px}
+.choice>button{width:38px;padding:0}
+#which{font-weight:650;font-size:18px;min-width:117px;text-align:center;white-space:nowrap}
+.track{flex:1;display:flex;align-items:center;gap:13px;color:var(--faint);font-size:14px;font-weight:600;min-width:60px}
+#slider{accent-color:var(--teal);margin:0;min-width:0;width:100%;height:38px;background:none;appearance:none;-webkit-appearance:none}
+#slider::-webkit-slider-runnable-track{height:5px;border-radius:4px;background:linear-gradient(to right,var(--teal) 0 var(--fraction,50%),var(--rule) var(--fraction,50%) 100%)}
+#slider::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:20px;height:20px;margin-top:-7.5px;border-radius:50%;background:var(--teal);border:3px solid var(--paper);box-shadow:0 0 0 1px var(--teal)}
+#slider::-moz-range-track{height:5px;border-radius:4px;background:var(--rule)}
+#slider::-moz-range-progress{background:var(--teal);height:5px;border-radius:4px}
+#slider::-moz-range-thumb{height:17px;width:17px;border-radius:50%;background:var(--teal);border:2px solid var(--paper)}
+#play{background:var(--teal);border-color:var(--teal);color:white;min-width:103px}
+#play:hover{background:#004e47}
+.flow{display:grid;grid-template-columns:1fr 1.13fr 1fr;border-block:1px solid var(--rule)}
+.stage{position:relative;min-width:0;display:flex;flex-direction:column;padding:17px 15px 17px clamp(15px,2vw,28px)}
+.stage:first-child{padding-left:0}
+.stage.current{background:var(--mint)}
+.stage .when{font-size:13px;line-height:1.2;text-transform:uppercase;font-weight:700;letter-spacing:.065em}
+.stage .reading{display:flex;align-items:baseline;gap:7px;font-size:clamp(26px,3.1vw,39px);line-height:1.22;font-weight:650;letter-spacing:-.046em;margin-block:3px}
+.stage .unit{font-size:.48em;font-weight:500;letter-spacing:0}
+.stage .definition{font-size:14px;line-height:1.3;color:#455d55}
+.short{display:none}
+.before,.prev{color:var(--rust)}
+.current,.setup{color:var(--teal)}
+.running{color:var(--blue)}
+.view{display:grid;grid-template-columns:minmax(0,1.34fr) minmax(365px,1fr);gap:clamp(18px,3.3vw,40px);margin:25px 0 20px}
+.chart{min-width:0}
+.chart-head{display:flex;align-items:center;justify-content:space-between;gap:5px}
+h2{font-size:18px;font-weight:650;letter-spacing:-.015em}
+.toggle{display:flex;border:1px solid var(--rule);border-radius:7px;overflow:hidden}
+.toggle button{padding:4px 12px;min-height:33px;font-size:13px;border-radius:0;border:none}
+.toggle button[aria-pressed=true]{background:var(--ink);color:#fff}
+.toggle button:focus-visible{outline-offset:-3px;outline-color:#d59747}
+#plot{display:block;width:100%;height:clamp(180px,26vh,250px);overflow:visible;touch-action:pan-y;cursor:crosshair;user-select:none;margin-top:6px}
+.xcaption{font-size:13px;text-align:center;color:var(--faint);margin-top:1px}
+#selection{border-left:1px solid var(--rule);padding-left:clamp(18px,2.5vw,31px)}
+table{width:100%;border-collapse:collapse;margin-top:9px;line-height:1.23;font-size:15.5px;white-space:nowrap}
+caption{text-align:left}
+th,td{text-align:right;padding:9px 0 9px 6px}
+th{font-weight:600}
+thead th{color:#48645e;font-size:13px;font-weight:550;padding-top:4px;padding-bottom:6px}
+thead tr:first-child th:not(:first-child){text-align:center;color:var(--teal);font-weight:650;font-size:13px;border-bottom:1px solid var(--rule)}
+thead tr:first-child th:last-child{color:var(--ink)}
+thead tr:nth-child(2) th{padding-top:7px}
+tbody tr{border-top:1px solid var(--rule)}
+tbody tr:last-child{border-bottom:1px solid var(--rule)}
+th:first-child{text-align:left;padding-left:0}
+tbody td:nth-child(3){font-weight:650}
+tbody td:last-child{font-size:15px}
+tbody td:nth-child(4),thead tr:nth-child(2) th:nth-child(4){border-left:1px solid var(--rule);padding-left:12px}
+tbody td:nth-child(3),thead tr:nth-child(2) th:nth-child(3){padding-right:12px}
+.mark{display:inline-block;width:10px;height:10px;margin-right:8px;vertical-align:1px}
+.prev .mark{background:var(--rust);border-radius:2px;width:6px;height:13px;vertical-align:-1px;margin-right:10px;margin-left:2px}
+.setup .mark{background:var(--teal);border-radius:100%}
+.running .mark{border:2px solid var(--blue);width:9px;height:9px;transform:rotate(45deg);margin-left:1px}
+#change{font-size:16px;font-weight:570;line-height:1.38;margin:14px 0 6px}
+.note{font-size:13px;color:var(--faint)}
+footer{border-top:1px solid var(--rule);padding-top:15px}
+.finding{font-size:16px;line-height:1.45;color:#284845}
+#exception{display:inline;padding:0;min-height:0;font:inherit;font-weight:600;text-decoration:underline;text-underline-offset:3px;border:none;color:var(--teal)}
+.source{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:3px 15px;color:#526963;font-size:13px;margin-top:9px}
+dialog{color:var(--ink);background:var(--paper);border:1px solid var(--rule);max-width:min(570px,calc(100% - 30px));width:100%;padding:22px 25px 26px;max-height:90svh;border-radius:12px}
+dialog::backdrop{background:#132f2c6b}
+dialog h2{font:normal 26px/1.15 Georgia,serif}
+dialog header{position:sticky;top:-22px;background:var(--paper);padding-block:10px;margin-block:-10px}
+dialog p{margin-top:14px;font-size:15px;line-height:1.5}
+dialog .note{font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+dialog .num{font-variant-numeric:tabular-nums}
+.eq{padding:12px 14px;background:var(--mint);color:var(--teal);font-weight:600}
+.sr{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+@media(min-width:741px) and (max-height:800px){
+main{padding-block:13px}
+h1{font-size:38px;margin:2px 0 6px}
+p.subtitle{margin-bottom:13px}
+.control{margin-bottom:11px}
+.stage{padding-block:13px}
+.view{margin:17px 0 15px}
+#plot{height:188px}
+footer{padding-top:12px}
+}
+@media(max-width:890px){
+main{padding-inline:22px}
+.view{gap:18px;grid-template-columns:minmax(0,1fr) minmax(337px,1fr)}
+.chart-head h2,#selection h2{font-size:16px}
+.toggle button{padding-inline:9px}
+#selection{padding-left:15px}
+table{font-size:14px}
+thead th,thead tr:first-child th:not(:first-child){font-size:12px}
+tbody td:last-child{font-size:13.5px}
+.stage .definition{font-size:13px}
+.stage{padding-left:12px;padding-right:4px}
+#change{font-size:15px}
+}
+@media(max-width:740px){
+main{max-width:610px;padding:9px 16px 16px}
+header{gap:4px}
+.kicker{font-size:11px;letter-spacing:.09em;gap:6px}
+.kicker:before{width:16px;height:2px}
+#method{font-size:13px;padding:5px 7px;min-height:34px}
+h1{font-size:clamp(24px,6vw,30px);margin-top:0}
+p.subtitle{font-size:13px;margin:5px 0 11px}
+.control{gap:10px;justify-content:space-between;margin-bottom:9px}
+.control .choice{gap:2px}
+#which{font-size:15px;min-width:94px}
+.choice>button{width:37px;min-height:38px}
+#play{min-width:39px;padding:5px 9px;min-height:38px}
+#play .verb{display:none}
+.track span{display:none}
+.track{padding-inline:2px}
+.flow{grid-template-columns:1fr 1.16fr 1fr}
+.stage{padding:11px 3px 10px 10px}
+.stage .when{font-size:11px;letter-spacing:.025em}
+.stage .reading{font-size:clamp(20px,5.5vw,26px);gap:3px}
+.stage .definition{font-size:12px}
+.stage:last-child{padding-right:0}
+.long{display:none}
+.short{display:inline}
+.view{display:flex;flex-direction:column;gap:10px;margin:13px 0}
+#plot{height:clamp(132px,18vh,176px);margin-top:6px}
+.chart .xcaption{font-size:12px}
+#selection{border:0;padding:0}
+#selection h2{font-size:15px}
+table{margin-top:4px;font-size:14px}
+th,td{padding-block:7px}
+thead tr:nth-child(2) th{padding-block:5px}
+#change{font-size:14px;margin:8px 0 3px;line-height:1.35}
+.note{font-size:12px}
+footer{padding-top:9px}
+.finding{font-size:13px}
+.source{font-size:11.5px;margin-top:6px;line-height:1.4}
+dialog{padding:16px}
+dialog header{top:-16px}
+dialog h2{font-size:22px}
+}
+@media(max-width:740px) and (max-height:825px){
+main{padding-block:6px 9px}
+.stage{padding-block:9px}
+.view{margin-block:9px;gap:7px}
+#plot{height:clamp(126px,17vh,150px)}
+th,td{padding-block:6px}
+}
+@media(max-width:365px){
+main{padding-inline:11px}
+.kicker{font-size:10px;letter-spacing:.05em}
+.kicker:before{display:none}
+.choice>button{width:32px}
+#method{font-size:12px}
+h1{font-size:22px}
+.stage .reading{font-size:18px}
+.stage{padding-left:6px}
+.stage .definition{font-size:11px}
+table{font-size:13px}
+thead th,thead tr:first-child th:not(:first-child){font-size:11px}
+tbody td:last-child{font-size:12px}
+tbody td:nth-child(3),thead tr:nth-child(2) th:nth-child(3){padding-right:6px}
+tbody td:nth-child(4),thead tr:nth-child(2) th:nth-child(4){padding-left:6px}
+.chart-head h2{font-size:14px}
+.toggle button{font-size:12px;padding-inline:7px}
+}
+</style>
+</head>
+<body>
+<main>
+ <header>
+  <div class="kicker">AFM calibration replay</div>
+  <button id="method" aria-haspopup="dialog" aria-controls="details">
+   <svg aria-hidden="true" width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="9" cy="9" r="7.75"/><path d="M9 8v5M9 5v1.2"/></svg>
+   Method &amp; data
+  </button>
+ </header>
+ <h1>What changes after 450 points?</h1>
+ <p class="subtitle">One <span class="long">recorded </span>AFM session · 10 setup curves · 40 <span class="long">consecutive </span>tests</p>
+ <noscript>This offline replay needs JavaScript to display its 40 recorded approaches.</noscript>
+ <div class="control" role="group" aria-label="Select an approach">
+  <div class="choice">
+   <button id="prev" aria-label="Previous approach" title="Previous approach">
+    <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M13 4l-6 6 6 6"/></svg>
+   </button>
+   <output id="which" for="slider" aria-live="off">Approach 31</output>
+   <button id="next" aria-label="Next approach" title="Next approach">
+    <svg aria-hidden="true" width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M7 4l6 6-6 6"/></svg>
+   </button>
+  </div>
+  <label class="track">
+   <span>11</span>
+   <input id="slider" type="range" min="11" max="50" step="1" value="31" aria-label="Approach in recording order" aria-describedby="navHint">
+   <span>50</span>
+  </label>
+  <button id="play" aria-label="Replay all 40 approaches" title="Replay all 40 approaches">
+   <svg aria-hidden="true" width="15" height="15" viewBox="0 0 14 14" fill="currentColor"><path id="playIcon" d="M2 1L13 7L2 13Z"/></svg>
+   <span class="verb">Replay</span>
+  </button>
+ </div>
+ <section class="flow" aria-label="Predicted and fitted position offsets">
+  <div class="stage before">
+   <div class="when"><span class="long">Before the approach</span><span class="short">0 points</span></div>
+   <div class="reading"><span id="priorValue">−0.283</span><span class="unit">nm</span></div>
+   <div class="definition">Previous offset<span class="long"> · 0 new points</span></div>
+  </div>
+  <div class="stage current">
+   <div class="when"><span class="long">After 450 points</span><span class="short">Point 450</span></div>
+   <div class="reading"><span id="earlyValue">−4.922</span><span class="unit">nm</span></div>
+   <div class="definition"><span class="long">12,000-count fit + setup median</span><span class="short">12,000 counts</span></div>
+  </div>
+  <div class="stage">
+   <div class="when"><span class="long">Later on the same curve</span><span class="short">Later target</span></div>
+   <div class="reading"><span id="targetValue">−5.012</span><span class="unit">nm</span></div>
+   <div class="definition"><span class="long">3,600 counts · points 451–1,101</span><span class="short">3,600 counts</span></div>
+  </div>
+ </section>
+ <div class="view">
+  <section class="chart" aria-labelledby="plotTitle">
+   <div class="chart-head">
+    <h2 id="plotTitle">Absolute error (nm)</h2>
+    <div class="toggle" role="group" aria-label="Which forecasts to plot">
+     <button id="all" aria-pressed="true">All three</button>
+     <button id="equal" aria-pressed="false" title="Compare only the two forecasts using 450 current points">Same cost</button>
+    </div>
+   </div>
+   <svg id="plot" role="img" aria-labelledby="plotTitle" aria-describedby="plotDescription" xmlns="http://www.w3.org/2000/svg"></svg>
+   <p id="plotDescription" class="sr"></p>
+   <p class="xcaption" id="navHint">Approaches 11–50 in order · Drag to select.</p>
+  </section>
+  <section id="selection" aria-labelledby="tableTitle">
+   <h2 id="tableTitle">Offsets and absolute errors (nm)</h2>
+   <table>
+    <caption class="sr">Selected offset and absolute error, followed by mean absolute error and the count within 0.5 nm across 40 approaches</caption>
+    <thead>
+     <tr><th></th><th colspan="2" id="group" scope="colgroup">Approach 31</th><th colspan="2" scope="colgroup">All 40</th></tr>
+     <tr><th scope="col">Forecast</th><th scope="col">Offset</th><th scope="col">Error</th><th scope="col">Mean</th><th scope="col">≤0.5</th></tr>
+    </thead>
+    <tbody>
+     <tr id="last"><th class="prev" scope="row"><i aria-hidden="true" class="mark"></i>Previous</th><td></td><td></td><td></td><td></td></tr>
+     <tr id="setup"><th class="setup" scope="row"><i aria-hidden="true" class="mark"></i>Setup</th><td></td><td></td><td></td><td></td></tr>
+     <tr id="running"><th class="running" scope="row"><i aria-hidden="true" class="mark"></i>Running</th><td></td><td></td><td></td><td></td></tr>
+    </tbody>
+   </table>
+   <p id="change"></p>
+   <p class="note">Shading marks the illustrative 0.5 nm tolerance.</p>
+  </section>
+ </div>
+ <footer>
+  <p class="finding"><strong>Setup reduced error on 39 of 40 curves.</strong> <button id="exception">See the exception</button>. At the same 450-point cost, the running median’s 0.016 nm advantage remains uncertain.</p>
+  <div class="source">
+   <span>One instrument. No cause or hardware savings established.</span>
+   <span><span class="long">Data adapted from </span>Schaude &amp; Hausotte · CC BY · <span class="long">doi:</span>10.5281/zenodo.7318734</span>
+  </div>
+ </footer>
+ <div id="spoken" class="sr" role="status" aria-live="polite"></div>
+</main>
+<dialog id="details" aria-labelledby="methodTitle">
+ <header>
+  <h2 id="methodTitle">Reading one approach</h2>
+  <button id="close" aria-label="Close method and data" autofocus>Close</button>
+ </header>
+ <p>One atomic force microscope recorded 50 consecutive approach curves in a single session. Curves 1–10 set the transfer distance. The slider replays curves 11–50 in recording order. Playback speed is illustrative.</p>
+ <p><strong>Before the approach</strong> reuse the last completed curve’s fitted position at 3,600 counts. This forecast costs zero points on the new curve.</p>
+ <p><strong>At point 450</strong> a fit to the early 12,000-count response gives the first position. Add the median separation between the two response levels on the first 10 curves. This setup distance stays fixed at 19.113 nm.</p>
+ <p id="formula" class="eq"></p>
+ <p><strong>Same cost</strong> compares the setup forecast with a running median that updates the distance after each completed curve. Both use the first 450 observations. The running median had the lowest recorded mean error at this cost. Keeping just the first curve’s transfer distance also met the illustrative tolerance on all 40 tests.</p>
+ <p><strong>Later on the same curve</strong> the 3,600-count position is fitted using only points 451–1,101. This fitted target has measurement uncertainty. The two windows are disjoint but share the same stage and conditions.</p>
+ <p id="selectedNote"></p>
+ <p class="note">Errors use unrounded offsets. Each mean uses all 40 absolute errors. The setup rule’s mean advantage over the best same-cost alternative was −0.016 nm. The descriptive 95% interval (−0.067 to +0.006 nm) reselects that alternative in each block resample. One session cannot identify thermal drift, show useful lead time, or establish a hardware saving.</p>
+ <p class="note">Derived from Schaude and Hausotte, CC BY, doi:10.5281/zenodo.7318734. The replay embeds only the archived offsets and errors. It contains no raw curves and works offline.</p>
+</dialog>
+<script>
+"use strict";
+// One line per held curve, in order. Units after the curve number are nm.
+// [i, earlyFit, target, previous, absError, setup, absError, running, absError]
+// Inputs are the frozen targets.csv and paired.csv. The session totals were
+// checked against table.csv. No model fitting or use of future rows occurs here.
+const rows=[
+  [11,-20.34384990669787,-1.3833804572932422,0.3841149094514549,1.767495366744697,-1.230508086970076,0.15287237032316625,-1.230508086970076,0.15287237032316625],
+  [12,-21.656269547063857,-2.2108827135525644,-1.3833804572932422,0.8275022562593222,-2.542927727336064,0.3320450137834996,-2.615577410440892,0.4046946968883276],
+  [13,-23.645144297275692,-4.752576459664851,-2.2108827135525644,2.541693746112287,-4.531802477547899,0.22077398211695254,-4.531802477547899,0.22077398211695254],
+  [14,-22.325439088512212,-3.1330908690579236,-4.752576459664851,1.6194855906069279,-3.2120972687844187,0.07900639972649515,-3.2847469518892467,0.15165608283132315],
+  [15,-20.269833140075207,-0.7107866918668151,-3.1330908690579236,2.4223041771911085,-1.1564913203474134,0.44570462848059833,-1.1564913203474134,0.44570462848059833],
+  [16,-19.204152872785926,0.2661409215070307,-0.7107866918668151,0.9769276133738458,-0.09081105305813253,0.35695197456516325,-0.01816136995330453,0.28430229146033525],
+  [17,-21.543898270931095,-2.1640026005916297,0.2661409215070307,2.4301435220986605,-2.4305564512033015,0.2665538506116718,-2.35472840978764,0.19072580919601023],
+  [18,-21.958852897863835,-2.322562917135656,-2.1640026005916297,0.15856031654402614,-2.8455110781360418,0.5229481610003859,-2.7665046784095466,0.44394176127389073],
+  [19,-20.08971175411716,-0.48010053019970655,-2.322562917135656,1.8424623869359493,-0.9763699343893677,0.49626940418966115,-0.8874510747846216,0.40735054458491504],
+  [20,-18.42080587334931,0.8160725370980799,-0.48010053019970655,1.2961730672977865,0.6925359463784844,0.12353659071959555,0.7913672658614814,0.02470527123659849],
+  [21,-19.245641788002104,-0.07598500233143568,0.8160725370980799,0.8920575394295156,-0.13229996827431023,0.05631496594287455,-0.02306677238084376,0.05291822995059192],
+  [22,-20.08980350755155,-1.210402111057192,-0.07598500233143568,1.1344171087257564,-0.9764616878237575,0.23394042323343456,-0.8776303683407605,0.3327717427164316],
+  [23,-21.917435170616955,-2.977092853281647,-1.210402111057192,1.7666907422244549,-2.8040933508891612,0.17299950239248574,-2.715174491284415,0.26191836199723184],
+  [24,-22.396699731238186,-3.3799387803301215,-2.977092853281647,0.40284592704847455,-3.283357911510393,0.0965808688197285,-3.204351511783898,0.17558726854622364],
+  [25,-20.512956260237843,-0.8957388778217137,-3.3799387803301215,2.484199902508408,-1.3996144405100495,0.5038755626883358,-1.3237863990943879,0.4280475212726742],
+  [26,-18.073537630494684,1.287917334586382,-0.8957388778217137,2.1836562124080956,1.0398041892331094,0.24811314535327256,1.1188105889596045,0.1691067456267774],
+  [27,-18.62333965813741,0.6108163273893297,1.287917334586382,0.6771010071970522,0.49000216159038246,0.12081416579894722,0.5789210211951286,0.03189530619420111],
+  [28,-16.242285590153188,3.079579076729715,0.6108163273893297,2.468762749340385,2.871056229574606,0.20852284715510905,2.969887549057603,0.10969152767211199],
+  [29,-17.950148078612983,1.478216102346778,3.079579076729715,1.601362974382937,1.16319374111481,0.3150223612319678,1.2724269370082766,0.20578916533850133],
+  [30,-19.574691623914987,-0.2829274395480752,1.478216102346778,1.7611435418948531,-0.4613498041871935,0.1784223646391183,-0.3417147318832576,0.05878729233518243],
+  [31,-24.03499787207693,-5.011992778163403,-0.2829274395480752,4.729065338615328,-4.921656052349135,0.09033672581426799,-4.801431433297694,0.21056134486570954],
+  [32,-27.28961804928258,-8.407647852785885,-5.011992778163403,3.395655074622482,-8.176276229554787,0.23137162323109806,-8.056641157250851,0.35100669553503394],
+  [33,-25.82843523239717,-6.645777804311365,-8.407647852785885,1.7618700484745204,-6.7150934126693755,0.06931560835801065,-6.605860216775909,0.03991758753545582],
+  [34,-24.553269697353244,-5.534530027303845,-6.645777804311365,1.1112477770075202,-5.4399278776254505,0.0946021496783942,-5.341096558142453,0.19343346916139126],
+  [35,-24.22199557721615,-4.669768446590751,-5.534530027303845,0.8647615807130933,-5.108653757488355,0.43888531089760363,-5.019734897883609,0.3499664512928575],
+  [36,-23.701090363785625,-4.525713801383972,-4.669768446590751,0.14405464520677924,-4.587748544057831,0.062034742673859,-4.488917224574834,0.03679657680913806],
+  [37,-22.320257897954434,-3.050920915324241,-4.525713801383972,1.4747928860597312,-3.206916078226641,0.1559951629023999,-3.1179972186218947,0.0670763032976538],
+  [38,-20.807403695303947,-1.655887824948877,-3.050920915324241,1.3950330903753638,-1.6940618755761534,0.0381740506272763,-1.5952305560931563,0.06065726885572076],
+  [39,-19.815104075707495,-0.6334213404916227,-1.655887824948877,1.0224664844572544,-0.7017622559797019,0.06834091548807919,-0.6128433963749558,0.020577944116666913],
+  [40,-20.460073699243367,-1.3779101679101586,-0.6334213404916227,0.744488827418536,-1.3467318795155734,0.031178288394585252,-1.2677254797890782,0.1101846881210804],
+  [41,-21.40277833864093,-2.050652928650379,-1.3779101679101586,0.6727427607402205,-2.289436518913135,0.23878359026275575,-2.2136084774974734,0.16295554884709418],
+  [42,-19.543565798550844,-0.21436594240367413,-2.050652928650379,1.836286986246705,-0.43022397882305086,0.21585803641937673,-0.3512175790965557,0.13685163669288158],
+  [43,-19.36073027504608,-0.26096520526334643,-0.21436594240367413,0.04659926285967231,-0.24738845531828701,0.013576749945059419,-0.1584695957135409,0.10249560954980552],
+  [44,-19.277256827335805,-0.12122887559235096,-0.26096520526334643,0.13973632967099547,-0.16391500760801136,0.042686132015660405,-0.08490860788151622,0.03632026771083474],
+  [45,-19.850303483661264,-0.6463875491172075,-0.12122887559235096,0.5251586735248566,-0.7369616639334708,0.09057411481626332,-0.6611336225178093,0.014746073400601745],
+  [46,-19.916176692117006,-0.8362678494304419,-0.6463875491172075,0.18988030031323433,-0.8028348723892123,0.033432977041229606,-0.7238284726627171,0.11243937676772475],
+  [47,-19.126988910138607,-0.00837289821356535,-0.8362678494304419,0.8278949512168765,-0.01364709041081369,0.00527419219724834,0.062180951004847884,0.07055384921841323],
+  [48,-18.937054422218353,0.2953151282854378,-0.00837289821356535,0.30368802649900317,0.17628739750944078,0.11902773077599704,0.24893708061426878,0.04637804767116904],
+  [49,-19.013285770546645,0.1719243647530675,0.2953151282854378,0.12339076353237033,0.10005604918114841,0.07186831557191908,0.17588409059680998,0.00395972584374249],
+  [50,-19.667020299937576,-0.44733990263193846,0.1719243647530675,0.619264267385006,-0.5536784802097827,0.10633857757784426,-0.4810287971049547,0.03368889447301626]
+];
+const $ = id => document.getElementById(id);
+const methods = ["last","setup","running"];
+const fmt = n => (n<0 ? "−" : "") + Math.abs(n).toFixed(3);
+const value = (id,n) => $(id).textContent=fmt(n);
+const plot = $("plot"), slider=$("slider");
+let index=20, sameCost=false, timer=0, resume=false;
+let geom={left:32,step:1};
+const largest = Math.max(...rows.map(row=>row[4]));
+methods.forEach((name,i)=>{
+  const losses=rows.map(row=>row[4+i*2]);
+  const cells=$(name).querySelectorAll("td");
+  cells[2].textContent=fmt(losses.reduce((sum,x)=>sum+x,0)/rows.length);
+  cells[3].textContent=losses.filter(x=>x<=.5).length+"/"+rows.length;
+});
+
+function graph() {
+  const width=plot.clientWidth, height=plot.clientHeight;
+  if(!width || !height)return;
+  const left=32, right=width-13, bottom=height-24, top=10;
+  const step=(right-left)/(rows.length-1);
+  const ceiling=sameCost ? 0.6 : 5;
+  const x=i=>left+i*step;
+  const y=loss=>bottom-loss*(bottom-top)/ceiling;
+  geom={left,step};
+  const ticks=sameCost ? [0,.1,.2,.3,.4,.5,.6] : [0,.5,1,2,3,4,5];
+  const ink="#153735", green="#00685d", rust="#ae4314", slate="#48536b";
+  const mark=Math.min(4.4,step*.27);
+  const cursor=x(index);
+  let html="";
+  const add=(element,attrs,txt="")=>{
+    html+="<"+element+" "+Object.entries(attrs).map(([k,v])=>k+'="'+v+'"').join(" ")+">"+txt+"</"+element+">";
+  };
+  function label(pos,level,text,anchor="middle",color="#526963",selected=false){
+    add("text",{x:pos,y:level,"font-size":width<380?11:12.5,fill:color,"text-anchor":anchor,
+                "font-weight":selected?700:450},text);
+  }
+  const band=Math.min(step*.9,18);
+  add("rect",{x:left-3,y:y(.5),width:right-left+6,height:bottom-y(.5),fill:"#e2f1e9"});
+  add("rect",{x:cursor-band/2,y:top-4,width:band,height:bottom-top+7,fill:"#ebe3ca"});
+  ticks.forEach(t=>{
+    const tolerance=t===.5;
+    add("line",{x1:left-3,x2:right+3,y1:y(t),y2:y(t),stroke:tolerance?"#678b7f":"#d2d9cf",
+                "stroke-dasharray":tolerance?"4 3":"none","stroke-width":tolerance?1.2:1});
+    if(t===.5&&!sameCost&&(bottom-top)<118)return;
+    label(left-9,y(t)+4,String(t),"end",tolerance?green:"#526963",tolerance);
+  });
+  add("line",{x1:cursor,x2:cursor,y1:top-4,y2:bottom+2,stroke:ink,"stroke-width":1.3,"opacity":.56});
+  const labelGap=width<400?21:25;
+  (width<400?[11,20,30,40,50]:[11,15,20,25,30,35,40,45,50]).forEach(i=>{
+    if(Math.abs(x(i-11)-cursor)>=labelGap)label(x(i-11),height-5,i);
+  });
+  label(cursor,height-5,rows[index][0],"middle",ink,true);
+  rows.forEach((row,i)=>{
+    const xx=x(i), selected=i===index;
+    const dim=selected?1:.81;
+    if(!sameCost){
+      const b=Math.max(2,Math.min(step*.41,7));
+      add("rect",{x:xx-b/2,y:y(row[4]),width:b,height:bottom-y(row[4]),rx:1.1,
+          fill:selected?rust:"#c76b3f",opacity:selected?1:.81});
+    }else{
+      add("line",{x1:xx-1.6,x2:xx+1.6,y1:y(row[6]),y2:y(row[8]),stroke:"#9cafaa","stroke-width":1.4});
+    }
+    const spread=sameCost?Math.min(2.3,step*.18):Math.min(3.2,step*.23);
+    const r=mark*(selected?1.32:1), ax=xx-spread, bx=xx+spread;
+    const ay=y(row[6]), by=y(row[8]);
+    add("circle",{cx:ax,cy:ay,r,fill:green,opacity:dim,stroke:"#fffcf5","stroke-width":.8});
+    add("polygon",{points:[[bx,by-r],[bx+r,by],[bx,by+r],[bx-r,by]].map(p=>p.join(",")).join(" "),
+        stroke:slate,"stroke-width":selected?2:1.4,fill:"#fffcf5",opacity:dim});
+  });
+  plot.setAttribute("viewBox","0 0 "+width+" "+height);
+  plot.innerHTML=html;
+  $("plotDescription").textContent=(sameCost?
+    "Setup and running medians at 450 points. Vertical range 0 to 0.6 nm.":
+    "Previous offsets in orange, setup forecasts in teal, running medians as open diamonds. Vertical range 0 to 5 nm.")+
+    " The shaded band ends at the illustrative 0.5 nm tolerance. Approach "+rows[index][0]+" is selected.";
+}
+
+function update(next) {
+  index=Math.max(0,Math.min(rows.length-1,Math.round(next)));
+  const row=rows[index], [n,high,target,prior,prevError,setup,setupError,running,runError]=row;
+  slider.value=n;
+  slider.style.setProperty("--fraction",(index/(rows.length-1)*100)+"%");
+  slider.setAttribute("aria-valuetext","Approach "+n+" of 50");
+  $("which").textContent=$("group").textContent="Approach "+n;
+  $("prev").disabled=index===0;
+  $("next").disabled=index===rows.length-1;
+  value("priorValue",prior); value("earlyValue",setup); value("targetValue",target);
+  methods.forEach((name,i)=>{
+    const cells=$(name).querySelectorAll("td");
+    cells[0].textContent=fmt(row[3+2*i]);
+    cells[1].textContent=fmt(row[4+2*i]);
+  });
+  const delta=sameCost?setupError-runError:prevError-setupError;
+  const subject=sameCost?"Updating the median":"Setup";
+  const prefix=!sameCost&&prevError===largest?"Largest prior miss · ":"";
+  $("change").textContent=Math.abs(delta)<1e-9 ? "Both medians gave the same error on this curve." :
+    prefix+subject+(delta>0?" cut":" raised")+" error by "+fmt(Math.abs(delta))+" nm.";
+  $("exception").textContent=n===18?"Show approach 31":"See the exception";
+  $("formula").textContent="Setup on approach "+n+" · "+fmt(high)+" + "+fmt(setup-high)+" ≈ "+fmt(setup)+" nm";
+  $("selectedNote").textContent=(prevError===largest?
+    "The replay opens on approach 31, the largest miss from carrying forward. ":
+    "Selected approach "+n+". ")+"The later fitted offset was "+fmt(target)+" nm. The absolute errors were "+
+    fmt(prevError)+" nm using the previous curve, "+fmt(setupError)+" nm using the setup median and "+
+    fmt(runError)+" nm using the running median.";
+  if(!timer)$("spoken").textContent="Approach "+n+", absolute errors in nanometers. Previous "+fmt(prevError)+", setup "+fmt(setupError)+", running "+fmt(runError)+".";
+  graph();
+}
+function stop(){
+  if(timer)clearInterval(timer);
+  timer=0;
+  $("playIcon").setAttribute("d","M2 1L13 7L2 13Z");
+  const text=resume?"Resume":"Replay";
+  $("play").querySelector(".verb").textContent=text;
+  $("play").title=resume?"Resume playback":"Replay all 40 approaches";
+  $("play").setAttribute("aria-label",$("play").title);
+}
+function select(next){resume=false;stop();update(next)}
+function pick(e){
+  const rect=plot.getBoundingClientRect();
+  const i=Math.round((e.clientX-rect.left-geom.left)/geom.step);
+  if(i!==index||timer)select(i);
+}
+$("play").addEventListener("click",()=>{
+  if(timer){resume=true;stop();return}
+  const start=resume?index:0;
+  resume=false;
+  $("playIcon").setAttribute("d","M2 1H6V13H2ZM8 1H12V13H8Z");
+  $("play").querySelector(".verb").textContent="Pause";
+  $("play").title="Pause playback";
+  $("play").setAttribute("aria-label","Pause playback");
+  timer=setInterval(()=>{
+    update(index+1);
+    if(index===rows.length-1)stop();
+  },1100);
+  update(start);
+});
+$("prev").addEventListener("click",()=>select(index-1));
+$("next").addEventListener("click",()=>select(index+1));
+slider.addEventListener("input",()=>select(Number(slider.value)-11));
+plot.addEventListener("pointerdown",e=>{
+  if(!e.isPrimary||e.button!==0)return;
+  plot.setPointerCapture(e.pointerId);pick(e);
+});
+plot.addEventListener("pointermove",e=>{if(plot.hasPointerCapture(e.pointerId))pick(e)});
+function choose(id){
+    sameCost=id==="equal";
+    $("all").setAttribute("aria-pressed",String(!sameCost));
+    $("equal").setAttribute("aria-pressed",String(sameCost));
+    $("navHint").textContent=sameCost?"Setup and running · Both use 450 points.":"Approaches 11–50 in order · Drag to select.";
+    update(index);
+}
+for(const id of ["all","equal"])$(id).addEventListener("click",()=>choose(id));
+$("exception").addEventListener("click",()=>{
+  const destination=rows[index][0]===18?rows.findIndex(r=>r[4]===largest):rows.findIndex(r=>r[6]>r[4]);
+  select(destination);
+  choose("all");
+  slider.focus({preventScroll:true});
+  if($("which").getBoundingClientRect().top<0)$("which").scrollIntoView({block:"start"});
+});
+$("method").addEventListener("click",()=>{
+  if(timer){resume=true;stop()}
+  $("details").showModal();
+  $("details").scrollTop=0;
+});
+$("close").addEventListener("click",()=>$("details").close());
+document.addEventListener("visibilitychange",()=>{if(document.hidden&&timer){resume=true;stop()}});
+document.addEventListener("keydown",e=>{
+  if($("details").open||e.target===slider||e.metaKey||e.altKey||e.ctrlKey)return;
+  if(e.key==="ArrowRight"||e.key==="ArrowLeft"){
+    e.preventDefault();
+    select(index+(e.key==="ArrowRight"?1:-1));
+  }
+});
+new ResizeObserver(graph).observe(plot);
+update(index);
+</script>
+</body>
+</html>

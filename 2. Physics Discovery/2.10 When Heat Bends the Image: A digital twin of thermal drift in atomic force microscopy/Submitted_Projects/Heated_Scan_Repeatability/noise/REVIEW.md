@@ -1,0 +1,42 @@
+# 18N · Adversarial review of the lag and forward-kernel bounds
+
+**Verdict.** I found no blocking real-arithmetic error in either bound for the stated nominal network, fixed common clock, time-invariant source multipliers, identical mechanical map, known carried thermometer filters and nonnegative stage heating. The two rules can be combined by taking the smaller valid certificate. The implementation must retain the assumptions and failure status of every branch it uses.
+
+This was a static source review before assessment. No test, fixture, simulator, readout or study outcome was run or opened. I reviewed [lag18.py](lag18.py), [its derivation](lag18.md), [kernel18.py](kernel18.py) and [its derivation](kernel18.md). The reviewed code digests were:
+
+| Source | SHA-256 |
+|---|---|
+| lag18.py | `91703ebb4c3d8800a8042715acb8cc75cb81a9337ea74ea375964a3f62aae456` |
+| kernel18.py | `c2ce468fe1b82f72ec27cb5aae3df2d81e7452925bb7449c88bd1cfd23d6a436` |
+
+## Three integration checks
+
+1. **Mask conflicts before release.** Lag18 returns `guard=inf` on a contradictory prefix and thereafter. Its raw `modal` and `probe` diagnostics can remain finite because invalid readings are replaced by zeros during computation. Never issue from those fields without the cumulative conflict mask. Kernel18 returns `screened=inf` after losing all compatible bins. A finite command-only bound remains independently meaningful if the operator has separate evidence that only the thermometer failed. If a conflict calls the shared thermal model into question, withhold release. A bare minimum with a second finite branch otherwise bypasses the refusal.
+2. **Do not apply lag18's exponential carry to the kernel bound without a new proof.** Lag18 explicitly constructs decaying Abel and triangle bounds. Kernel18 constructs a bound on the entire remaining future. That property alone does not imply exponential shrinkage. For d(t)=exp(−t)−exp(−2t), the exact future maximum at 0 is 1/4 and remains 1/4 until t=log 2. Shrinking the earlier maximum by exp(−t) would be unsafe. Retaining an unchanged earlier valid kernel bound, or using its current screened value, avoids that unsupported step. This example refutes the general inference, not kernel18's own implementation.
+3. **Price all information consistently.** Both methods use the complete known prior command and public apparatus constants. Kernel screening can use every released 1 Hz reading. Lag18's new observation contrasts use seven predetermined ages plus tick zero, but its optional inherited probe fallback uses every tick. The two calls therefore do not by themselves demonstrate a reduction in measurements. An advance of fewer than one decision interval can disappear under real input transfer or actuation latency.
+
+## Clock interpolation
+
+At nonnegative age a, differentiate r exp(−rλa) twice with respect to the common clock r. With x=rλa the derivative is x(x−2) exp(−x)/r. The age integral introduces 1/(rλ), giving the required denominator r²λ. Linear interpolation over a bin of width h costs at most h²/8 times a uniform curvature bound.
+
+- **Lag18 lines 71–85 and 98–122.** The absolute integral from x to infinity is 8 exp(−2) − x² exp(−x) for x≤2, and x² exp(−x) for x≥2. The code includes the maximum source gain separately, and convolves the remainder with absolute mode loadings and positive discrete lag weights. The fast-mode cap uses 1.05 twice, once for the rate multiplying the drive and once for source amplitude. Reusing the same symbol for both limits is valid only while they coincide.
+- **Kernel18 lines 91–100 and 149–153.** The smaller constant 4 exp(−2) is justified. The positive and negative lobes each have that unsigned area. For one nonnegative bounded heater waveform, their weighted difference is bounded by the larger lobe, even if the fixed modal coefficient has either sign. Past the sign change only the decreasing positive tail remains. The code bounds the smooth physical vector for a fixed admissible apparatus before maximizing. It does not differentiate the potentially nonsmooth supremum over apparatus choices.
+- **Kernel18 lines 116–146.** The four-second time mesh has its own curvature allowance. Every fixed-mode magnitude envelope decreases after the heater turns off, so the second-derivative bound at the segment's left end covers that segment. The maximum of the endpoint chord at the requested time and at the right endpoint covers the remaining fraction. The suffix maximum includes every later full segment and the final absolute modal tail. This uses future model times, never future measurements. Omitting either the time or clock allowance could miss an interior peak.
+
+## Shared source and elimination of clock bins
+
+For a response row b and the fixed vector of gains g in [0.95,1.05] at the driven nodes, its exact extrema are sum(b) ± 0.05 sum(|b|). The lower expression is concave in b, the upper convex. Hence interpolating endpoint lower bounds gives a valid lower chord, and the corresponding upper chord is conservative, once clock remainders are included. This justifies clipping by affine inequalities in [lag18.py](lag18.py) lines 125–180. It also justifies preserving separate earlier bounds on the same terminal modal coordinates.
+
+For the joint correction, use a **single set of contrast weights per bin** and form C−KR at both endpoints. The true terminal state and measured lag contrasts are driven by the same source gains. The estimator pays the terminal remainder plus |K| times the combined measurement and lag-response remainder. No independence of errors or regression accuracy is required. The score in the clock exclusion uses the same vector at both endpoints. The remaining maximum is taken over all surviving bins.
+
+The gain must be shared across the entire prior heating programme. For example, cancellation of contributions +1 and −1 from a shared gain leaves zero uncertainty in that contrast. Independent gains of 1.05 and 0.95 at the two times instead leave 0.10. The 5% per-time bound alone would not justify the cancellation. Changing the source over time also invalidates kernel18's fixed-source cancellation across modes.
+
+For kernel18's second source estimate, take the sign of the slow-mode contribution, common to all heated sites. Any site's mass opposing it is bounded by the positive part of the sum of the faster absolute contributions minus the slow contribution, using site-to-slow-mode ratios. The absolute mass is bounded by the absolute signed total plus twice the opposing mass. This remains valid for zero slow-mode loading. The independent modal triangle estimate provides a second valid bound. Taking their minimum and adding mechanical uncertainty on the six contrast bounds covers the source–mechanics interaction.
+
+## Lag, causality and scope
+
+The contrast y(t)−αᵗy(0) uses only previously released data and removes the *actual* initial filter state. Its error is bounded by (1+αᵗ)e for simultaneous baseline-subtracted errors bounded by e. There is no need to assume independent noise. If both cold and running measurements can independently err by 1 mK, supply 2 mK. A constant common offset cancels. A sample standard deviation does not establish a deterministic bound.
+
+The new lag contrasts alone can tolerate arbitrary initial filter memory. The historical probe fallback and kernel18's forward sensor screen assume cold initialization and correctly carried filters. In kernel18, the endpoint impulse weights, two cumulative sums and the last slope jump reconstruct the full integer-knot forcing, including the residual filter memory. Screening by 0.95 and 1.05 times the nominal-source thermal response requires the actual positive passive semigroup and nonnegative sensor filtering. Shape checks and a sign-definite first mode alone do not prove that property for an arbitrary replacement network.
+
+The claim concerns a matched cold comparison in a common displacement frame. Independent changes of thermal links or relative rates, a reset origin or filter, unknown prior energy, forcing below ambient, missed sensor ticks, pre-existing offset uncertainty outside the allowance, or heating during the wait require another argument. Both implementations use ordinary floating-point arithmetic with explicit margins. Their real-arithmetic derivations do not certify all finite precision error or justify hardware or optimality claims.

@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Repeating a heated AFM scan · 2.10</title>
+<style>
+:root{--paper:#f7f6ef;--white:#fffefa;--ink:#112e32;--dim:#486368;--teal:#006c62;--ox:#a33f17;--pale:#d8e8df;--rule:#c8d6ce;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 var(--sans);font-variant-numeric:tabular-nums}
+main{margin:auto;padding:0 42px 42px;max-width:1370px}
+header,nav,.bar,.btns,.row,.labels{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:9px 15px}
+header{border-bottom:1px solid var(--rule);padding:18px 0}
+.kicker,.eyebrow{font:650 12px/1.45 ui-monospace,"Courier New",monospace;letter-spacing:.085em;text-transform:uppercase;color:var(--teal)}
+.kicker{display:flex;align-items:center;gap:10px}a{color:var(--teal);font-weight:610;text-underline-offset:.2em}nav a{font-size:14px;text-decoration:none}nav a:hover,a:hover{color:var(--ox);text-decoration:underline}
+h1,h2,h3,p,figure{margin:0}h1,h2{font-family:Georgia,serif;font-weight:400;letter-spacing:-.038em;line-height:1.08}
+h1{font-size:clamp(37px,4.55vw,63px);margin:26px 0 10px}h1 em{color:var(--teal)}h2{font-size:clamp(29px,3vw,40px);margin:6px 0 12px}h3{font-size:18px;line-height:1.25}
+.deck{max-width:1000px;color:var(--dim);font-size:17px;line-height:1.48;margin-bottom:21px}
+.bar{padding:13px 0 17px;gap:12px 24px}.btns{justify-content:flex-start;gap:7px 9px}.btns>strong{margin-right:5px;font-size:14px}
+button,input,select{font:inherit;color:inherit}button,select{background:var(--white);border:1px solid #aabdb5;border-radius:6px;padding:9px 14px;font-size:14px;font-weight:610;cursor:pointer}
+button[aria-pressed=true],button.lead{background:var(--teal);color:white;border-color:var(--teal)}
+button:hover{box-shadow:0 0 0 2px rgba(0,121,105,.22)}button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid #c76b27;outline-offset:3px}
+.lab{display:grid;grid-template-columns:1fr 1fr;align-items:stretch;border-radius:14px;border:1px solid #b9c9c1;overflow:hidden;background:var(--white)}
+.lab>section{min-width:0;padding:23px 25px}.plot{display:flex;flex-direction:column}.plot .what{color:var(--dim);font-size:14px;max-width:540px;margin:6px 0 5px}
+.status{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap;margin:9px 0 0}
+.status b{font-size:clamp(32px,3.3vw,46px);font-weight:630;letter-spacing:-.052em;line-height:1.08;color:var(--ox)}
+.status .good{color:var(--teal)}
+#verdict{font-weight:650;font-size:15px;letter-spacing:0}
+#chart{display:block;width:100%;height:auto;max-height:269px;cursor:crosshair;overflow:visible}
+#chart text{font-family:var(--sans);font-size:14px;fill:var(--dim)}
+.slide{margin-top:auto}.slide label{font-weight:580;font-size:15px}
+#read{font:650 16px var(--sans);color:var(--teal)}
+input[type=range]{width:100%;accent-color:var(--teal);margin:8px 0 5px;height:23px;cursor:pointer}
+.small{font-size:13px;color:var(--dim);line-height:1.46}.under{margin:9px 0 12px}
+.sets{display:flex;flex-wrap:wrap;gap:8px}.sets button{font-size:13px;padding:7px 10px}
+.dark{background:#102c31;color:#eefff8;display:flex;flex-direction:column}
+.dark .small,.dark .eyebrow{color:#bad5d3}.dark .eyebrow{letter-spacing:.045em}
+.dark .bar{padding:0 0 17px}.dark .btns{gap:5px}.dark button{color:#c9dedd;background:transparent;border:1px solid #557575;padding:7px 10px;font-size:13px}
+.dark button[aria-pressed=true]{color:#112d2e;background:#bceadc;border-color:#bceadc}
+.mapgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:17px}
+canvas{width:100%;aspect-ratio:1;display:block;image-rendering:pixelated;border:1px solid #8cafaa;cursor:crosshair;touch-action:pan-y}
+.mapgrid h3{font:600 14px var(--sans);margin:0 0 7px}
+.key{height:6px;margin:8px 0 4px;border-radius:5px;background:linear-gradient(90deg,#081824,#16475c,#469692,#b9d4ab,#f9ebc6)}
+.key.delta{background:linear-gradient(90deg,#44bfbf,#112c34,#ff975e)}
+.legend{display:flex;justify-content:space-between;font-size:12px;color:#cde4e2}
+.inspect{padding:13px 0;border-top:1px solid #456366;border-bottom:1px solid #456366;margin-top:15px}
+.inspect b{font-weight:600;white-space:nowrap;color:#fff}
+.dark .small:last-child{margin-top:auto;padding-top:13px}
+#delayText{padding-top:10px}.callout{display:grid;grid-template-columns:1.07fr 1fr;gap:36px;margin:17px 0 33px;padding:0 1px}
+.callout p{font-size:14px;color:var(--dim)}.callout strong{color:var(--ink)}
+.rule{border-top:1px solid var(--rule);padding:32px 0}.cols{display:grid;grid-template-columns:1fr 1fr;gap:38px;align-items:start}
+.rule p{color:var(--dim);margin:9px 0 16px}
+#thermo{background:#e8eee7;border-radius:12px;padding:23px;border:1px solid var(--rule)}
+input[type=number]{border-radius:5px;border:1px solid #9aafa2;background:white;padding:9px;width:100%}
+form{display:grid;grid-template-columns:1fr 1fr;gap:12px}form label{display:grid;gap:5px;font-size:14px;font-weight:550}
+#thermo output{font-weight:650;font-size:20px;color:var(--ink);margin-top:13px;display:block}#thermo small{font-size:13px;color:var(--dim);display:block;margin-top:7px}
+#thermo .btns{margin-top:14px}#thermo button{font-size:13px;padding:7px 10px}
+.sites{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:23px}
+.sites a{display:block;font-size:20px;font-weight:630;line-height:1.28}.sites p{font-size:15px}.sites img{width:100%;height:auto;border:1px solid var(--rule);border-radius:5px;margin-bottom:12px}
+footer{border-top:1px solid var(--rule);padding:16px 0 4px;font-size:14px;color:var(--dim)}
+@media(max-width:975px){main{padding-inline:23px}.lab,.cols,.callout{grid-template-columns:1fr}.cols,.callout{gap:14px}.lab>section{padding:23px}.sites{grid-template-columns:1fr 1fr}#chart{max-height:none}.deck{font-size:16px}.dark{min-height:0}}
+@media(max-width:560px){main{padding-inline:14px}header{padding:12px 0}nav{gap:7px 13px}.kicker{font-size:10px}h1{margin-top:20px}nav a,.bar .btns>strong{font-size:13px}.bar{align-items:flex-start}.bar .btns>strong{min-width:100%}.bar .btns button{padding:8px 10px;font-size:13px}.lab>section{padding:15px 13px}.mapgrid{gap:10px}.sites{grid-template-columns:1fr}#chart text{font-size:19px}.dark .bar{gap:8px;flex-direction:column}.dark .btns{gap:4px}.dark .btns button{font-size:12px;padding:7px}.legend{font-size:10px}.mapgrid h3{font-size:12px}.labels{gap:6px}.sets button{font-size:12px}.rule{padding:24px 0}.cols{gap:19px}form{grid-template-columns:1fr}.site-title{font-size:18px}.inspect{font-size:14px}#thermo{padding:14px}.status{gap:7px}.status b{font-size:32px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+ .ribbon{display:grid;grid-template-columns:repeat(3,1fr);margin:18px 0 6px;gap:18px;border-top:1px solid var(--rule);padding-top:12px}.ribbon b{font-size:24px;font-weight:650;letter-spacing:-.035em;display:block;line-height:1.25}.ribbon a{text-decoration:none}.ribbon span,.context{color:var(--dim);display:block;font-size:14px;font-weight:450}.ribbon a:hover b{text-decoration:underline}.context{font-size:12px;margin-bottom:6px}
+ .facts{display:grid;grid-template-columns:1fr 1fr;gap:36px;margin:0 auto;padding:23px 0;border-top:1px solid var(--rule)}.facts p{margin:8px 0;color:var(--dim)}.facts p strong{color:var(--ink)}.facts a{display:inline-block;margin:5px 14px 0 0}.facts img{width:100%;border:1px solid var(--rule);border-radius:9px;margin:10px auto;display:block}.facts h2{font-size:clamp(26px,2.7vw,37px);margin-top:8px}.sites img{aspect-ratio:16/10;object-fit:contain;background:#fff}.facts .op{background:var(--teal);color:white;border-radius:6px;padding:8px 14px;text-decoration:none}.op:hover{background:#014c43}
+ @media(max-width:900px){.facts{grid-template-columns:1fr;gap:18px}.ribbon span{font-size:13px}.ribbon b{font-size:20px}.ribbon{gap:7px}}
+ @media(max-width:600px){.ribbon{grid-template-columns:1fr;gap:7px}.ribbon a{display:grid;grid-template-columns:minmax(110px,.8fr) 1.3fr;gap:8px;align-items:center}.ribbon span{font-size:12px}.ribbon b{font-size:16px}.context{font-size:11px;margin:9px 0}.facts p{font-size:15px}}
+</style>
+</head><body><main>
+<header><div class="kicker"><svg width="34" height="28" viewBox="0 0 34 28" aria-hidden="true"><path d="M1 23h32M3 22 14 5l8 12M17 23 29 6" fill="none" stroke="#173f3c" stroke-width="1.8"/><circle fill="#008675" cx="29" cy="6" r="3.8"/></svg>AFM &nbsp; / &nbsp; Thermal drift &nbsp; 2.10</div>
+<nav><a href="background/twin/review.html">Digital twin</a><a href="operator/index.html">Use your data</a><a href="snapshots/index.html">Probe reports</a><a href="calibration/index.html">Measured data</a><a href="article/Thermal-Drift-paper.pdf">Paper</a></nav></header><h1>When can we <em>scan again?</em></h1>
+<p class="deck">A heated AFM can move long after its heater switches off. Our digital twin predicts when another scan can follow the first path within a chosen tolerance. Change the hold or the wait below.</p>
+<div class="ribbon">
+ <a href="cooling/index.html"><b>4,096 of 4,096</b><span>Matched the earliest protected restart · exact readings</span></a>
+ <a href="ramp/index.html"><b>820 vs 690</b><span>25% contact losses flagged by 5 s · 1,024 cases</span></a>
+ <a href="snapshots/index.html"><b>97.76% fewer</b><span>Temperature values sent by two probes · 1 Hz filtering</span></a>
+ </div><div class="context">Three separate simulation tests · Open a result for its comparator, assumptions and failure cases.</div>
+ <div class="bar">
+<div class="btns" id="program"><strong>Heater hold</strong><button data-k="A" aria-pressed="true">A &nbsp; 64 s</button><button data-k="B" aria-pressed="false">B &nbsp; 112 s</button></div>
+<div class="btns" id="tolerance"><strong>Position tolerance</strong><button data-v="0.2" aria-pressed="false">0.2 nm</button><button data-v="1" aria-pressed="true">1 nm</button><button data-v="2" aria-pressed="false">2 nm</button></div>
+</div>
+<div class="lab">
+<section class="plot"><div class="eyebrow">Peak 3D difference · 16,384 matched exposures</div>
+<div class="status" aria-live="polite"><b id="peak"></b><span id="verdict"></span></div>
+<p class="what">The curve tracks the largest difference in tip position between a cold scan and its repeat. The dashed line marks your tolerance. The vertical scale expands small errors.</p>
+<svg id="chart" viewBox="0 0 540 246" role="img" aria-label="Maximum position difference over waiting time, in nanometers against seconds."></svg>
+<div class="small" style="text-align:center;margin-bottom:8px">Peak difference (nm, nonlinear scale) vs extra wait (s)</div><div class="slide">
+<div class="row"><label for="wait">Extra wait at ambient setpoint</label><output id="read" for="wait"></output></div>
+<input type="range" id="wait" min="0" max="720" value="0" step="1" aria-describedby="delayText">
+<div class="sets"><button id="zero">No extra wait</button><button id="first" class="lead"></button><button id="series"></button></div>
+<p id="delayText" class="small"></p>
+</div></section>
+<section class="dark">
+<div class="bar"><div class="eyebrow">Height maps &nbsp; / &nbsp; Simulation</div><div class="btns" id="layer"><button data-f="diff" aria-pressed="true">Difference</button><button data-f="repeat" aria-pressed="false">Repeat</button></div></div>
+<div class="mapgrid">
+<figure><h3>First scan</h3><canvas tabindex="0" id="left" width="512" height="512" aria-label="Cold scan height. Pick a pixel or use arrow keys."></canvas><div class="key"></div><div class="legend"><span>−8</span><span>nm</span><span>+12</span></div></figure>
+<figure><h3 id="changed">Repeat minus first</h3><canvas tabindex="0" id="right" width="512" height="512" aria-label="Repeat or difference. Pick a pixel or use arrow keys."></canvas><div class="key delta" id="scale"></div><div class="legend"><span id="low">−2.2</span><span>nm</span><span id="high">+2.2</span></div></figure>
+</div>
+<div class="inspect"><div class="labels"><span id="rc"></span><b id="pxv"></b></div><div id="sample" class="small"></div></div>
+<p id="rmse" class="small"></p></section>
+</div>
+<div class="callout"><p id="clock"></p><p><strong>What is changing?</strong> The simulated surface stays fixed. Lateral drift moves features under the tip. Vertical motion adds to recorded height. <a href="background/twin/review.html">Inspect all three components</a>.</p></div>
+<section class="rule cols" id="sensor"><div><div class="eyebrow">A conditional check · one thermometer</div><h2>Is the holder cool enough?</h2>
+<p>One corner reading can bound the remaining position error in this model. The northeast thermometer has a known lag. Subtract its cold baseline and include a bound on any remaining sensor error.</p>
+<p id="temp"></p><p class="small">Requires the specified 40-node instrument, nonnegative stage heating, an intact 1 Hz temperature history, and 96 seconds before imaging. The calibration box allows stated 5% variations in input and expansion coefficients and one common time scale. Local heating, changed contacts and sensor drift can invalidate the bound. <a href="cycles/ROBUST.md">Read the assumptions</a>.</p></div>
+<div id="thermo"><form onsubmit="return false">
+<label>Corrected NE rise (mK)<input id="rise" type="number" min="-100" max="99999" step="any" value="15"></label>
+<label>Error allowance (mK)<input id="error" type="number" min="0" max="99999" step="any" value="3"></label></form>
+<div class="btns" id="box"><button data-mode="nominal" aria-pressed="false">Nominal</button><button data-mode="robust" aria-pressed="true">5% calibration box</button><button id="use">Use simulated NE reading</button></div>
+<output id="bound" aria-live="polite"></output><small id="calculation"></small>
+<small>Use a simultaneous error allowance in millikelvins. A standard deviation alone does not give this bound. This tool sends no command to a microscope.</small></div></section>
+<section class="facts">
+ <div><div class="eyebrow">A testable prediction · 4,096 simulated histories</div>
+ <h2>Why one second matters</h2>
+ <p>In one example, starting at 329 seconds still allowed a 1.003614 nm error at the first pixel. At 330 seconds, 0.996083 nm bounded the extra movement at every pixel. The earlier four-probe rule waited 339 seconds.</p>
+ <p>With exact readings the new method matched a benchmark that knew every internal temperature and the cooling rate. Both had to cover <strong>the same uncertain mechanical response</strong>. The saving against the earlier rule averaged 12.85 seconds. A separate test with 1 mK of varying error erased that advantage.</p>
+ <a href="cooling/index.html">Explore the 4,096 cases →</a><a href="ANALYSIS.md">Check the assumptions</a></div>
+ <div><div class="eyebrow">Selected transmissions · 384 simulated histories</div>
+ <h2>Keep the heating record</h2>
+ <p>The temperature at the final heater peak helps constrain the cooling rate. With each reading uncertain by up to 1 mK, the new full-history rule saved another 4.14 seconds against the earlier cooling-only method on 512 fresh histories.</p>
+ <p>In a separate test, two probes reported 62 values on average instead of 2,748. This added 0.44 seconds to the average wait. The filters still sampled every second. Sending just 18 values missed the timing target.</p>
+ <a href="snapshots/index.html">Explore the reporting trade-off →</a><a href="operator/SNAPSHOTS.md">Plan a recording</a></div></section>
+ <section class="facts">
+ <div><div class="eyebrow">Calibration check · 256 simulated holders</div><h2>Would a bad contact be visible?</h2>
+ <p>With a 25% loss of thermal contact and a 3 mK error bound, signed combinations of readings flagged <strong>820 of 1,024</strong> fault cases by five seconds, compared with 690 for the shared-rate rule. Neither flagged any of 256 healthy holders. The same signed check missed 657 of the smaller 10% changes by the end of the ramp.</p>
+ <p>Check a compatible cold-start CSV here. The calculation stays in this tab, uses the model’s fixed probe response, and cannot operate a microscope.</p>
+ <a class="op" href="operator/ramp.html">Check my readings</a><a href="ramp/index.html">Replay the comparison</a></div>
+ <div><a href="ramp/index.html" aria-label="Open the cold ramp study"><img src="figures/17-contact.png" alt="Illustrated contact check on the AFM stage"></a></div>
+ </section><section class="rule"><h2>Independent checks and failure cases</h2><p>The reference-clock study is simulated. The other two analyses use existing measurements and cannot validate a restart time.</p>
+<div class="sites">
+<div><a href="markers.html"><img src="figures/04-waits.png" alt="">Measure during a pause</a><p>Rearrange the same reference readings. Compare late warnings when contact is continuous and when motion stops between samples.</p></div>
+<div><a href="calibration/index.html"><img src="calibration/figure.png" alt="">Read a real approach</a><p>Use a partial measurement to forecast a later reading. Inspect the 40 reserved approaches from a single calibration session.</p></div>
+<div><a href="registration/README.md"><img src="registration/external-support.png" alt="">Check which frames align</a><p>Gaps in support interrupt two real 30-cycle series. A fitted trajectory can disagree with the area visible in the final scan.</p></div>
+</div></section>
+<footer><nav><a href="README.md">Project guide</a><a href="ANALYSIS.md">Analysis</a><a href="supplement/supplement.pdf">Optional supplement</a><a href="operator/ramp.html">Check a CSV</a><a href="article/Thermal-Drift-paper.pdf">Two-page paper</a><a href="CREDITS.md">Credits and data</a></nav><p>William Suan &nbsp; · &nbsp; Microscopy Hackathon 3 &nbsp; · &nbsp; Simulated timing, no hardware control</p></footer>
+</main><script>
+"use strict";
+const decoded=%%ARCHIVE%%;
+const el=id=>document.getElementById(id), txt=(id,t)=>el(id).textContent=t, num=(x,n=2)=>x.toFixed(n).replace(/^-/, '−');
+function unpack(b64){
+  const buf=Uint8Array.from(atob(b64),x=>x.charCodeAt(0));
+  const floats=new Float64Array(buf.buffer);
+  if(new Uint8Array(new Uint16Array([1]).buffer)[0]===0){
+    const dv=new DataView(buf.buffer);
+    for(let k=0;k<floats.length;k++)floats[k]=dv.getFloat64(k*8,true);
+  }
+  return floats;
+}
+const n=128,N=n*n,surf=unpack(decoded.surface),S=288;
+const im=new Float64Array(N),delta=new Float64Array(N),pos=new Float64Array(3*N);
+let corner='robust',prog='A',tol=1,layer='diff',W=0,r=28,c=84;
+const basis=new Float64Array(40*N);
+for (let j=0;j<40;j++){
+  const rate=decoded.model.A.modes[j][0];
+  if (Math.abs(rate-decoded.model.B.modes[j][0])>1e-9)throw Error('Mismatch in decay modes');
+  for (let p=0;p<N;p++)basis[j*N+p]=Math.exp(-rate*(96+1.25*(p>>7)+1.05*((p%128)+.5)/128));
+}
+for (let a of Object.values(decoded.model)){a.z=unpack(a.z);a.xy=unpack(a.xy);}
+function value(x,y){
+  const u=Math.floor(x),v=Math.floor(y),i=v*S+u,h=x-u,k=y-v;
+  if(u<0||u+1>=S||v<0||v+1>=S) throw Error('Shift beyond known surface');
+  return ((1-h)*surf[i]+h*surf[i+1])*(1-k)+((1-h)*surf[i+S]+h*surf[i+S+1])*k;
+}
+function estimate(a,w){
+  pos.fill(0);
+  for(let j=0;j<a.modes.length;j++){
+    let [rate,x,y,z]=a.modes[j], atten=Math.exp(-rate*w);
+    x*=atten;y*=atten;z*=atten;
+    for(let p=0;p<N;p++){
+      const e=basis[j*N+p];
+      pos[3*p]+=e*x;pos[3*p+1]+=e*y;pos[3*p+2]+=e*z;
+    }
+  }
+  let err=0, peak=0;
+  for(let i=0;i<N;i++){
+    const k=i*3;
+    const x=80+i%128+(a.xy[k]+pos[k])/16,y=80+(i>>7)+(a.xy[k+1]+pos[k+1])/16;
+    im[i]=value(x,y)+a.xy[k+2]+pos[k+2];
+    delta[i]=im[i]-a.z[i];err+=delta[i]**2;
+    peak=Math.max(peak,pos[k]**2+pos[k+1]**2+pos[k+2]**2);
+  }
+  return [Math.sqrt(peak),Math.sqrt(err/N)];
+}
+const palette=(hex)=>hex.split(' ').map(h=>[0,2,4].map(k=>parseInt(h.slice(k,k+2),16)));
+const col=palette('081824 16475c 469692 b9d4ab f9ebc6'),div=palette('44bfbf 112c34 ff975e');
+const images={};
+function paint(id,values,diff){
+  const ctx=el(id).getContext('2d'),f=document.createElement('canvas');
+  f.width=f.height=128;
+  const g=f.getContext('2d'),img=g.createImageData(n,n),lut=diff?div:col;
+  for(let i=0;i<N;i++){
+     const t=Math.min(1,Math.max(0,diff?.5+values[i]/4.4:(values[i]+8)/20))*(lut.length-1);
+     const k=Math.min(lut.length-2,Math.floor(t)),a=t-k;
+     for(let j=0;j<3;j++)img.data[4*i+j]=Math.round(lut[k][j]*(1-a)+lut[k+1][j]*a);
+     img.data[i*4+3]=255;
+  }
+  g.putImageData(img,0,0);images[id]=f;
+}
+function inspect(){
+  for(const id of ['left','right']){
+    const g=el(id).getContext('2d');
+    g.imageSmoothingEnabled=false;g.drawImage(images[id],0,0,512,512);
+    let x=c*4+2,y=r*4+2;
+    for(const [pen,w] of [['#13202c',5],['#fff5c4',2.5]]){
+      g.strokeStyle=pen;g.lineWidth=w;g.beginPath();g.arc(x,y,11,0,Math.PI*2);g.stroke();
+      for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+        g.beginPath();g.moveTo(x+dx*13,y+dy*13);g.lineTo(x+dx*22,y+dy*22);g.stroke();
+      }
+    }
+  }
+  const p=128*r+c,k=p*3;
+  txt('rc','Row '+(r+1)+' · column '+(c+1));
+  txt('pxv',num(decoded.model[prog].z[p],3)+' → '+num(im[p],3)+' nm');
+  txt('sample','Change in tip position (nm)   Δx '+num(pos[k])+'   Δy '+num(pos[k+1])+'   Δz '+num(pos[k+2]));
+}
+function chart(curve){
+ const X=s=>40+484*s/720,Y=v=>210-192*Math.log(1+v*6)/Math.log(121);
+ const path=arr=>arr.map((p,i)=>(i?'L':'M')+X(i).toFixed(2)+','+Y(p[0]).toFixed(2)).join('');
+ const zone='#e2f2ea',text='#486368',ink='#104347',good='#00776b',warn='#b74716';
+ const lower=Y(tol),cx=X(W),cy=Y(curve[W][0]);
+ let v='<rect x="40" y="'+lower+'" width="484" height="'+(210-lower)+'" fill="'+zone+'"/>';
+ for(const p of [0,.2,1,2,5,10,20]){
+   if(Math.abs(Y(p)-lower)<15&&p!==tol)continue;
+   v+='<path d="M40 '+Y(p)+'H524" stroke="#d4dfd8"/><text text-anchor="end" x="32" y="'+(Y(p)+5)+'">'+p+'</text>';
+ }
+ for(const s of [0,120,240,360,480,600,720]){
+    v+='<text text-anchor="middle" x="'+X(s)+'" y="233">'+s+'</text>';
+ }
+ v+='<path d="M40 '+lower+' H524" stroke="'+good+'" stroke-dasharray="6 4" stroke-width="1.65"/>';
+ v+='<path d="'+path(curve)+'" fill="none" stroke="'+ink+'" stroke-linejoin="round" stroke-width="3"/>';
+ v+='<path d="M'+cx+' 13V210" stroke="#516c6b" stroke-width="1.5"/><circle cx="'+cx+'" cy="'+cy+'" r="6.5" fill="'+(cy>=lower?good:warn)+'" stroke="white" stroke-width="1.8"/>';
+ el('chart').innerHTML=v;
+}
+function check(){
+  const x=el('rise').valueAsNumber,e=el('error').valueAsNumber,L=corner==='nominal'?49.393:54.865;
+  txt('temp','For '+tol+' nm, the '+(corner==='nominal'?'nominal model':'calibration box')+' uses a sufficient upper-rise limit of '+num(Math.floor(1e6*tol/L)/1000,3)+' mK (rounded down).');
+  if(![x,e].every(Number.isFinite)||!el('rise').validity.valid||!el('error').validity.valid||x+e<0){
+    txt('bound','Check the reading and uncertainty.');
+    txt('calculation','Both values must be finite. The uncertainty and resulting upper rise must be nonnegative.');return;
+  }
+  const b=L*(x+e)/1000;
+  txt('bound',b<=tol?'Within tolerance under these assumptions':'Withhold approval from this reading');
+  txt('calculation',L+' nm/K × ('+num(x,4)+' + '+num(e,4)+') mK ÷ 1,000 = '+num(b,5)+' nm upper bound.'+(b>tol?' Wait or obtain an independent reference. A high bound does not establish actual motion.':''));
+}
+function render(){
+ const a=decoded.model[prog],curve=a.curve,[p,rms,ne,b,series]=curve[W],first=curve.findIndex(x=>x[0]<=tol),all=curve.findIndex(x=>x[4]<=tol);
+ const [calcP,calcR]=estimate(a,W);
+ if(Math.abs(p-calcP)>1e-6||Math.abs(rms-calcR)>1e-6){
+   txt('verdict','Archived maps disagree with the calculation.');throw Error('Map mismatch '+[prog,W,p,rms,calcP,calcR].join(' '));
+ }
+ txt('peak',num(p,3)+' nm');el('peak').classList.toggle('good',p<=tol);
+ txt('verdict',p>tol?'Too soon for this repeat':series>tol?'One repeat within tolerance':'Repeat and series within tolerance');
+ txt('read',W+' s');el('wait').value=W;
+ txt('first','One repeat · '+first+' s');txt('series','Series · '+all+' s');
+ txt('delayText','The first passing second is '+first+' s. Waiting '+all+' s bounds the error for any number of identical cycles, each compared with the cold scan.');
+ el('first').onclick=()=>seek(first);el('series').onclick=()=>seek(all);
+ txt('clock','Two 256 s cycles plus '+W+' s of extra cooling take '+(512+W)+' s. The stage command has already been at ambient for '+(prog==='A'?72:24)+' s when the first cycle ends. The next exposure starts 96 s into the repeat.');
+ txt('changed',layer==='diff'?'Repeat minus first':'Repeat scan');
+ txt('low',layer==='diff'?'−2.2':'−8');txt('high',layer==='diff'?'+2.2':'+12');
+ el('scale').classList.toggle('delta',layer==='diff');
+ txt('rmse','RMS height change across the image is '+num(rms,4)+' nm. Choose a pixel to inspect its motion. Color limits stay fixed. Values beyond them saturate.');
+ el('use').title='Simulated NE rise at '+W+' s is '+num(ne,3)+' mK';
+ chart(curve);paint('left',a.z,false);paint('right',layer==='diff'?delta:im,layer==='diff');inspect();check();
+}
+function seek(w){W=Math.min(720,Math.max(0,Math.round(w)));render();}
+function toggle(parent,key,change){
+ const group=el(parent).querySelectorAll('[data-'+key+']');
+ for(const btn of group){btn.onclick=()=>{for(const b of group)b.setAttribute('aria-pressed',b===btn?'true':'false');change(btn.dataset[key]);};}
+}
+toggle('program','k',k=>{prog=k;render()});toggle('tolerance','v',v=>{tol=+v;render()});
+toggle('box','mode',m=>{corner=m;check()});toggle('layer','f',f=>{layer=f;render()});
+el('zero').onclick=()=>seek(0);el('wait').oninput=e=>seek(e.target.valueAsNumber);
+for(const id of ['left','right']){
+ const cv=el(id);
+ function point(e){
+   const bb=cv.getBoundingClientRect();
+   c=Math.min(127,Math.max(0,Math.floor(128*(e.clientX-bb.x)/bb.width)));
+   r=Math.min(127,Math.max(0,Math.floor(128*(e.clientY-bb.y)/bb.height)));inspect();
+ }
+ cv.onpointerdown=point;cv.onpointermove=e=>{if(e.buttons===1)point(e)};
+ cv.onkeydown=e=>{
+   if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;
+   e.preventDefault();c=Math.max(0,Math.min(127,c+(e.key==='ArrowRight')-(e.key==='ArrowLeft')));
+   r=Math.max(0,Math.min(127,r+(e.key==='ArrowDown')-(e.key==='ArrowUp')));inspect();
+ };
+}
+el('chart').onclick=e=>{const p=new DOMPoint(e.clientX,e.clientY).matrixTransform(el('chart').getScreenCTM().inverse());seek((p.x-40)*720/484)};
+el('use').onclick=()=>{el('rise').value=(Math.ceil(decoded.model[prog].curve[W][2]*1e6)/1e6).toString();check()};
+el('rise').oninput=el('error').oninput=check;
+render();
+</script></body></html>

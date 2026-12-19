@@ -1,0 +1,79 @@
+% Two-page research report. See README.md for evidence and figure provenance.
+\documentclass[11pt,a4paper]{article}
+\pdfinfoomitdate=1
+\pdftrailerid{}
+\pdfsuppressptexinfo=15
+\usepackage[margin=18mm,top=16.5mm,bottom=18mm,footskip=9mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{newtxtext,amsmath,newtxmath,microtype}
+\usepackage{graphicx,booktabs,titlesec,tikz,pgfplots,caption}
+\usetikzlibrary{arrows.meta}
+\pgfplotsset{compat=1.18}
+\definecolor{ink}{HTML}{182730}
+\definecolor{teal}{HTML}{00675C}
+\definecolor{rust}{HTML}{A3401C}
+\definecolor{grey}{HTML}{405961}
+\definecolor{rulecol}{HTML}{9CB0B8}
+\definecolor{navy}{HTML}{27517B}
+\usepackage[colorlinks,linkcolor=teal,citecolor=teal,urlcolor=teal,
+pdftitle={When can an AFM repeat a heated scan?},
+pdfauthor={William Suan},pdfsubject={Microscopy Hackathon 3, Challenge 2.10.}]{hyperref}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3.3pt}
+\setlength{\abovedisplayskip}{3.7pt}
+\setlength{\belowdisplayskip}{3.7pt}
+\setlength{\abovedisplayshortskip}{2pt}
+\setlength{\belowdisplayshortskip}{2pt}
+\titleformat{\section}{\large\bfseries\color{ink}}{\thesection}{.55em}{}
+\titlespacing*{\section}{0pt}{6pt}{1.4pt}
+\captionsetup{font=small,labelfont={color=teal,bf},labelsep=period,justification=raggedright,singlelinecheck=false,skip=4pt,hypcap=false}
+\graphicspath{{figures/}}
+\newcommand{\hi}[1]{\textcolor{teal}{\textbf{#1}}}
+\newcommand{\bibline}[2]{\par\noindent\hangindent=16pt\makebox[16pt][l]{[#1]}#2}
+\raggedbottom
+\begin{document}
+\color{ink}
+{\fontsize{20.1}{23}\selectfont\bfseries When can an AFM repeat a heated scan?\par}
+{\large William Suan}\hfill{\small\color{grey}\href{https://github.com/willsuan/afm-thermal-drift}{Code and data}\quad\href{https://github.com/willsuan/afm-thermal-drift/blob/main/CREDITS.md}{Contributions}\quad\textcolor{teal}{\bfseries Microscopy Hackathon 3 \quad Challenge 2.10}}\par
+\vspace{-5pt}{\color{teal}\rule{\linewidth}{.85pt}}\par
+\textbf{Abstract.}
+When can an atomic force microscope (AFM) repeat a heated scan within 1~nm of its cold-start path? From the heater record and four exact thermometer traces, our digital twin matched the earliest restart found with all hidden temperatures and the true cooling rate in \textbf{4,096 of 4,096 simulations}. Both covered every allowed expansion map. We saved 12.85~s over our best prior physical bound with no early starts. On 512 new cases, a simple calibration using the heating trace saved 4.14~s at 1~mK and 5.93~s at 3~mK.
+
+\section{From a heated stage to a distorted image}
+Position can drift after a local temperature stabilizes~[1]. Our executable twin for Challenge 2.10~[2] couples a $4\times9$ holder, two unequal supports, a scanner head and a mount. Each node obeys $C_i\dot T_i=\sum_j G_{ij}(T_j-T_i)$ with heat exchange to the stage and room. We assume capacities $C_i$, conductances $G_{ij}$ and signed expansion coefficients. The stage program drives relative tip displacement $\mathbf d(t)$. A timed scan of surface $H$ records
+\[
+ h(t)=H\!\left(x+d_x(t),\,y+d_y(t)\right)+d_z(t).
+\]
+The twin plots internal temperatures, all three drift components and four corner readings at 1~Hz. Each sensor filters the local temperature rise as $p_k=\alpha p_{k-1}+(1-\alpha)\Delta T_k$, with $\alpha=\exp(-1\,\mathrm{s}/\tau)$ and lag $\tau=1.2$--$3.3$~s. Subtracting the cold reading removes fixed bias ($-0.05$ to $+0.04$~K), leaving $y_k=p_k+\epsilon_k$. In Fig.~1, $\epsilon_k=0$.
+
+\input{thermal.tex}\par
+\section{The same heating cycle with residual heat}
+We repeated each 256~s program from its final thermal and sensor state, adding a wait $W$ to the 72~s or 24~s already at ambient. The first pixel came 96.0041~s into each program. In a common coordinate frame, the largest position difference over all 16,384 matching exposures is
+\[
+ D(W)=\max_i\bigl\|\mathbf d_{\rm repeat}(t_i;W)-\mathbf d_{\rm cold}(t_i)\bigr\|_2 .
+\]
+Identical heating cancels in the difference. Each residual mode decays for $W+t_i$ seconds. Even when $D(W)$ meets the illustrative 1~nm limit, both images can misrepresent surface height.
+
+\input{clock.tex}\par
+\newpage
+\fontsize{10.7}{12.7}\selectfont
+\setlength{\parskip}{2.5pt}
+\section{What does the operator need to know?}
+We require $D(w)\leq1$~nm for one scan starting at \emph{any} whole second $w\geq W$. The stage alone heats the assembly from equilibrium. Mode shapes and sensor lags are known. The 36 heater weights, common decay-rate multiplier and 18 signed expansion coefficients each vary by up to 5\%, then stay fixed.
+
+\textbf{Benchmark.} Given all temperatures and the rate, the evaluator knows the six residual thermal contrasts $g$ at each exposure. For nominal $6\times3$ expansion matrix $A$ and $|\Delta A|\leq0.05|A|$, independent sign choices give
+\[
+ \max_{\Delta A}\|g(A+\Delta A)\|_2 = \big\|\,|gA|+0.05\,|g|\,|A|\,\big\|_2 .
+\]
+\textbf{Exact signals (16C).} Corner rises $(y_k-\alpha y_{k-1})/(1-\alpha)$ constrain the four slowest modes. Heater history bounds the other 36. Cooling ratios narrow the rate. Each release met the limit. One second earlier a permitted expansion map exceeded 1~nm in each case. Knowing the actual map would save another 8.39~s on average.
+
+\textbf{Readout error (18N).} At 1~mK the 16C gain vanished on 512 separate irregular histories. Direct contrasts of lagged readings after heating saved 3.93~s over combined controls on 1,024 new cases at 1~mK.
+
+\input{evidence-update.tex}\par
+\input{wait-table.tex}\par
+\input{comparison.tex}\par
+\input{limits.tex}\par\vspace{2.5pt}
+{\fontsize{9.1}{10.5}\selectfont\hyphenpenalty=10000\textbf{Author's acknowledgment.} William Suan led planning and developed the theory starting Tuesday, December 15. Claude Opus 5.5 and Fable 5.2 wrote nearly all project code, assisted with calculations, and ran experiments. Claude also contributed substantially to video production, repository preparation, and writing.\par}
+\vspace{1.5pt}\input{references.tex}
+\end{document}

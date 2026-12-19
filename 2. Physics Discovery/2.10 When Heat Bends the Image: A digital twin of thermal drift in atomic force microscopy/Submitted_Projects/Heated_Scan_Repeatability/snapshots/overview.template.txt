@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'">
+<title>How much thermometer data is enough? · AFM</title>
+<style>
+:root{--ink:#123237;--slate:#486467;--teal:#006b61;--burnt:#97401c;--paper:#f8f7f0;--line:#c7d6cf}
+*{box-sizing:border-box}body{background:var(--paper);color:var(--ink);font:16px/1.52 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;margin:0}
+main{max-width:1230px;margin:auto;padding:20px 32px 44px}a{color:var(--teal);text-underline-offset:.22em;font-weight:580}
+nav,.row,.controls,.title{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+nav{border-bottom:1px solid var(--line);padding-bottom:16px;font-size:14px}.brand{text-transform:uppercase;letter-spacing:.08em;font:600 12px ui-monospace,monospace;color:var(--teal)}
+h1,h2,p{margin:0}h1,h2{font-family:Georgia,serif;font-weight:400;line-height:1.08;letter-spacing:-.035em}
+h1{font-size:clamp(37px,5vw,60px);margin:26px 0 10px}h1 em{color:var(--teal)}h2{font-size:32px}p{color:var(--slate);max-width:950px;margin:9px 0 18px}
+button,select,input{font:inherit;cursor:pointer}button,select{border:1px solid #91aba6;color:var(--ink);border-radius:6px;font-weight:560;padding:8px 12px;background:#fffef9;font-size:14px;max-width:100%}button:hover{background:#d9eee6}
+label{font-size:14px;font-weight:580}label select{margin-left:6px}button:focus-visible,select:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #b87036;outline-offset:3px}
+.stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:20px;border-block:1px solid var(--line);margin:18px 0;padding:18px 0}
+.stats strong{font-size:clamp(32px,3.2vw,44px);letter-spacing:-.048em;line-height:1.25;display:block;font-weight:620;color:var(--teal)}
+.pass,.fail{background:#e1eee6;color:#065949;padding:4px 10px;border-radius:20px;font-size:14px;font-weight:650}.fail{background:#ffdfcc;color:#913710}
+small{font-size:14px;color:var(--slate)}.box{margin:24px 0;border-radius:15px;background:var(--ink);padding:24px;color:#f8fcf9}
+.box small{color:#bcd6d3}.box h2{font-size:26px}.box button{font-weight:500}
+svg{width:100%;height:auto;display:block;margin:12px 0 7px}svg text{font-family:inherit;fill:#cde6df;font-size:15px}
+input[type=range]{display:block;width:100%;accent-color:#8cdcc7;margin:10px 0 6px}
+.row .controls{gap:6px}#case{color:#ffdea5}
+.cols{display:grid;grid-template-columns:minmax(0,1.8fr) 1fr;gap:30px}
+table{border-collapse:collapse;text-align:right;width:100%;font-size:15px;margin:10px 0}
+td,th{padding:9px 7px;border-bottom:1px solid var(--line)}th{font-size:13px;font-weight:640;color:var(--slate)}td:first-child,th:first-child{text-align:left}tr.active td{font-weight:650;color:var(--teal);background:#e3f0ea}
+footer{border-top:1px solid var(--line);padding-top:14px;margin-top:25px;font-size:14px}
+@media(max-width:860px){.cols{grid-template-columns:1fr}.stats{gap:10px}.stats small{font-size:12px}main{padding:16px}.box{padding:15px}label select{display:block;margin:5px 0 0}svg text{font-size:20px}}
+@media(max-width:620px){.stats{grid-template-columns:1fr;gap:13px}.stats strong{font-size:28px}.stats small{font-size:13px}.box button{font-size:12px;padding:6px 8px}th,td{font-size:12px;padding:7px 3px}h2{font-size:27px}.cols{gap:13px}.controls{align-items:start}.box{margin-top:15px}main{padding:13px}.title{margin-top:12px}.box .row{align-items:baseline}label{max-width:100%}svg text{font-size:21px}}
+</style></head>
+<body><main>
+<nav><div class="brand">AFM &nbsp; / &nbsp; selective reporting · 20S</div><a href="../index.html">← Experiment</a><a href="../channels/index.html">Earlier comparison</a><a href="audit/RESULTS.md">Independent audit</a></nav>
+<h1>Which readings <em>are worth sending?</em></h1>
+<p>The filters sample every second. The controller can use fewer values if it knows the heating plan in advance. Compare the wait for a 1 nm repeat when the analyst receives selected temperatures instead of the complete four-channel record.</p>
+<div class="controls">
+<label>Simulated test <select id="panel"><option value="regular1">Regular heaters · 1 mK</option><option value="regular3">Regular heaters · 3 mK</option><option value="shift1">Irregular heaters · 1 mK</option><option value="shift3">Irregular heaters · 3 mK</option></select></label>
+<label>Report selection <select id="select"></select></label>
+</div>
+<div class="stats" aria-live="polite">
+<div><label>Temperatures sent per history</label><strong id="bill"></strong><small id="percent"></small></div>
+<div><label>Mean extra wait</label><strong id="gap"></strong><small id="mean"></small></div>
+<div><label>95th percentile extra wait</label><strong id="tail"></strong><small id="max"></small></div>
+</div>
+<div class="title"><span id="state"></span><small id="scope"></small></div>
+<section class="box">
+<div class="row"><h2>One recorded heating plan</h2><div class="controls"><button id="prev">Previous</button><button id="next">Next</button><button id="worst">Largest delay</button></div></div>
+<div class="row" style="margin-top:10px"><b id="case"></b><small id="count"></small></div>
+<svg viewBox="0 0 980 225" id="graph" role="img" aria-label="Heater programme and the actual time of each transmitted thermometer value."></svg>
+<div class="row"><small id="selected"></small><small id="dense"></small></div>
+<input id="index" type="range" min="0" max="383" value="0" aria-label="Choose simulated holder">
+<small>Time starts at the first cold reading. Teal shows the heater command. Gold marks the reports used by the selected policy, including the cold baseline. The full record has one value per channel every second.</small>
+</section>
+<div class="cols"><div>
+<h2>Performance on this panel</h2>
+<table><thead><tr><th>Policy</th><th>Values</th><th>Wait (s)</th><th>Extra (s)</th><th>Early or<br>missing</th></tr></thead><tbody id="rows"></tbody></table>
+<small>All times are simulated. The previous heating programme, waiting and a full 256 s repeat slot are charged. Each row uses the same histories.</small></div>
+<div><h2>What changed?</h2>
+<p id="explain"></p>
+<p>To meet the timing target, the upper confidence limit on the mean delay must be below 2 seconds, and the observed 95th percentile must be at most 5 seconds. The test also requires zero failed decisions.</p>
+<small>The two eastern schedules were specified in advance. Other placements are descriptive. A reduction in reported values assumes continuous 1 Hz filtering and does not imply fewer physical measurements, less energy or guaranteed savings on an instrument.</small></div>
+</div>
+<footer class="row"><a href="../operator/SNAPSHOTS.md">Use your own record</a><a href="schedules20.md">Read the protocol</a><a href="../ANALYSIS.md">Evidence and limitations</a></footer>
+</main><script>
+const data=%%RECORDS%%;
+const $=id=>document.getElementById(id),label=(id,x)=>$(id).textContent=x;
+const labels=['Full benchmark','Four probes · checkpoints','SE + NE · checkpoints','NE only · checkpoints','SE + NE · eight reports','SE + NE · cooling only','Command only'];
+const reasons=['The reference can use any of the registered policies. It takes the first justified opportunity and sees all four probes during heating and cooling.','Four channels send readings at heater knots, segment midpoints and selected times during the rise and cooldown.','The two eastern probes report at heater knots, segment midpoints and selected heating and cooling times. The peak reading constrains how much heat reached the mount.','A single sensor cuts the number of values again. Its timing was less reliable on the most challenging shifted panel.','The shorter schedule transmits eight selected times and a baseline per probe. It often waits longer because fewer observations constrain the cooling rate.','The earlier schedule starts after heating. Missing the heating trace can cost seconds even with the same number of reports.','Without thermometers, the model must allow all compatible transfer rates and input strengths. The resulting wait was longer.'];
+const pick=$('select');labels.forEach((name,i)=>pick.add(new Option(name,i)));pick.value='2';
+let active=0;const fmt=(v,n=2)=>Number(v).toFixed(n);
+function pane(){return data[$('panel').value]}
+function presentation(){
+ const k=+pick.value,p=pane(),r=p.methods[k],base=p.methods[0];
+ label('bill',fmt(r.mean_values));label('percent',k===0?'Four probes sampled at 1 Hz':fmt(100*(1-r.mean_values/base.mean_values))+'% fewer than '+fmt(base.mean_values));
+ label('gap',fmt(r.lost_s,3)+' s');label('mean','97.5% upper mean limit '+fmt(r.hi,3)+' s');
+ label('tail',r.p95+' s');label('max','Worst '+r.worst+' s · '+r.over5+' above 5 s');
+ const win=r.gate==='True';label('state',k===0?'Reference':(win?'Within timing limits':'Timing target missed'));$('state').className=win?'pass':'fail';
+ label('scope',r.n+' histories · '+(k===2||k===4?'Prespecified comparison':'Descriptive comparison'));
+ label('explain',reasons[k]);$('rows').innerHTML=p.methods.map((m,i)=>'<tr class="'+(k===i?'active':'')+'"><td>'+labels[i]+'</td><td>'+fmt(m.mean_values)+'</td><td>'+fmt(m.mean_wait)+'</td><td>'+fmt(m.lost_s,3)+'</td><td>'+m.failures+'</td></tr>').join('');
+ $('index').max=p.records.length-1;caseAt(Math.min(active,p.records.length-1));
+}
+function caseAt(i){
+ const k=+pick.value,p=pane();active=(i+p.records.length)%p.records.length;$('index').value=active;
+ const [profile,anchor,eight,w,c]=p.records[active];
+ const H=profile.at(-1)[0],T=H+w[k],X=t=>52+893*t/T,Y=v=>115-90*v/15;
+ const reports=(k===0?Array.from({length:T+1},(_,j)=>j):k===6?[]:k===5?[0,...[0,5,15,35,65,110,180,280].map(z=>H+z)]:[0,...(k===4?eight:anchor)]).filter(x=>x<=T);
+ const poly=profile.map(([t,v])=>X(t)+','+Y(v)).join(' ')+' '+X(T)+',115';
+ let s='<rect x="'+X(H)+'" y="20" width="'+(945-X(H))+'" height="169" rx="3" fill="#235359"/>';
+ for(let q of [0,5,10,15])s+='<path d="M52 '+Y(q)+'H945" stroke="#6e908c" opacity=".45"/><text x="40" y="'+(Y(q)+5)+'" text-anchor="end">'+q+'</text>';
+ s+='<polygon points="'+poly+'" fill="#6ce3c7" opacity=".18"/><polyline points="'+poly+'" fill="none" stroke="#77e1c4" stroke-width="3.7" stroke-linejoin="round"/>';
+ s+='<text x="55" y="15">K</text><text x="52" y="219">0 s</text><text x="'+X(H)+'" y="219" text-anchor="middle">'+H+' s · heater ends</text><text x="947" y="219" text-anchor="end">'+T+' s</text>';
+ if(k===0)s+='<rect x="52" y="148" width="893" height="26" fill="#ffd28a"/>';
+ else for(let t of reports)s+='<path d="M'+X(t)+' 143v36" stroke="#ffd28a" stroke-width="2.8"/>';
+ if(!reports.length)s+='<text x="52" y="167">No temperature reports</text>';
+ $('graph').innerHTML=s;
+ label('case','History '+(active+1)+' of '+p.records.length);label('count',c[k]+' temperatures · '+reports.length+' report times');
+ label('selected','Selected wait '+w[k]+' s · '+(w[k]-w[0])+' s extra');label('dense','Four-probe benchmark '+w[0]+' s');
+ const charge=[4,4,2,1,2,2,0][k]*reports.length;if(charge!==c[k])throw Error('Report bill mismatch');
+}
+$('panel').onchange=()=>{active=0;presentation()};pick.onchange=presentation;
+$('index').oninput=e=>caseAt(e.target.valueAsNumber);$('prev').onclick=()=>caseAt(active-1);$('next').onclick=()=>caseAt(active+1);
+$('worst').onclick=()=>{const v=pane().records.map(row=>row[3][+pick.value]-row[3][0]);caseAt(v.indexOf(Math.max(...v)))};
+presentation();
+</script></body></html>

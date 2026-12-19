@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DriftTwin: when a straight AFM image misses the target</title>
+<meta name="claude:search" content="An interactive digital twin of thermal drift in an atomic force microscope. Set a heat, hold and cool programme, then watch the virtual instrument's temperatures, its X/Y/Z tip-sample drift and a simulated 5 micrometre AFM scan, in a re-centred shape view or an absolute-position view, uncorrected or corrected by a Kalman-filter twin, a heater-history model or standard baselines. Clean stone and white datasheet look with brick-red accents.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--panel:light-dark(#ffffff,#22201d);--ink:light-dark(#141414,#efece7);--ink2:light-dark(#5b5853,#a8a39b);--rule:light-dark(#cfcac2,#3a3631);--acc:light-dark(#c8371e,#ff6a4d);--blue:light-dark(#257de0,#338ced);--aqua:light-dark(#00a383,#00a888);--yel:light-dark(#c98a00,#d28e05);--mag:light-dark(#d9578e,#e24d8b);--vio:light-dark(#6a4ce2,#9887ef);--gry:light-dark(#8a8a8a,#8d8d8d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(18px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,4.4vw,48px);line-height:1.05;margin:0 0 10px;font-weight:700}
+h2{font-size:20px;margin:0 0 8px}
+p{margin:0 0 10px;max-width:70ch}
+.lead{font-size:17px;color:var(--ink2)}
+.lead b{color:var(--ink)}
+.grid{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:20px;align-items:start}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}aside{order:2}}
+.panel{background:var(--panel);border:1px solid var(--rule);border-radius:6px;padding:16px}
+label{display:block;font-size:14px;color:var(--ink2);margin:12px 0 2px}
+label output{float:right;color:var(--ink);font-weight:600}
+input[type=range]{width:100%;height:32px;accent-color:var(--acc)}
+select,button{font:inherit;font-size:16px;min-height:44px;border-radius:6px;border:1px solid var(--rule);background:var(--panel);color:var(--ink);padding:6px 12px}
+button{cursor:pointer}button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.presets{display:flex;flex-wrap:wrap;gap:6px}
+.presets button{flex:1 1 auto;min-width:44px}
+.stage{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,220px);gap:16px}
+@media(max-width:640px){.stage{grid-template-columns:minmax(0,1fr)}}
+canvas{width:100%;aspect-ratio:1;display:block;border-radius:4px;image-rendering:auto;background:#300}
+.read{display:grid;gap:10px;align-content:start}
+.big{font-size:40px;font-weight:700;line-height:1}
+.big small{font-size:16px;font-weight:400;color:var(--ink2)}
+.tag{font-size:14px;color:var(--ink2)}
+.good{color:var(--aqua)}.bad{color:var(--acc)}
+svg{width:100%;display:block;overflow:visible}
+svg text{fill:var(--ink2);font-size:12px}
+.charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px}
+.bars div.r{display:grid;grid-template-columns:minmax(0,10em) minmax(0,1fr) 5.5em;gap:8px;align-items:center;font-size:14px;margin:6px 0}
+.bars .b{height:14px;border-radius:0 4px 4px 0}
+.bars .v{text-align:right;font-variant-numeric:tabular-nums}
+.key{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--ink2);margin-bottom:4px}
+.key i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px;border-radius:2px}
+.note{font-size:13px;color:var(--ink2)}
+.scrub{display:flex;gap:8px;align-items:center}.scrub input{flex:1}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>When a straight AFM image misses the target</h1>
+<p class="lead" id="lead">Set a heating programme. A 16-node virtual AFM heats, drifts and scans; a 7-state twin identified from one calibration run watches four holder sensors, the height channel and one position fix per frame, and steers the scan.</p>
+</div></header>
+<main class="band" style="padding-top:0"><div class="wrap grid">
+<aside class="panel" aria-label="Programme and correction">
+  <h2>Programme</h2>
+  <div class="presets" id="presets"></div>
+  <p class="note" id="seq" hidden></p>
+  <label for="sp">Setpoint <output id="spo"></output></label><input id="sp" type="range" min="30" max="100" step="1" value="80">
+  <label for="rate">Heating rate <output id="rateo"></output></label><input id="rate" type="range" min="1" max="30" step="1" value="10">
+  <label for="hold">Hold <output id="holdo"></output></label><input id="hold" type="range" min="5" max="120" step="5" value="20">
+  <label for="cool">Cooling rate (setpoint) <output id="coolo"></output></label><input id="cool" type="range" min="1" max="30" step="1" value="10">
+  <h2 style="margin-top:18px">Scan correction</h2><p class="note">Switch to the twin to see the same frame straightened.</p>
+  <select id="meth" aria-label="Correction method">
+    <option value="none" selected>No correction</option><option value="offset">Offset tracking (last fix)</option>
+    <option value="linear">Linear extrapolation</option><option value="sensreg">Sensor regression</option>
+    <option value="lagreg">Lagged sensor regression</option><option value="heathist">Heater history</option><option value="heathist_w">Heater history, noise-weighted</option>
+    <option value="twin">Twin (Kalman filter)</option></select>
+  <h2 style="margin-top:18px">View</h2>
+  <div class="presets" id="views"><button data-v="shape" class="on">Shape (re-centred)</button><button data-v="abs">Absolute position</button></div>
+  <h2 style="margin-top:18px">Position references</h2>
+  <div class="presets" id="refs"><button data-r="256" class="on">Every frame</button><button data-r="1024">Every 4th</button><button data-r="0">None</button></div>
+  <h2 style="margin-top:18px">Reference noise</h2>
+  <div class="presets" id="noise"><button data-n="3" class="on">3 nm</button><button data-n="10">10 nm</button></div>
+  <p class="note" style="margin-top:12px">Line-by-line updates. Every method gets the same data: heater + 3 holder sensors, the height channel, and simulated references (true position plus the chosen noise, per lateral axis) at the chosen interval; measured 8-line strip references are evaluated in Python (README Fig. 11, summary PDF Fig. 2), not in this page; with None, only the calibration run had references. Scores below use the simulator's hidden truth: they evaluate, they are not a live go signal.</p>
+</aside>
+<section style="display:grid;gap:16px">
+  <div class="panel stage">
+    <div>
+      <canvas id="cv" width="160" height="160" aria-label="Simulated AFM frame"></canvas>
+      <div class="scrub" style="margin-top:8px"><button id="play" aria-label="Play">Play</button>
+        <input id="t0" type="range" min="0" max="100" step="1" value="0" aria-label="Frame start time"></div>
+    </div>
+    <div class="read">
+      <div><div class="tag">Frame starts at</div><div class="big" id="tnow"></div><div class="tag" id="phase"></div></div>
+      <div><div class="tag">Shape: in-frame distortion</div><div class="big" id="warp"></div><div class="tag" id="warpnote"></div></div>
+      <div><div class="tag">On target: worst line's distance from the intended site</div><div class="big" id="off"></div><div class="tag" id="offnote"></div></div>
+      <p class="note" id="viewnote">5 um pillar grating, 256 lines at 1 s. Cyan crosses mark where pillar centres truly are.</p>
+    </div>
+  </div>
+  <div class="charts">
+    <div class="panel"><h2>Temperatures</h2><div class="key" id="k1"></div><svg id="ch1" height="190"></svg></div>
+    <div class="panel"><h2>Tip-sample drift</h2><div class="key" id="k2"></div><svg id="ch2" height="190"></svg></div>
+  </div>
+  <div class="panel bars"><h2>Lateral error left in the image, this run</h2><div id="bars"></div>
+    <p class="note" id="foot"></p></div>
+</section>
+</div></main>
+<footer class="band" style="padding-top:0"><div class="wrap note">
+<p>Twin: 7 thermal states (sample, holder, stage, two frame sides, head, cantilever) driven by the measured heater temperature, a linear lever-arm read-out to X/Y/Z, and a random-walk residual, run as a Kalman filter. Identified on programme A only. Heater history: ridge regression on the heater temperature and nine low-pass copies (5 s to 80 min), re-anchored at each reference; added after an external audit, and better than the twin when references are clean and frequent. The virtual instrument is richer than either (16 nodes including enclosure air, PI heater, nonlinear convection, passive cooling, stick-slip, scanner gain drift). It under-predicts a published heating experiment (0.54 um vs about 2 um in 40 s, Checa Nualart et al. 2023), so all numbers describe this simulated instrument family. Code: DriftTwin.</p>
+</div></footer>
+<script>/*ENGINE*/</script>
+<script>
+{
+const D = /*DATA*/null;
+const $ = (i) => document.getElementById(i);
+const tw = D.twin, cfg = D.cfg, smp = D.sample;
+const PRE = { A: D.programmes.A_calibration, B: D.programmes.B_fast_short, C: D.programmes.C_slow_long, E: D.programmes.E_staircase };
+const css = (v) => getComputedStyle(document.body).getPropertyValue(v).trim();
+const NAMES = { none: "No correction", offset: "Offset tracking", linear: "Linear extrapolation", sensreg: "Sensor regression", lagreg: "Lagged sensor regression", heathist: "Heater history", heathist_w: "Heater history, noise-weighted", twin: "Twin (Kalman filter)" };
+const COL = { none: "--gry", offset: "--acc", linear: "--aqua", sensreg: "--yel", lagreg: "--mag", heathist: "--vio", heathist_w: "--ink2", twin: "--blue" };
+const PX = 5000 / 256;
+let view = "shape", refEvery = 256, refNoise = 3;
+let S = null, prog = null, timer = null;
+
+function simple() {
+  return { name: "custom", T_start_C: 25, pre_hold_min: 10, steps: [{ ramp_to_C: +$("sp").value, rate_C_per_min: +$("rate").value },
+    { hold_min: +$("hold").value }, { ramp_to_C: 25, rate_C_per_min: +$("cool").value }, { hold_min: 40 }] };
+}
+function labels() {
+  $("spo").textContent = $("sp").value + " C"; $("rateo").textContent = $("rate").value + " C/min";
+  $("holdo").textContent = $("hold").value + " min"; $("coolo").textContent = $("cool").value + " C/min";
+}
+$("presets").innerHTML = [["custom", "Custom"], ["A", "A: calibration"], ["B", "B: fast"], ["C", "C: slow"], ["E", "E: staircase"]]
+  .map(([k, l]) => `<button data-p="${k}" class="${k === "custom" ? "on" : ""}">${l}</button>`).join("");
+
+function run() {
+  labels();
+  const sim = DT.simulate(cfg, prog, { seed: 7 });
+  const obs = DT.observe(sim, tw, { seed: 7, fix_every_s: refEvery || 1e12, fix_sigma: refNoise });
+  const c = { none: [0, 1, 2].map(() => new Float64Array(sim.N)), offset: DT.offset(obs), linear: DT.linear(obs),
+    sensreg: DT.sensreg(obs, tw.sensreg_W, []), lagreg: DT.sensreg(obs, tw.lagreg_W, tw.lagreg_lags),
+    heathist: DT.heathist(obs, tw.heathist_W, tw.heathist_taus),
+    heathist_w: DT.heathistW(obs, tw.heathist_W, tw.heathist_taus, tw.heathist_q), twin: DT.kalman(obs, tw) };
+  const res = {};
+  for (const m in c) res[m] = [0, 1, 2].map(a => sim.d[a].map((v, k) => (k + 1 < sim.N ? v + 0.25 * (sim.d[a][k + 1] - v) : v) - c[m][a][k]));
+  S = { sim, obs, c, res };
+  const t0 = $("t0"); t0.max = Math.max(0, sim.N - 257);
+  const K = sim.K, hi = K.lab.indexOf("hold"); if (+t0.value > +t0.max || t0.dataset.p !== prog.name) { t0.value = hi >= 0 ? Math.round(K.t[hi]) : 0; t0.dataset.p = prog.name; }
+  bars(); charts(); frame();
+}
+function fmtT(s) { return (s / 60).toFixed(1) + " min"; }
+function frame() {
+  if (!S) return;
+  const m = $("meth").value, t0 = +$("t0").value, e = S.res[m], px = 160;
+  const img = DT.frame(smp, t0, e, S.sim.gain, px, 5000, 256, view === "abs");
+  const cv = $("cv"), ctx = cv.getContext("2d"), id = ctx.createImageData(px, px);
+  for (let i = 0; i < px; i++) for (let j = 0; j < px; j++) {
+    const v = Math.max(0, Math.min(1, (img[i * px + j] + 2) / 26)), o = ((px - 1 - i) * px + j) * 4;
+    id.data[o] = 255 * Math.min(1, v * 1.6 + 0.15); id.data[o + 1] = 255 * Math.max(0, Math.min(1, v * 1.6 - 0.5)); id.data[o + 2] = 255 * Math.max(0, v * 2 - 1.2); id.data[o + 3] = 255;
+  }
+  ctx.putImageData(id, 0, 0);
+  ctx.strokeStyle = "#2bd1ff"; ctx.lineWidth = 1;
+  for (let gx = 750; gx < 5000; gx += 1000) for (let gy = 750; gy < 5000; gy += 1000) {
+    const x = gx / 5000 * px, y = px - gy / 5000 * px; ctx.beginPath(); ctx.moveTo(x - 4, y); ctx.lineTo(x + 4, y); ctx.moveTo(x, y - 4); ctx.lineTo(x, y + 4); ctx.stroke();
+  }
+  const M = DT.metrics(e, t0), w = M.shape, off = M.onTarget;
+  $("tnow").textContent = fmtT(t0); $("phase").textContent = "phase: " + DT.phaseAt(S.sim.K, t0) + ", setpoint " + S.sim.sp[t0].toFixed(1) + " C";
+  $("warp").innerHTML = `${w.toFixed(0)} <small>nm</small>`; $("warp").className = "big " + (w < PX ? "good" : "bad");
+  $("warpnote").textContent = w < PX ? "under 1 pixel (19.53 nm): straight" : `${(w / PX).toFixed(1)} pixels: features bent`;
+  $("off").innerHTML = `${off.toFixed(0)} <small>nm</small>`; $("off").className = "big " + (off < PX ? "good" : "bad");
+  $("offnote").textContent = (off < PX ? "every line within 1 pixel" : `${(off / PX).toFixed(1)} pixels off at worst`) + `; mean offset ${M.offset.toFixed(0)} nm`;
+  $("viewnote").textContent = view === "abs" ? "Absolute view: drawn where the tip really was. Cyan crosses = true pillar centres." :
+    "Shape view: frame re-centred on its first line, so it shows bending but hides how far off target it is. Cyan crosses = true pillar centres.";
+  charts(true);
+}
+function bars() {
+  const ms = ["none", "offset", "linear", "sensreg", "lagreg", "heathist", "heathist_w", "twin"], N = S.sim.N;
+  const v = ms.map(m => DT.rms(S.res[m]));
+  let good = {}; for (const m of ms) { let g = 0, o = 0, n = 0; for (let t = 0; t + 256 <= N; t += 256) { n++; const M = DT.metrics(S.res[m], t); if (M.shape < PX) g++; if (M.onTarget < PX) o++; } good[m] = [g, o, n]; }
+  const mx = Math.log10(Math.max(...v) * 1.2), mn = 0;
+  $("bars").innerHTML = ms.map((m, i) => `<div class="r"><span>${NAMES[m]}</span><div class="b" style="width:${Math.max(2, 100 * Math.log10(Math.max(v[i], 1)) / mx)}%;background:var(${COL[m]})"></div><span class="v">${v[i].toFixed(0)} nm</span></div>`).join("");
+  $("foot").textContent = `RMS of the lateral drift left after correction over the whole run (log scale). Frames straight (shape < 1 px) / on target (every line < 1 px): ` +
+    ms.map(m => `${NAMES[m]} ${good[m][0]}/${good[m][2]} straight, ${good[m][1]}/${good[m][2]} on target`).join("; ") + ".";
+}
+function axis(svg, W, H, xmax, ymin, ymax, ylab) {
+  const X = (t) => 44 + (W - 52) * t / xmax, Y = (v) => 8 + (H - 30) * (1 - (v - ymin) / (ymax - ymin || 1));
+  let g = `<line x1="44" x2="${W - 8}" y1="${H - 22}" y2="${H - 22}" stroke="var(--rule)"/>`;
+  const ty = niceTicks(ymin, ymax); for (const v of ty) g += `<line x1="44" x2="${W - 8}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--rule)" stroke-width=".5"/><text x="40" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
+  for (const v of niceTicks(0, xmax / 60)) g += `<text x="${X(v * 60)}" y="${H - 6}" text-anchor="middle">${v}</text>`;
+  g += `<text x="${W - 8}" y="${H - 26}" text-anchor="end">min</text><text x="48" y="14">${ylab}</text>`;
+  return { X, Y, g };
+}
+function niceTicks(a, b) { const r = b - a || 1, s = Math.pow(10, Math.floor(Math.log10(r / 4))), st = [1, 2, 5, 10].map(k => k * s).find(k => r / k <= 5);
+  const o = []; for (let v = Math.ceil(a / st) * st; v <= b + 1e-9; v += st) o.push(+v.toFixed(6)); return o; }
+function path(arr, X, Y, step = 20) { let d = ""; for (let k = 0; k < arr.length; k += step) d += (k ? "L" : "M") + X(k).toFixed(1) + "," + Y(arr[k]).toFixed(1); return d; }
+function charts(cursorOnly) {
+  const t0 = +$("t0").value;
+  for (const id of ["ch1", "ch2"]) {
+    const svg = $(id), W = svg.clientWidth || 400, H = 190;
+    if (!cursorOnly || !svg.dataset.w || +svg.dataset.w !== W) { svg.dataset.w = W; draw(id, svg, W, H); }
+    const ax = svg._ax; const cur = svg.querySelector(".cur");
+    if (ax && cur) { cur.setAttribute("x", ax.X(t0)); cur.setAttribute("width", Math.max(1, ax.X(t0 + 256) - ax.X(t0))); }
+  }
+}
+function draw(id, svg, W, H) {
+  const sim = S.sim, N = sim.N;
+  if (id === "ch1") {
+    const ser = [["Heater", sim.T[sim.ix.H], "--acc"], ["Sample (hidden)", sim.T[sim.ix.S], "--ink2"], ["Holder sensor B1", sim.sensors.B1, "--yel"], ["Stage sensor G2", sim.sensors.G2, "--aqua"], ["Head (hidden)", sim.T[sim.ix.P], "--vio"], ["Cantilever (hidden)", sim.T[sim.ix.K], "--mag"]];
+    const all = ser.flatMap(s => [Math.min(...s[1]), Math.max(...s[1])]);
+    const ax = axis(svg, W, H, N, Math.floor(Math.min(...all)), Math.ceil(Math.max(...all)), "C"); svg._ax = ax;
+    svg.innerHTML = `<rect class="cur" y="8" height="${H - 30}" fill="var(--rule)" opacity=".6"/>` + ax.g + ser.map(s => `<path d="${path(s[1], ax.X, ax.Y)}" fill="none" stroke="var(${s[2]})" stroke-width="2"/>`).join("");
+    $("k1").innerHTML = ser.map(s => `<span><i style="background:var(${s[2]})"></i>${s[0]}</span>`).join("");
+  } else {
+    const m = $("meth").value, d = sim.d, c = S.c[m];
+    const ser = [["true x", d[0], "--blue", ""], ["true y", d[1], "--aqua", ""], ["true z / 4", d[2].map(v => v / 4), "--mag", ""],
+      [NAMES[m] + " x", c[0], "--ink", "4 3"]];
+    const all = ser.flatMap(s => [Math.min(...s[1]), Math.max(...s[1])]);
+    const ax = axis(svg, W, H, N, Math.min(...all), Math.max(...all), "nm"); svg._ax = ax;
+    svg.innerHTML = `<rect class="cur" y="8" height="${H - 30}" fill="var(--rule)" opacity=".6"/>` + ax.g + ser.map(s => `<path d="${path(s[1], ax.X, ax.Y)}" fill="none" stroke="var(${s[2]})" stroke-width="${s[3] ? 1.5 : 2}" stroke-dasharray="${s[3]}"/>`).join("")
+      + S.obs.fix_idx.map((k, i) => `<circle cx="${ax.X(k)}" cy="${ax.Y(S.obs.fix[0][i])}" r="2.5" fill="var(--panel)" stroke="var(--blue)"/>`).join("");
+    $("k2").innerHTML = ser.map(s => `<span><i style="background:var(${s[2]})"></i>${s[0]}</span>`).join("") + `<span>circles: position fixes</span>`;
+  }
+}
+let deb = null;
+function schedule() { clearTimeout(deb); deb = setTimeout(run, 60); }
+for (const id of ["sp", "rate", "hold", "cool"]) $(id).addEventListener("input", () => { prog = simple(); setPreset("custom"); labels(); schedule(); });
+$("meth").addEventListener("change", () => { charts(); draw("ch2", $("ch2"), $("ch2").clientWidth || 400, 190); frame(); });
+$("t0").addEventListener("input", frame);
+function setPreset(k) { for (const b of $("presets").children) b.classList.toggle("on", b.dataset.p === k); }
+function describe(p) { return p.steps.map(s => s.ramp_to_C !== undefined ? `to ${s.ramp_to_C} C at ${s.rate_C_per_min} C/min` : `hold ${s.hold_min} min`).join(", then "); }
+function applyPreset(k) {
+  setPreset(k); prog = k === "custom" ? simple() : PRE[k];
+  const st = prog.steps, single = st.length === 4 && st[0].ramp_to_C !== undefined && st[1].hold_min !== undefined && st[2].ramp_to_C === prog.T_start_C;
+  if (k !== "custom" && single) { $("sp").value = st[0].ramp_to_C; $("rate").value = st[0].rate_C_per_min; $("hold").value = st[1].hold_min; $("cool").value = st[2].rate_C_per_min; }
+  const lock = k !== "custom" && !single;
+  for (const id of ["sp", "rate", "hold", "cool"]) $(id).disabled = lock;
+  $("seq").hidden = k === "custom"; $("seq").textContent = k === "custom" ? "" : `Programme ${prog.name}: from ${prog.T_start_C} C, ${describe(prog)}.` + (lock ? " Choose Custom to use the sliders." : "");
+  labels(); schedule();
+}
+$("presets").addEventListener("click", (ev) => { const k = ev.target.dataset?.p; if (!k) return; applyPreset(k); });
+$("noise").addEventListener("click", (ev) => { const n = ev.target.dataset?.n; if (n === undefined) return; refNoise = +n; for (const b of $("noise").children) b.classList.toggle("on", b.dataset.n === n); run(); });
+$("refs").addEventListener("click", (ev) => { const r = ev.target.dataset?.r; if (r === undefined) return; refEvery = +r; for (const b of $("refs").children) b.classList.toggle("on", b.dataset.r === r); run(); });
+$("views").addEventListener("click", (ev) => { const v = ev.target.dataset?.v; if (!v) return; view = v; for (const b of $("views").children) b.classList.toggle("on", b.dataset.v === v); frame(); });
+$("play").addEventListener("click", () => {
+  if (timer) { clearInterval(timer); timer = null; $("play").textContent = "Play"; return; }
+  $("play").textContent = "Pause";
+  timer = setInterval(() => { const t = $("t0"); t.value = (+t.value + 30) % (+t.max + 1); frame(); }, 120);
+});
+const ro = new ResizeObserver(() => S && charts()); ro.observe($("ch1"));
+if (D.headline) {
+  const h = D.headline.pre, rt = h.realtime.median_lat_rms_nm, fa = h.frame_ahead.median_lat_rms_nm;
+  const r = (n, m, sg = 3) => D.headline.refs.find(x => x.ref_every === n && x.method === m && x.fix_sigma === sg);
+  const pct = (x) => (100 * x.on_target_ok / x.n_frames).toFixed(0);
+  $("lead").innerHTML = `A heated AFM can give a straight-looking image of the wrong place. In ${r(0, "heathist").n_frames} simulated frames, a heater-history model kept every frame straight, but without further position references only <b>${pct(r(0, "heathist"))}%</b> stayed within one pixel of the intended site; one reference every 4th frame gave <b>${pct(r(4, "heathist"))}%</b>, every frame <b>${pct(r(1, "heathist"))}%</b>. With noisy 10 nm references every frame, noise-weighted heater history kept <b>${pct(r(1, "heathist_w", 10))}%</b> on target, plain heater history ${pct(r(1, "heathist", 10))}%, our physical twin ${pct(r(1, "twin", 10))}%. Line-by-line median drift left (3 nm references): noise-weighted <b>${rt.heathist_w.toFixed(1)} nm</b>, twin ${rt.twin.toFixed(1)} nm, uncorrected ${rt.none.toFixed(0)} nm. Switch views to see shape versus position.`;
+}
+prog = simple(); run();
+}
+</script>
+</body>
+</html>

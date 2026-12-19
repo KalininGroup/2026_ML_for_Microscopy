@@ -1,0 +1,1 @@
+The earlier fixture hard-coded six prefix forecasts, omitting the nominated rule from its count. The frozen list and forecast functions already supplied seven. Before any assessment download, check equality to the declared names instead. No change to the trial or analysis. Original preflight failed without a grant.

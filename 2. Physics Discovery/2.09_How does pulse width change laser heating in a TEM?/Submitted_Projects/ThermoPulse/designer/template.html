@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TEM pulse designer</title>
+<meta name="claude:search" content="Interactive pulse designer for laser heating of a WSe2 precursor film on MoSe2 or graphene in a transmission electron microscope. Pick pulse width and power to see predicted end-of-pulse temperature with uncertainty, a power-width heat map, heating and cooling curves, matched-peak and matched-exposure powers, and a copyable experiment plan. A calculator and decision map for in situ TEM laser annealing.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1114);--ink:light-dark(#15171a,#eceef0);--mut:light-dark(#5a6068,#9aa2ab);--line:light-dark(#e3e5e8,#262a30);--panel:light-dark(#f5f6f7,#171a1f);--laser:#d4142a;--mose:#d0632a;--gr:#2a7ab9}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,4vw,46px);line-height:1.05;margin:0 0 10px;font-weight:800;letter-spacing:-.01em}
+h2{font-size:22px;margin:0 0 12px;font-weight:800}
+p{margin:0 0 10px;max-width:72ch}
+.lede{font-size:17px;color:var(--mut)}
+.hero{background:var(--laser);color:#fff}
+.hero .lede{color:#ffe3e6}
+.hero b{color:#fff}
+.tool{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr);gap:24px}
+@media(max-width:860px){.tool{grid-template-columns:minmax(0,1fr)}}
+.ctl{background:var(--panel);border-radius:10px;padding:16px;display:grid;gap:14px;align-content:start}
+label{font-weight:600;font-size:14px;display:block;margin-bottom:4px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+input[type=range]{width:100%;accent-color:var(--laser);height:44px}
+input[type=number]{width:110px;font:16px system-ui,sans-serif;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+.seg{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{flex:1;min-height:44px;border:0;background:transparent;color:var(--ink);font:600 15px system-ui,sans-serif;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--laser);outline-offset:2px}
+.chk{display:flex;gap:8px;align-items:flex-start;font-size:14px}
+.chk input{width:22px;height:22px;margin-top:1px}
+.small{font-size:13px;color:var(--mut)}
+.viz{display:grid;gap:16px}
+.mapbox{position:relative;border-radius:10px;overflow:hidden;background:#000}
+canvas{display:block;width:100%;height:auto;cursor:crosshair}
+.read{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.k{background:var(--panel);border-radius:10px;padding:12px}
+.k .v{font-size:26px;font-weight:800;line-height:1.1}
+.k .l{font-size:13px;color:var(--mut)}
+.warn{border-left:4px solid var(--laser);padding:8px 12px;background:var(--panel);font-size:14px;border-radius:0 8px 8px 0}
+svg{width:100%;display:block}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mut);font-weight:600}
+.tag{display:inline-block;font-size:12px;font-weight:600;padding:1px 6px;border-radius:4px;border:1px solid var(--line);color:var(--mut)}
+.btn{min-height:44px;padding:0 18px;border:0;border-radius:8px;background:var(--laser);color:#fff;font:700 15px system-ui,sans-serif;cursor:pointer}
+textarea{width:100%;min-height:220px;font:13px/1.4 ui-monospace,monospace;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px}
+.scroll{overflow-x:auto}
+ul{margin:0;padding-left:20px}li{margin-bottom:6px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mut)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band hero"><div class="wrap">
+<h1>TEM pulse designer</h1>
+<p class="lede">Same power, shorter pulse: on the holey SiN<sub>x</sub> grid a 300 µs pulse reaches about <b>0.57</b> of the CW temperature rise and a 10 ms pulse about <b>0.90</b>. In this linear model with fixed properties and a fixed beam profile, that ratio does not depend on laser power or absorptance. Pick a pulse below to see temperatures, matched powers and an experiment plan. Model guidance only, not operating permission.</p>
+</div></header>
+
+<main class="band"><div class="wrap">
+<section class="tool">
+<div class="ctl">
+  <div><label>Substrate under the WSe<sub>2</sub> precursor</label>
+    <div class="seg" id="sub"><button data-v="MoSe2" aria-pressed="true">MoSe₂</button><button data-v="graphene" aria-pressed="false">Graphene</button></div></div>
+  <div><label for="w">Pulse width (10 µs to 100 ms)</label><input type="range" id="w" min="-5" max="-1" step="0.01" value="-3.523">
+    <div class="row"><input type="number" id="wn" step="any" min="10" max="100000" value="300"><span class="small">µs</span></div></div>
+  <div><label for="p">Nominal power (0 to 60 mW)</label><input type="range" id="p" min="0" max="60" step="0.1" value="9.2">
+    <div class="row"><input type="number" id="pn" step="0.1" min="0" max="60" value="9.2"><span class="small">mW</span></div></div>
+  <div><label>Temperature reported</label>
+    <div class="seg" id="obs"><button data-v="mean" aria-pressed="true">Hole average</button><button data-v="centre" aria-pressed="false">Hole centre</button></div></div>
+  <div><label for="ea">Activation energy for exposure matching (hypothesis)</label><input type="range" id="ea" min="0.5" max="2.5" step="0.1" value="1.0"><div class="small" id="eav">1.0 eV</div></div>
+  <div><label for="pmax">Instrument max power, confirmed by the instrument owner</label><div class="row"><input type="number" id="pmax" step="0.5" min="0" max="1000" placeholder="required"><span class="small">mW</span></div><div class="small">No default: feasibility is not checked until you enter a confirmed limit.</div></div>
+  <p class="small">Model: linear radial heat conduction through film + SiN<sub>x</sub> membrane, calibrated to the published CW slope of 17 K/mW. Ranges span 64 recalibrated scenarios (absorptance, CW slope, k of SiN<sub>x</sub> and substrate, EELS observable). Sensitivity envelopes, not confidence intervals. The temperature-dependent SiN scenario is shown separately below; it is not applied to these numbers.</p>
+</div>
+
+<div class="viz">
+  <div class="mapbox"><canvas id="map" width="900" height="460" aria-label="Power versus pulse width map of predicted end-of-pulse temperature"></canvas></div>
+  <div class="small" id="mapkey"></div>
+  <div class="read" id="read"></div>
+  <div id="warn"></div>
+  <svg id="trace" height="260" aria-label="Heating and cooling curves"></svg>
+</div>
+</section>
+</div></main>
+
+<section class="band" style="background:var(--panel)"><div class="wrap">
+<h2 id="armsh">Proposed experiment on fresh MoSe₂ areas</h2>
+<p class="small" id="armsp"></p>
+<div class="scroll"><table class="stack"><thead><tr><th>Arm</th><th>Pulse</th><th>Predicted end-of-pulse T</th><th>What it tests</th></tr></thead><tbody id="arms"></tbody></table></div>
+<h2 style="margin-top:24px">How to read the outcome</h2>
+<p class="small">Structural outcomes support or weaken a hypothesis about what controls the change, under the stated assumptions. They do not test the temperature prediction itself: only a time-resolved temperature measurement does that.</p>
+<div class="scroll"><table class="stack"><thead><tr><th id="outh">Observed, compared with R</th><th>Supports</th><th>Also consistent with</th></tr></thead><tbody id="out"></tbody></table></div>
+<h2 style="margin-top:24px">Separate scenario: temperature-dependent SiN (MoSe₂ only)</h2>
+<p class="small">The CW reference was measured on a 77 K mount and the movies on a room-temperature holder. This table is the full nonlinear solver with SiN k(T), c(T) read from Ftouni et al. (PRB 2015, 50 and 100 nm membranes, 10–300 K) and extrapolated two ways above 300 K. It is a conditional scenario, not a validated correction, and it is not interpolated to other powers or widths.</p>
+<div class="scroll"><table class="stack"><thead><tr><th>Quantity</th><th>Linear, fixed properties</th><th>k(T), c(T), "flat"</th><th>k(T), c(T), "rising"</th></tr></thead><tbody id="nl"></tbody></table></div>
+</div></section>
+
+<section class="band"><div class="wrap">
+<h2>Copy the plan</h2>
+<div class="row" style="margin-bottom:10px"><button class="btn" id="copy">Copy plan as Markdown</button><span class="small" id="copied"></span></div>
+<textarea id="plan" readonly aria-label="Experiment plan"></textarea>
+<h2 style="margin-top:24px">What the numbers rest on</h2>
+<ul class="small" id="ev"></ul>
+</div></section>
+
+<script id="calc">
+// ---- CALC-START: pure functions of D, S, REF (tested by tests/test_designer_js.py) ----
+const D=/*__DESIGN_DATA__*/null;
+const S={sub:"MoSe2",obs:"mean",w:300e-6,P:9.2,ea:1.0,pmax:NaN},REF={w:10e-3,P:9.2};
+const kB=8.617333e-5,PDOM=60,WDOM=[1e-5,0.1],TDOM=900;
+function hAt(h,t){ // log-time interpolation of a step response
+  const T=D.t; if(t<=0) return 0; if(t<=T[1]) return h[1]*t/T[1];
+  if(t>=T[T.length-1]) return h[h.length-1];
+  let lo=1,hi=T.length-1; while(hi-lo>1){const m=(lo+hi)>>1; if(T[m]<=t) lo=m; else hi=m;}
+  const f=Math.log(t/T[lo])/Math.log(T[hi]/T[lo]); return h[lo]+(h[hi]-h[lo])*f;
+}
+const sub=()=>D.substrates[S.sub];
+const key=()=>S.obs==="mean"?"mean":"centre";
+const hNom=()=>sub().nominal[key()];
+const cwNom=()=>sub().nominal[S.obs==="mean"?"cw_mean":"cw_centre"];
+const rise=(h,P,w,t)=>P*(hAt(h,t)-hAt(h,t-w));
+const endRise=(h,P,w)=>P*hAt(h,w);
+function envelope(P,w){let lo=Infinity,hi=-Infinity;for(const s of sub().scenarios){const v=endRise(s[key()],P,w);lo=Math.min(lo,v);hi=Math.max(hi,v);}return [lo,hi];}
+function cwFraction(w){let lo=Infinity,hi=-Infinity;const ck=S.obs==="mean"?"cw_mean":"cw_centre";
+  for(const s of sub().scenarios){const v=hAt(s[key()],w)/s[ck];lo=Math.min(lo,v);hi=Math.max(hi,v);}return [hAt(hNom(),w)/cwNom(),lo,hi];}
+function matchedPeak(w){ // linear model: P = Pref*h(wref)/h(w), per scenario
+  let lo=Infinity,hi=-Infinity;
+  for(const s of sub().scenarios){const v=REF.P*hAt(s[key()],REF.w)/hAt(s[key()],w);lo=Math.min(lo,v);hi=Math.max(hi,v);}
+  return [REF.P*hAt(hNom(),REF.w)/hAt(hNom(),w),lo,hi];
+}
+function logNodes(a,b,n){const o=[];for(let i=0;i<=n;i++)o.push(a*Math.pow(b/a,i/n));return o;}
+function exposure(P,w,Ea){
+  // Excess Arrhenius exposure  D = integral [ rate(T) - rate(T0) ] dt  from turn-on to max(20 ms, w + 10 ms).
+  // "mean": area average of the LOCAL rate over every cell in the hole (not the rate at the mean temperature).
+  // "centre": rate at the hole centre. Heating and cooling are integrated separately so the shutoff is exact.
+  const n=sub().nominal,T0=D.T0,b=Math.exp(-Ea/(kB*T0)),tEnd=Math.max(0.02,w+0.01);
+  const rate=t=>{
+    if(S.obs==="centre") return Math.exp(-Ea/(kB*(T0+rise(n.centre,P,w,t))))-b;
+    let a=0;for(let j=0;j<n.hole_w.length;j++)a+=n.hole_w[j]*Math.exp(-Ea/(kB*(T0+rise(n.hole_h[j],P,w,t))));return a-b;};
+  const seg=(ts)=>{let acc=0;for(let i=1;i<ts.length;i++)acc+=0.5*(rate(ts[i])+rate(ts[i-1]))*(ts[i]-ts[i-1]);return acc;};
+  const t0=Math.min(1e-8,w*1e-3);
+  return seg([0,...logNodes(t0,w,300)])+seg([w,...logNodes(1e-8,tEnd-w,300).map(x=>w+x)]);
+}
+function matchedExposure(w,Ea){ // returns {P, status}: ok | beyond (root above the model's power domain)
+  const target=exposure(REF.P,REF.w,Ea);let lo=0,hi=PDOM;
+  if(exposure(hi,w,Ea)<target) return {P:NaN,status:"beyond"};
+  for(let i=0;i<40;i++){const m=0.5*(lo+hi);if(exposure(m,w,Ea)<target)lo=m;else hi=m;}return {P:0.5*(lo+hi),status:"ok"};
+}
+// ---- CALC-END ----
+</script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const fmt=(x,d=0)=>Number.isFinite(x)?x.toFixed(d):"–";
+const wtxt=w=>w>=1e-3?`${+(w*1e3).toPrecision(3)} ms`:`${+(w*1e6).toPrecision(3)} µs`;
+const subName=()=>S.sub==="MoSe2"?"MoSe₂":"graphene";
+function colour(x){
+  const st=[[10,10,20],[70,10,60],[150,20,50],[212,20,42],[240,110,30],[250,200,80],[255,250,220]];
+  const f=Math.max(0,Math.min(1,x))*(st.length-1),i=Math.min(st.length-2,Math.floor(f)),r=f-i;
+  return st[i].map((c,k)=>Math.round(c+(st[i+1][k]-c)*r));
+}
+const LW=[-5,-1],PM=[0,40];
+const feasible=P=>Number.isFinite(S.pmax)?P<=S.pmax:null;
+function drawMap(){
+  const c=$("map"),W=c.clientWidth||900,H=Math.round(W*0.5);c.width=W*devicePixelRatio;c.height=H*devicePixelRatio;
+  const x=c.getContext("2d");x.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+  const L=48,R=12,T=12,B=36,pw=W-L-R,ph=H-T-B,img=x.createImageData(pw,ph),h=hNom(),T0=D.T0,Tmax=1300;
+  const col=[];for(let i=0;i<pw;i++){col.push(hAt(h,Math.pow(10,LW[0]+(LW[1]-LW[0])*i/(pw-1))));}
+  for(let j=0;j<ph;j++){const P=PM[1]-(PM[1]-PM[0])*j/(ph-1);for(let i=0;i<pw;i++){const v=(P*col[i])/(Tmax-T0),[r,g,b]=colour(v),o=4*(j*pw+i);img.data[o]=r;img.data[o+1]=g;img.data[o+2]=b;img.data[o+3]=255;}}
+  x.fillStyle=getComputedStyle(document.body).backgroundColor;x.fillRect(0,0,W,H);
+  const oc=document.createElement("canvas");oc.width=pw;oc.height=ph;oc.getContext("2d").putImageData(img,0,0);x.drawImage(oc,L,T,pw,ph);
+  const X=w=>L+(Math.log10(w)-LW[0])/(LW[1]-LW[0])*pw,Y=P=>T+(PM[1]-P)/(PM[1]-PM[0])*ph;
+  const iso=(Tk,colr,dash)=>{x.beginPath();x.setLineDash(dash);x.strokeStyle=colr;x.lineWidth=2;let st=false;for(let i=0;i<pw;i+=2){const P=(Tk-T0)/col[i];if(P>PM[1]||P<0){st=false;continue;}const xx=L+i,yy=Y(P);st?x.lineTo(xx,yy):x.moveTo(xx,yy);st=true;}x.stroke();x.setLineDash([]);};
+  const Tref=T0+endRise(h,REF.P,REF.w);
+  iso(Tref,"#ffffff",[]);iso(433,"#7fd3ff",[6,4]);iso(573,"#9fff9f",[6,4]);
+  if(Number.isFinite(S.pmax)&&S.pmax<PM[1]){x.fillStyle="rgba(0,0,0,.45)";x.fillRect(L,T,pw,Y(S.pmax)-T);x.strokeStyle="#fff";x.setLineDash([2,3]);x.beginPath();x.moveTo(L,Y(S.pmax));x.lineTo(L+pw,Y(S.pmax));x.stroke();x.setLineDash([]);}
+  x.font="600 13px system-ui,sans-serif";
+  for(const a of armList()){if(!Number.isFinite(a.P)||a.P>PM[1]||a.P<=0)continue;const xx=X(a.w),yy=Y(a.P);x.beginPath();x.arc(xx,yy,6,0,7);x.strokeStyle="#fff";x.lineWidth=2;x.stroke();x.fillStyle="#fff";x.fillText(a.id,xx+8,yy-6);}
+  if(S.P<=PM[1]){const cx=X(S.w),cy=Y(S.P);x.strokeStyle="#fff";x.lineWidth=1.5;x.beginPath();x.moveTo(cx-10,cy);x.lineTo(cx+10,cy);x.moveTo(cx,cy-10);x.lineTo(cx,cy+10);x.stroke();}
+  x.fillStyle=getComputedStyle(document.body).color;x.font="13px system-ui,sans-serif";
+  for(const w of [1e-5,1e-4,1e-3,1e-2,1e-1]){const t=wtxt(w),tw=x.measureText(t).width;x.fillText(t,Math.min(X(w)-tw/2,W-tw-2),H-14);}
+  for(const P of [0,10,20,30,40]){x.fillText(P,L-26,Y(P)+4);}
+  x.save();x.translate(12,T+ph/2+30);x.rotate(-Math.PI/2);x.fillText("power (mW)",0,0);x.restore();
+  $("mapkey").innerHTML=`Map shows 0–40 mW (inputs accept up to ${PDOM} mW). Colour: predicted end-of-pulse ${S.obs==="mean"?"hole-average":"hole-centre"} temperature on ${subName()}, 298 K (black) to 1300 K (white), nominal calibration, linear model. White line: same temperature as 10 ms at 9.2 mW (${fmt(Tref)} K). Dashed: hot-stage references 433 K (160 °C) and 573 K (300 °C), Fig. S11. Shaded: above your confirmed max power. Click the map to choose a pulse.`;
+}
+const discrim=()=>S.w<REF.w/3; // the four-arm plan is defined only for widths well below the 10 ms reference
+function armList(){
+  const [pb]=matchedPeak(S.w),me=matchedExposure(S.w,S.ea);
+  const base=[{id:"R",w:REF.w,P:REF.P,txt:"Fresh-area reference: the published setting without the preceding power staircase"},
+          {id:"D0",w:REF.w,P:0,txt:"Laser off, same electron dose and imaging sequence: beam-only control"}];
+  if(!discrim()) return base;
+  return [...base,
+          {id:"A",w:S.w,P:REF.P,txt:"Same power, shorter pulse: is the change smaller, as the model predicts?"},
+          {id:"B",w:S.w,P:pb,txt:"Matched peak temperature (supports peak temperature as the controlling variable)"},
+          {id:"C",w:S.w,P:me.P,status:me.status,txt:`Matched thermal exposure at Ea = ${S.ea.toFixed(1)} eV (hypothesis; supports time at temperature)`}];
+}
+function warnings(){
+  const h=hNom(),T0=D.T0,[lo,hi]=envelope(S.P,S.w),[pb]=matchedPeak(S.w),me=matchedExposure(S.w,S.ea),w=[];
+  if(!Number.isFinite(S.pmax)) w.push("No owner-confirmed max power entered: feasibility of R, A, B and C has not been checked.");
+  if(T0+hi>TDOM) w.push(`Upper range exceeds ${TDOM} K: properties are extrapolated far beyond their sources; outside the model's domain.`);
+  if(Number.isFinite(S.pmax)&&S.P>S.pmax) w.push("Selected power is above your confirmed maximum.");
+  if(Number.isFinite(S.pmax)&&REF.P>S.pmax) w.push("Reference arms R and A (9.2 mW) exceed your confirmed maximum.");
+  if(Number.isFinite(S.pmax)&&pb>S.pmax) w.push("Arm B (matched peak) exceeds your confirmed maximum: not feasible.");
+  if(me.status==="beyond") w.push(`Arm C: no matched-exposure power at or below ${PDOM} mW (the model's power domain) for this width and Ea.`);
+  else if(Number.isFinite(S.pmax)&&me.P>S.pmax) w.push("Arm C (matched exposure) exceeds your confirmed maximum: not feasible.");
+  if(T0+envelope(Math.max(pb,me.P||0),S.w)[1]>TDOM) w.push(`Arm B or C reaches above ${TDOM} K in some scenarios: outside the model's domain.`);
+  if(!discrim()) w.push(`The A/B/C discrimination plan is defined only for widths below about 3.3 ms (a third of the 10 ms reference). At ${wtxt(S.w)} the arms ${S.w>REF.w?"reverse the framing (the test pulse is hotter than R)":"nearly coincide with R"}, so only R and D0 are listed; the temperature calculator above still applies.`);
+  if(S.sub==="graphene") w.push("Graphene: the four-arm plan was designed for MoSe₂. Movie onsets disagree with MoSe₂ under one temperature threshold (≈375 K vs ≈538 K), and absolute graphene temperatures are the least certain.");
+  return w;
+}
+function drawTrace(){
+  const svg=$("trace"),W=svg.clientWidth||800,H=260,L=48,R=12,T=14,B=34,pw=W-L-R,ph=H-T-B,h=hNom(),T0=D.T0;
+  const t0=1e-6,t1=Math.max(0.06,S.w*3),ts=logNodes(t0,t1,240);
+  const cur=ts.map(t=>T0+rise(h,S.P,S.w,t)),ref=ts.map(t=>T0+rise(h,REF.P,REF.w,t));
+  const [lo,hi]=envelope(S.P,S.w);
+  const ymax=Math.max(...cur,...ref,T0+hi)*1.05,ymin=T0-5;
+  const X=t=>L+Math.log(t/t0)/Math.log(t1/t0)*pw,Y=v=>T+(ymax-v)/(ymax-ymin)*ph;
+  const path=a=>a.map((v,i)=>`${i?"L":"M"}${X(ts[i]).toFixed(1)},${Y(v).toFixed(1)}`).join("");
+  let g=`<line x1="${L}" x2="${L+pw}" y1="${Y(T0)}" y2="${Y(T0)}" stroke="var(--line)"/>`;
+  for(const t of [1e-6,1e-5,1e-4,1e-3,1e-2,1e-1]) if(t<=t1) g+=`<text x="${X(t)}" y="${H-12}" font-size="12" fill="var(--mut)" text-anchor="middle">${wtxt(t)}</text>`;
+  const step=ymax-ymin>600?200:100;for(let v=Math.ceil(ymin/step)*step;v<ymax;v+=step) g+=`<text x="${L-6}" y="${Y(v)+4}" font-size="12" fill="var(--mut)" text-anchor="end">${v}</text>`;
+  g+=`<line x1="${X(S.w)}" x2="${X(S.w)}" y1="${Y(T0+lo)}" y2="${Y(T0+hi)}" stroke="var(--laser)" stroke-width="6" opacity=".35"/>`;
+  g+=`<path d="${path(ref)}" fill="none" stroke="var(--mut)" stroke-width="2" stroke-dasharray="5 4"/><path d="${path(cur)}" fill="none" stroke="var(--laser)" stroke-width="2.5"/>`;
+  g+=`<text x="${L+6}" y="${T+12}" font-size="13" fill="var(--ink)">Red: your pulse, ${fmt(S.P,1)} mW for ${wtxt(S.w)} (bar = scenario range at end of pulse). Grey dashed: 10 ms at 9.2 mW. Time since laser on.</text>`;
+  svg.setAttribute("viewBox",`0 0 ${W} ${H}`);svg.innerHTML=g;
+}
+function outcomes(){
+  const wl=wtxt(S.w);
+  if(!discrim()) return [["D0 (laser off) changes like R","Beam-induced change: heat is not required","Cumulative electron dose; contamination"],[`Any comparison at ${wl}`,"Not defined: choose a width below about 3.3 ms for the A/B/C plan","–"]];
+  return [["D0 (laser off) changes like R","Beam-induced change: heat is not required","Cumulative electron dose; contamination"],
+    [`A (${wl}, 9.2 mW) changes as much as R, D0 unchanged`,"Weakens the hypothesis that the shorter pulse is too cool to transform; does not by itself test the temperature prediction","Saturated response; substrate templating that needs little heat; the pulse is hotter than modelled (check with time-resolved EELS)"],
+    ["A unchanged, B matches R","Supports peak temperature as the controlling variable","Saturated response in B; a structural proxy blind to slower kinetics"],
+    ["A and B unchanged, C matches R",`Supports time at temperature (thermally activated, Ea near ${S.ea.toFixed(1)} eV)`,"Wrong peak prediction at this width, offset by C's higher power"],
+    ["B and C both match R","Inconclusive between peak and exposure: the response saturates","Repeat with a lower reference power so R itself is unsaturated"],
+    ["R does not transform, or R differs from the published block","Non-discriminating run: history dependence or a different specimen","Preceding power staircase; film thickness or contamination on the fresh area"],
+    ["Signals too noisy to rank","Inconclusive","Needs SAED or another phase-sensitive observable alongside imaging"]];
+}
+function nlTable(){
+  const t=D.nonlinear_SiN_MoSe2,g=D.golden;if(!t)return "";
+  const lin={T10:g.end_T_9p2mW["0.01"].mean,T03:g.end_T_9p2mW["0.0003"].mean,mp:g.matched_peak_mW["hole mean"]};
+  const pct=(a,b)=>`${fmt(100*(1-(a-298)/(b-298)))} %`;
+  const rows=[["CW slope at a 298 K mount (bare MoSe₂)","17 K/mW (assumed)",`${fmt(t.flat.cw_slope_at_298K_mount,1)} K/mW`,`${fmt(t.rising.cw_slope_at_298K_mount,1)} K/mW`],
+    ["10 ms at 9.2 mW, hole average",`${fmt(lin.T10)} K`,`${fmt(t.flat.T_10ms_K)} K (rise ${pct(t.flat.T_10ms_K,lin.T10)} lower)`,`${fmt(t.rising.T_10ms_K)} K (rise ${pct(t.rising.T_10ms_K,lin.T10)} lower)`],
+    ["300 µs at 9.2 mW, hole average",`${fmt(lin.T03)} K`,`${fmt(t.flat.T_300us_K)} K (rise ${pct(t.flat.T_300us_K,lin.T03)} lower)`,`${fmt(t.rising.T_300us_K)} K (rise ${pct(t.rising.T_300us_K,lin.T03)} lower)`],
+    ["Rise ratio 300 µs / 10 ms",fmt((lin.T03-298)/(lin.T10-298),3),fmt(t.flat.ratio,3),fmt(t.rising.ratio,3)],
+    ["Matched-peak power at 300 µs",`${fmt(lin.mp,1)} mW`,`${fmt(t.flat.matched_peak_mW,1)} mW`,`${fmt(t.rising.matched_peak_mW,1)} mW`]];
+  return rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("");
+}
+function update(){
+  const h=hNom(),T0=D.T0,e=endRise(h,S.P,S.w),[lo,hi]=envelope(S.P,S.w),[cwf,cwl,cwh]=cwFraction(S.w);
+  const ref=endRise(h,REF.P,REF.w),[pb,pbl,pbh]=matchedPeak(S.w),me=matchedExposure(S.w,S.ea);
+  const sameExp=exposure(REF.P,S.w,S.ea)/exposure(REF.P,REF.w,S.ea);
+  const card=(v,l)=>`<div class="k"><div class="v">${v}</div><div class="l">${l}</div></div>`;
+  const where=S.obs==="mean"?"hole average":"hole centre";
+  $("read").innerHTML=[card(`${fmt(T0+e)} K`,`end of pulse, ${where}; scenario range ${fmt(T0+lo)}–${fmt(T0+hi)} K`),
+    card(fmt(cwf,2),`fraction of the steady-state (CW) rise reached; ${fmt(cwl,2)}–${fmt(cwh,2)} over scenarios (linear model)`),
+    card(`${e-ref>=0?"+":""}${fmt(e-ref)} K`,"vs 10 ms at 9.2 mW, same assumptions"),
+    card(`${fmt(pb,1)} mW`,`matched peak (${where}) at this width; ${fmt(pbl,1)}–${fmt(pbh,1)} mW over scenarios`),
+    card(me.status==="ok"?`${fmt(me.P,1)} mW`:`> ${PDOM} mW`,`matched exposure at Ea ${S.ea.toFixed(1)} eV, ${S.obs==="mean"?"area-averaged local rate":"hole-centre rate"} (hypothesis)`),
+    card(`${fmt(S.P*S.w*1e3,2)} µJ`,`nominal incident pulse energy (10 ms at 9.2 mW = 92 µJ)`)].join("");
+  const W=warnings();
+  $("warn").innerHTML=W.map(s=>`<div class="warn">${s}</div>`).join("");
+  $("eav").textContent=`${S.ea.toFixed(1)} eV. At 9.2 mW, a ${wtxt(S.w)} pulse gives ${sameExp.toExponential(1)} × the exposure of 10 ms at 9.2 mW.`;
+  $("armsh").textContent=`Proposed experiment on fresh ${subName()} areas`;
+  $("armsp").textContent=`Five pulses per arm, each arm on its own fresh area, arm order randomized, same delay, imaging dose and analysis; replicate areas if possible. Predefine the structural observable and corroborate with SAED. Powers are model outputs, not instrument settings: confirm limits with the instrument owner first.${S.sub==="graphene"?" This plan was designed for MoSe₂; on graphene treat it as exploratory.":""}`;
+  const arms=armList();
+  $("arms").innerHTML=arms.map(a=>{const ok=Number.isFinite(a.P);const [l2,h2]=ok?envelope(a.P,a.w):[NaN,NaN];const fz=ok?feasible(a.P):null;
+    return `<tr><td><b>${a.id}</b></td><td>${a.P===0?"laser off":`${wtxt(a.w)} at ${ok?fmt(a.P,1)+" mW":`no solution ≤ ${PDOM} mW`}`}${fz===false?" (above confirmed max)":""}</td><td>${ok?(a.P===0?"298 K (no laser heating)":`${fmt(T0+endRise(h,a.P,a.w))} K (${fmt(T0+l2)}–${fmt(T0+h2)})`):"–"}</td><td>${a.txt}</td></tr>`;}).join("");
+  $("outh").textContent=`Observed at ${wtxt(S.w)}, compared with R`;
+  $("out").innerHTML=outcomes().map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join("");
+  $("nl").innerHTML=nlTable();
+  $("plan").value=planText(arms,W);
+  drawMap();drawTrace();
+}
+function planText(arms,W){
+  const h=hNom(),T0=D.T0;
+  return [`# Pulse-width test on WSe2/${S.sub} (TEM pulse designer ${D.version})`,"",
+  `- Substrate: ${S.sub}${S.sub==="graphene"?" (plan designed for MoSe2; exploratory here)":""}`,
+  `- Test width: ${wtxt(S.w)}; reference: 10 ms at 9.2 mW`,
+  `- Reported temperature: ${S.obs==="mean"?"hole area-average":"hole centre"}, end of pulse, start 298 K; linear model, fixed properties, nominal calibration`,
+  `- Exposure definition: ${S.obs==="mean"?"area-averaged local Arrhenius rate":"Arrhenius rate at the hole centre"}, Ea = ${S.ea.toFixed(1)} eV (HYPOTHESIS, not measured)`,
+  `- Instrument max power: ${Number.isFinite(S.pmax)?S.pmax+" mW (as entered; confirm with the instrument owner)":"NOT ENTERED: feasibility not checked"}`,"",
+  "| Arm | Pulse | Power (mW) | Predicted end-of-pulse T (K) | Scenario range (K) | Feasible under max |","|---|---|---|---|---|---|",
+  ...arms.map(a=>{const ok=Number.isFinite(a.P),r=ok?envelope(a.P,a.w):[NaN,NaN],fz=ok?feasible(a.P):null;
+    return `| ${a.id} | ${a.P===0?"laser off":wtxt(a.w)} | ${ok?fmt(a.P,1):`none ≤ ${PDOM}`} | ${ok?fmt(T0+endRise(h,a.P,a.w)):"–"} | ${ok?fmt(T0+r[0])+"–"+fmt(T0+r[1]):"–"} | ${fz===null?(ok?"not checked":"–"):(fz?"yes":"NO")} |`;}),"",
+  ...(discrim()?[]:[`Note: at ${wtxt(S.w)} the A/B/C discrimination plan is not defined (it needs a width below about 3.3 ms); only R and D0 are listed.`,""]),
+  ...(W.length?["Flags:",...W.map(s=>"- "+s),""]:[]),
+  "Protocol: 5 pulses per arm, each arm on a fresh area, arm order randomized, replicate areas if possible; same delay, imaging dose and analysis. D0 is a laser-off, matched electron-dose control. Predefine the structural observable; corroborate with SAED.","",
+  "Interpretation (conditional): structural outcomes support or weaken a hypothesis about what controls the change (peak temperature vs time at temperature); a matched outcome is not proof of mechanism, and a single FFT proxy cannot identify a unique mechanism.",
+  "Thermal test (separate): time-gated EELS temperature at the end of the pulse at several widths, with the observable (centre or average) stated. Predicted fraction of the CW rise: 0.54-0.60 at 300 us, 0.88-0.92 at 10 ms (linear model). A result outside this range rejects the predicted response under the tested conditions; several mechanisms or wrong parameters could explain it.","",
+  "Evidence: CALIBRATED to the published CW slope (17 K/mW, 77 K mount; only delivered power x absorptance is identifiable); normalized response DERIVED for fixed properties and beam profile; temperatures PREDICTED; a temperature-dependent SiN scenario lowers the absolute rises by roughly 34-41 %; no time-resolved thermometry exists for this specimen. Model guidance only, not operating permission."].join("\n");
+}
+function setSeg(id,k){$(id).addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;S[k]=b.dataset.v;for(const x of $(id).querySelectorAll("button"))x.setAttribute("aria-pressed",x===b);update();});}
+setSeg("sub","sub");setSeg("obs","obs");
+const clamp=(v,a,b)=>Math.min(b,Math.max(a,v));
+$("w").addEventListener("input",e=>{S.w=Math.pow(10,+e.target.value);$("wn").value=+(S.w*1e6).toPrecision(4);update();});
+$("wn").addEventListener("change",e=>{const v=clamp(+e.target.value||300,10,1e5);e.target.value=v;S.w=v*1e-6;$("w").value=Math.log10(S.w);update();});
+$("p").addEventListener("input",e=>{S.P=+e.target.value;$("pn").value=S.P;update();});
+$("pn").addEventListener("change",e=>{S.P=clamp(+e.target.value||0,0,PDOM);e.target.value=S.P;$("p").value=S.P;update();});
+$("ea").addEventListener("input",e=>{S.ea=+e.target.value;update();});
+$("pmax").addEventListener("change",e=>{const v=parseFloat(e.target.value);S.pmax=Number.isFinite(v)&&v>0?v:NaN;update();});
+$("map").addEventListener("click",e=>{const r=e.target.getBoundingClientRect(),L=48,R=12,T=12,B=36,pw=r.width-L-R,ph=r.width*0.5-T-B;
+  const fx=(e.clientX-r.left-L)/pw,fy=(e.clientY-r.top-T)/ph;if(fx<0||fx>1||fy<0||fy>1)return;
+  S.w=Math.pow(10,LW[0]+fx*(LW[1]-LW[0]));S.P=+(PM[1]-fy*(PM[1]-PM[0])).toFixed(1);$("w").value=Math.log10(S.w);$("wn").value=+(S.w*1e6).toPrecision(4);$("p").value=S.P;$("pn").value=S.P;update();});
+$("copy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("plan").value);$("copied").textContent="Copied.";}catch(err){$("plan").select();$("copied").textContent="Text selected: press Ctrl/Cmd+C.";}});
+$("ev").innerHTML=["CW calibration: Liu et al., ACS Nano 2021, Note S1 / Fig. S10 (≈17 K/mW, bare suspended MoSe₂, 77 K mount). Only the product of delivered power and absorptance is identifiable; a specimen-plane power reading alone would not fix absorptance.",
+ "Geometry and beam: Waviks starter metadata (200 nm holey SiNₓ, 2.5 µm holes on 4.5 µm pitch, 0.5 mm window, spot 5.2 × 3.7 µm). The normalized response depends on this geometry and beam profile.",
+ "Benchmark (different specimen and timescale): Castioni et al., Nano Lett. 2025, time-resolved EELS thermometry of a SiNₓ membrane (Fig. 2b). Blind, with an assumed 2 µm spot: 22–26 % RMSE. After fitting only the spot size on 0.2–1 µs, held-out 1.5–3.8 µs: 5.7 % RMSE; a single time constant fitted the same way: 19.5 %. Spot size and diffusivity are degenerate. An Al-film test (Fig. 1c) fails (13 %, cause unresolved).",
+ "Exposure matching assumes one Arrhenius process; Ea is a scenario, not a measured value.",
+ `Data: ${D.version}, exported by run_all.py from the Python solver; tests/test_designer_js.py checks this page's calculations against Python golden values.`].map(s=>`<li>${s}</li>`).join("");
+new ResizeObserver(()=>{drawMap();drawTrace();}).observe($("map"));
+update();
+}
+</script>
+</body>
+</html>

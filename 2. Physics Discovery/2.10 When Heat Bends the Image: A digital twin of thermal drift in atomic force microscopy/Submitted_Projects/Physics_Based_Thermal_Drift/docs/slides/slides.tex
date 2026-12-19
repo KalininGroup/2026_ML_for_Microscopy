@@ -1,0 +1,135 @@
+\documentclass[aspectratio=169,10pt]{beamer}
+\usetheme[progressbar=frametitle]{metropolis}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\graphicspath{{../../figures/}}
+\setbeamerfont{caption}{size=\scriptsize}
+\newcommand{\fig}[2][]{\includegraphics[#1]{#2}}
+
+\title{When Heat Bends the Image}
+\subtitle{A calibrated, uncertainty-aware digital twin of thermal drift in AFM}
+\author{afm-thermal-drift-twin \textbar{} Microscopy Hackathon 3, challenge 2.10}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{frame}{The problem}
+\begin{columns}
+\column{0.55\textwidth}
+\fig[width=\linewidth]{fig03_reference_vs_distorted_A.png}
+\column{0.43\textwidth}
+\small
+\begin{itemize}
+\item Heating the stage warms the holder, scanner, frame and head \alert{at different rates}.
+\item The relative tip–sample motion keeps going \alert{after} the stage plateau.
+\item Pixels are taken at different times, so drift bends features \alert{within} one scan; Z drift adds ramps.
+\item Goal: connect the heating programme to X/Y/Z drift, sensors and images, then use it.
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Two models on purpose: a synthetic instrument and an identified twin}
+\begin{columns}
+\column{0.5\textwidth}
+\fig[width=\linewidth]{fig01_twin_states_sensors_drift_A.png}
+\column{0.48\textwidth}
+\scriptsize
+\textbf{Ground truth} (stands in for the microscope):
+\begin{itemize}
+\item 5-node RC network: stage, holder, scanner, frame, head
+\item saturating PI heater; losses $\propto(1+\beta T)$, so heating and cooling are asymmetric
+\item 4 holder sensors (lag, bias, noise, 0.01\,K quantisation) and cantilever $\Delta f_0$
+\item drift: expansion, gradient bending, \alert{clamp backlash}, creep, OU noise
+\end{itemize}
+\textbf{Identified twin} (sees only sensors and images):
+\[ d_k(t)=\sum_{m=1}^{3} A_{km}\,\mathrm{LP}_{\tau_m}[u](t) + v_k t + c_k \]
+Interpretable: $\tau_m$ in s, $A_{km}$ in nm/K, $v_k$ in nm/min.
+\end{columns}
+\end{frame}
+
+\begin{frame}{Minimum demonstration: programmes, rates, holds, cycles}
+\begin{columns}
+\column{0.5\textwidth}
+\fig[width=\linewidth]{fig04_programmes_drift.png}
+\column{0.5\textwidth}
+\fig[width=\linewidth]{fig05_heating_rate_sweep.png}\\[2mm]
+\fig[width=\linewidth]{fig07_repeated_cycles.png}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Calibration from one programme: time-stamped markers}
+\small
+\begin{columns}
+\column{0.5\textwidth}
+\begin{itemize}
+\item Frame registration (phase correlation) fails when the drift velocity changes within a frame. Its errors \alert{accumulate} (5--60\,nm).
+\item Instead, each particle centroid is an observation of the drift at the \alert{exact time} the tip crossed it: 1173 observations, 0.64\,nm RMS.
+\item Variable-projection least squares, then \textbf{emcee} with the linear coefficients marginalised analytically.
+\item Order and input chosen by BIC on A, \alert{among identifiable models only}.
+\end{itemize}
+\column{0.48\textwidth}
+\fig[width=\linewidth]{fig10_posterior_taus.png}\\
+\fig[width=\linewidth]{fig11_sensor_placement.png}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Validation on held-out programmes (never used for fitting)}
+\centering
+\fig[height=0.78\textheight]{fig08_validation_heldout.png}\\
+\scriptsize Drift of hundreds of nm to 1.5\,\textmu m predicted with RMSE of \textbf{2--6\,nm}. The programme-only twin is 2--5$\times$ worse, so the sensors matter.
+\end{frame}
+
+\begin{frame}{Image correction, per pixel and in real time}
+\centering
+\fig[width=0.95\textwidth]{fig12_correction_example_D_heating.png}\\
+\scriptsize Programme D (10\,K/min, heater saturates). Within-frame distortion: none 48\,nm, classical 16\,nm, twin \textbf{2\,nm}. Absolute position: classical 51\,nm, twin+markers \textbf{3\,nm}.
+\end{frame}
+
+\begin{frame}{Prospective scanning and forecasting}
+\begin{columns}
+\column{0.5\textwidth}
+\fig[width=\linewidth]{fig17_prospective_scan.png}
+\column{0.5\textwidth}
+\fig[width=\linewidth]{fig14_forecast_horizons.png}\\
+\scriptsize Prospective scanning on D: region offset up to 500\,nm $\to$ $\le$13\,nm; in-frame distortion 7.4 $\to$ 0.7\,nm, with no resampling. Forecast 20\,min ahead: twin $\approx$12\,nm lateral, persistence and linear extrapolation 200--370\,nm.
+\end{columns}
+\end{frame}
+
+\begin{frame}{Extra 1: should a Claude agent decide when to scan?}
+\centering
+\fig[width=0.92\textwidth]{fig15_agent_vs_rules.png}\\
+\scriptsize Goal: 4 sharp frames during the hold, with a tip budget and a time cost. On 6 paired held-out episodes (B, E): \textbf{Claude 2.70--2.71}, best rule (twin MPC, margin tuned on A) 2.48, fixed wait 1.33, oracle 3.15. On D nothing gets a sharp frame. Small $n$; 18 episodes cost about US\$0.70.
+\end{frame}
+
+\begin{frame}{Extra 2: design the heating programme instead of waiting}
+\centering
+\fig[width=0.92\textwidth]{fig16_inverse_design.png}\\
+\scriptsize The twin predicts the true time-to-quiet within $\sim$1\,min and ranks programmes correctly. Best twin design (32\,K/min, +12\,K for 4\,min): \textbf{7.2\,min} on the ground truth, against 9.3\,min for the best plain ramp and 15.1\,min at 4\,K/min. Caveat: a brief 12\,K overshoot of the sample.
+\end{frame}
+
+\begin{frame}{What did not work (reported honestly)}
+\small
+\begin{itemize}
+\item \textbf{Bayesian bands are overconfident}: with i.i.d.\ noise and an unmodelled hysteresis, parametric 90\% bands cover only $\sim$10\%. A moving-block bootstrap over frames plus residual $\sigma$ restores near-nominal coverage: 73--99\% (mostly 87--98\%), half-width $\approx$6\,nm.
+\item \textbf{Kalman filter on registered offsets makes it worse} (D: 3.9 $\to$ 49\,nm): it inherits the accumulated registration bias. Assimilating marker increments instead gives 3\,nm.
+\item \textbf{BIC prefers degenerate models} (duplicate $\tau$, $\tau$ at the bound). Unrestricted, the setpoint model reaches 186\,nm error on a held-out cycle.
+\item \textbf{Self-consistent re-registration} (correct, then re-register) degraded X/Y.
+\item \textbf{A linear input model} cannot follow passive cooling; it needed a cooling-rate limit.
+\item \textbf{A bug found in Claude's transcripts}: our input forecast relaxed to the model's steady state, so the sensor bias looked like a transient right after ``now''. The MPC never scanned (0.22); carrying the offset forward gave 1.35.
+\item The twin is linear: clamp backlash (12\,nm) and $T$-dependent gains remain in the residuals.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Take-aways}
+\begin{itemize}
+\item A \textbf{3-mode, 21-parameter} twin calibrated on \textbf{one} programme generalises to new rates, holds, repeated cycles and heater saturation.
+\item The bottleneck is the \alert{quality of the observations}, not the model structure. With oracle observations the error is 2--4\,nm.
+\item Uses: real-time correction, prospective scanning, forecasting, scheduling and programme design.
+\item Next: GP discrepancy term, multi-sensor input, a real heated-stage dataset.
+\end{itemize}
+\vfill
+\centering\small Code, figures and docs: \texttt{github.com/Jesus-OP/afm-thermal-drift-twin}
+\end{frame}
+
+\end{document}

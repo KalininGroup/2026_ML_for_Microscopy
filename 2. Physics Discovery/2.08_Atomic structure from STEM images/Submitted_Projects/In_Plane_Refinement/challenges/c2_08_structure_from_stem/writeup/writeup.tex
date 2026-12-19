@@ -1,0 +1,86 @@
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=1.7cm,top=1.5cm,bottom=1.1cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,graphicx,booktabs,xcolor,enumitem,caption}
+\usepackage[hidelinks]{hyperref}
+\definecolor{accent}{HTML}{A31515}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\setlist{nosep,leftmargin=1.2em}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\section}[1]{\par\medskip{\large\bfseries\color{accent}#1}\par\smallskip}
+\newcommand{\todo}[1]{\colorbox{yellow}{\textbf{#1}}}
+\pagestyle{plain}
+\begin{document}
+{\LARGE\bfseries In-plane refinement of known crystal types from one STEM image and the formula}\par\smallskip
+{\small Challenge 2.8 (K.~Choudhary, Johns Hopkins University) \quad Team: UCMerced-Team \quad Code: \href{https://github.com/teolima99/UCMerced-Team-microscopy-hackathon-3/tree/main/challenges/c2_08_structure_from_stem}{GitHub folder}}\par
+\medskip
+\textbf{In one sentence:} from one simulated STEM image and the chemical formula (an input), we pick a known crystal type and fit its cell and in-plane positions to the image; the heights come from known crystals. On the official test set 348 of 352 structures match. The mean position error is 0.063\,\AA{} with the leaderboard's matching rules and 0.070\,\AA{} when our own cell size counts too (on the 343 crystals where this can be done; target: below 0.1\,\AA).
+
+\section{The problem}
+A scanning transmission electron microscope (STEM) image shows where the atoms are in the plane. A simulation needs the complete crystal: the cell (the repeating unit), the elements and three coordinates per atom. Today an expert builds it by hand. The challenge asks for the cell side $a$ within 0.3\,\AA{} and atom positions within 0.1\,\AA{} (RMSD, the typical distance between predicted and true atoms). There is no instrument here: the organisers provide simulated images of 2D crystals from the C2DB database, 3155 for training and 352 for the test. C2DB crystals are computed, not measured: most of them have never been made. The example in Figure~1, GaS, is a layered material that exists.
+
+\section{What we did}
+\begin{enumerate}
+\item \textbf{Lattice.} The shifts that leave the image unchanged give the cell, without any chemistry.
+\item \textbf{Arrangement.} Training crystals with the same stoichiometry (the type of formula, for example AB$_2$) are the candidates, with the elements of our formula on their sites. Each is turned into an image and compared with the real one.
+\item \textbf{Refinement.} Cell and positions in the plane are fitted to the image.
+\item \textbf{Choice.} A small learned model picks among the fitted candidates, from image misfit and chemical similarity.
+\item \textbf{Heights.} All training crystals that look the same from above propose heights, from their bond lengths scaled by atomic size. A learned model weighs the proposals.
+\item \textbf{Empty space.} The cell height includes vacuum above the layer. It is learned too.
+\end{enumerate}
+To simulate an image we need to know how brightness grows with the atomic number $Z$. Our fit to the training images gives $Z^{1.91}$, with a probe (the shape of the electron beam spot) made of two Gaussians. This is an effective value, not the law behind the images: the public code of the generator uses $Z^{1.7}$ and a probe made of a Gaussian plus a Lorentzian. The other probe shape may explain the difference; we have not proved it. On real single layers no single exponent fits: it is 1.7--1.9 from graphene to MoS$_2$ and 1.3 from MoS$_2$ to WS$_2$ (Yamashita 2018). A real microscope needs its own calibration. We chose physics plus small models, not a large neural network, because the image can then be simulated and compared.
+
+\section{Results}
+Official test set, 352 crystals. ``Matched'': pymatgen's structure matcher, with the leaderboard's tolerances, recognises the same structure. RMSD counts matched structures only. Low is good for errors. The leaderboard unit divides the error by the size of the cell per atom.
+
+\begin{center}\footnotesize\setlength{\tabcolsep}{5pt}\vspace{-4pt}
+\begin{tabular}{lcccc}
+\toprule
+ & Mean error on $a$ & Matched & RMSD, mean / median & RMSD, leaderboard unit\\
+\midrule
+\textbf{Ours} & \textbf{0.025\,\AA} & \textbf{98.9\,\%} & \textbf{0.063 / 0.031\,\AA} & \textbf{0.016}\\
+No image: closest known crystal, scaled & 0.343\,\AA & 67.6\,\% & 0.420 / 0.249\,\AA & 0.103\\
+Ours, formula never seen in training (157) & 0.022\,\AA & 99.4\,\% & & 0.019\\
+Ours, formula also in training (195) & 0.028\,\AA & 98.5\,\% & & 0.014\\
+\bottomrule
+\end{tabular}\vspace{-4pt}
+\end{center}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=\linewidth]{example.png}
+\caption{Left: a test image of GaS (simulated, from the organisers' dataset; GaS is a real layered material, chosen for that among crystals of median quality) and the atoms we find. Right: share of test crystals with an error below a given value; 309 of 352 (88\,\%) are below 0.1\,\AA. Images and true structures: K.~Choudhary's dataset, from C2DB.}
+\end{figure}
+
+\textbf{Our scoring and the leaderboard's.} We ask for the right element on each site. The leaderboard's program calls a looser function that lets elements trade places. On our file it counts the same 348 crystals and gives 0.0161 instead of 0.0162.
+
+\textbf{What both leave out.} The matcher compares positions as fractions of one common cell, so a wrong cell size costs nothing; switching off its volume scaling changes no error by more than 0.0003\,\AA{} (and loses 2 matches). We therefore also laid each of our cells on the true one, each with its own size (343 crystals whose two cells hold the same atoms): the mean error is 0.070\,\AA{} instead of 0.062\,\AA{}, the median stays 0.031\,\AA{}, and 290 instead of 305 are below 0.1\,\AA. Most of the difference is not cell size. In 10 crystals with a rectangular cell our atoms fit only if the two sides, 11--24\,\% different, are exchanged. The matcher allows that; the real error is 0.14--0.27\,\AA. In the one we looked at (Cl$_2$Os$_2$S$_2$) the raised and lowered atoms alternate along the wrong side, which an image from above does not show.
+
+\textbf{What it means physically.} The positions in the plane are measured from the image. The heights are chemistry learned from known crystals: an assumption, not something the image shows.
+
+\section{Why we believe it}
+\begin{itemize}
+\item 350 training crystals were held out and never used as references. They give the same quality as the test set: RMSD 0.060\,\AA, 98.9\,\% matched.
+\item Formulas that never occur in training do about as well as the others, so the result is not a memory of the formula.
+\item The answers were scored again from the final files, with the leaderboard's matching settings.
+\item One full run in the container, from empty outputs, gives the same quality but not the same files: 347 matched, RMSD 0.0626 / 0.0311\,\AA, 308 below 0.1\,\AA, 0.0282\,\AA{} on $a$. The cause is the small model of step 4: for close calls its choice depends on the order in which parallel processes finish. So the last digit is partly chance; on $a$ expect 0.025--0.028\,\AA. We hand in the files of the first run.
+\end{itemize}
+One caution: an earlier version of the method had already been run on the test set (RMSD 0.126\,\AA, 346 matched). The final version was chosen on the held-out training crystals, and the earlier test errors were not used; still, this is the second look at the test set.
+
+\section{Limits and open questions}
+\begin{itemize}
+\item \textbf{A new arrangement cannot be found.} The method starts from known crystals. This matters most for a real discovery, and this dataset hardly tests it: 348 of the 352 test crystals have their arrangement, with the same or other elements, in the training data. Of the 4 others 3 match, with a mean error of 0.44\,\AA.
+\item \textbf{Open question: where would it fail to infer the heights of the atoms from known crystals?} An image from above does not show them. Not checked.
+\item \textbf{The formula is an input.} The dataset gives it; this is not an image-only method.
+\item \textbf{Part of the gain is not physics.} The height of the empty space is a convention of the database. Learning it lowered the validation error from 0.088 to 0.077\,\AA. An unknown crystal has no such convention.
+\item \textbf{The leaderboard unit flatters everyone:} it includes the vacuum in the cell size. We therefore quote \AA{} as well.
+\item \textbf{The mean hides failures.} Four structures do not match at all (ScS$_2$, ScTe$_2$, PbO, ReCu$_2$F$_6$). The worst matched ones are off by 0.7--0.8\,\AA{} (GeCl$_2$ 0.82, SiS, OsF, ReAu$_2$F$_6$). One answer is physically impossible: in SiS we put Si and S 0.86\,\AA{} apart, while the true crystal has no two atoms closer than 2.3\,\AA. Nothing in the method forbids this.
+\item \textbf{Five crystals got no answer from the image.} For them we submit the closest known crystal.
+\item \textbf{Simulated images only.} No drift, contamination, tilt or defects. Nothing was tried on a real image.
+\item The two leaderboard files are ready but not submitted. The challenge author's own method, MicroscopyGPT, reports no mean test error, so we do not claim to beat it.
+\end{itemize}
+
+\section{Sources and credits}
+{\footnotesize Challenge and \href{https://huggingface.co/datasets/knc6/microscopygpt-c2db-stem}{dataset}: K.~Choudhary; his method: \href{https://doi.org/10.1021/acs.jpclett.5c01257}{MicroscopyGPT, 2025}. \href{https://github.com/atomgptlab/atomgpt/blob/main/atomgpt/inverse_models/vision_dataset.py}{Image generator code}. \href{https://github.com/usnistgov/jarvis_leaderboard/blob/main/jarvis_leaderboard/rebuild.py}{Leaderboard scoring program}. \href{https://arxiv.org/abs/2505.12650}{AutoMat, Yang et al.\ 2025} already uses the idea ``known crystal as template, then refine''; we keep many candidates and let the simulated image decide. \href{https://doi.org/10.1038/s41598-018-30941-5}{Yamashita 2018}. Crystals: C2DB database. Matching: pymatgen. Element data: jarvis-tools. Run: Docker file, \texttt{environment.yml} and \texttt{run.sh}; 51 minutes with 8 processes.}
+ {\scriptsize\textit{Use of AI:} the code, the analyses and this text were written with an AI coding assistant (Claude Opus 5.5, Anthropic), directed by the team; the team set the goals, reviewed the results and approved this write-up.}
+\end{document}

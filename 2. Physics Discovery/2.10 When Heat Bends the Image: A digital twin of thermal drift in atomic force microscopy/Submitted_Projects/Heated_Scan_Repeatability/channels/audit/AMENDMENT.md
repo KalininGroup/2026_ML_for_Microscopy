@@ -1,0 +1,1 @@
+The signed audit reached the input checksum stage and stopped prior to scoring because a JSON-lines reader was missing. The corrected checker adds the missing parser only and reduces the remaining process budget to 15 CPU seconds. No measurement, model, score criterion or signed study material changed. The original code, source hashes and log are saved in first_check.
