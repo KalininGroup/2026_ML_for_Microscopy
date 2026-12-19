@@ -1,0 +1,39 @@
+# Instrument profile for the EDMORE SEM twin server (option A of the challenge).
+# Real-tool limits from gemini500_real.yaml (probe current at most 8.67 nA at 15 kV, 5.06 nA at 5 kV), plus:
+#  (a) column alignments measured from image shifts (sem_s1/align.py): objective aperture from the
+#      coarse focus pair, stigmator centring from one frame after the stigmator move
+#  (b) focus and astigmatism from log power ratios of frames at known WD offsets with a Gaussian probe
+#      (sem_s1/focus_a.py), the blur model of the EDMORE twin
+#  (c) the convergence semi-angle from a table alpha(probe current), calibrated from images
+#      (python -m sem_s1.calibrate_edmore); the controller reads only AP_IPROBE
+# Constants measured or chosen on option A seeds 0-39 (alignment: 7, 8; alpha table: 0-3);
+# development comparisons on seeds 100-679; seeds 680-999 were kept for the final test.
+name: GeminiSEM 500 (EDMORE twin server)
+extends: gemini500_real.yaml
+
+# (a) alignment constants from sem_s1.align.calibrate on twin seeds 7, 8 (15 kV) and 7 (5 kV)
+align_aperture: true
+align_stig_centre: true
+aperture_shift_m_per_m_per_pct: [[-4.727e-4, 2.998e-4], [-1.410e-4, -2.762e-4]]
+stig_centring_m_per_pct2: [1.475e-9, -1.474e-9]
+stig_centre_min_step_pct: 0.1
+max_align_step_pct: 30.0
+
+# (b) Gaussian focus measurement: the coarse step uses the task's coarse offsets and pixel plus the
+# start WD; then one fine triple; then stigmation rounds, each re-measuring the residual.
+gaussian_focus:
+  scan_rate: 2
+  fine_offsets_um: [-3.0, 3.0, 0.0]
+  fine_pitch_nm: 8.0
+  stig_rounds:
+    - {pitch_nm: 4.0, offsets_um: [-0.9, 0.0, 0.9]}
+    - {pitch_nm: 3.0, offsets_um: [-0.6, 0.0, 0.6], max_target_nm: 2.0}   # extra round for S1-a only
+
+# (c) alpha(current), filled from calibrate_edmore (seeds 0-3, aligned column, median over seeds)
+alpha_vs_current:
+  15.0: [[2.775e-9, 5.751e-3], [4.0e-9, 6.399e-3], [6.0e-9, 6.886e-3], [8.0e-9, 7.231e-3], [11.3e-9, 7.705e-3]]
+  5.0:  [[1.70e-9, 7.069e-3], [2.8e-9, 8.134e-3], [4.0e-9, 8.675e-3], [6.0e-9, 9.329e-3], [8.0e-9, 9.836e-3], [11.3e-9, 10.512e-3]]
+# Stigmator and alignments carry over between sessions on the twin server (and on a real tool).
+# Start every solve from the nominal (zero) setting; the alignments and stigmation then measure
+# the column as it is instead of correcting on top of an unknown previous state.
+reset_on_start: [AP_STIG_X, AP_STIG_Y, AP_APERTURE_ALIGN_X, AP_APERTURE_ALIGN_Y, AP_STIG_ALIGN_X, AP_STIG_ALIGN_Y]

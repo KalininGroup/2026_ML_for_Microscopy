@@ -1,0 +1,9 @@
+# TwinLitho dose selection and virtual execution
+
+Python 3.11. Install requirements.txt in a local environment. Run sweep.py, dots.py, dot_check.py and plot.py in order. The trade directory includes precomputed results. The fixed checkpoint is from the earlier expanded training experiment. Simulator source from KenanElibol/TwinLitho revision 4c700ebe5be15c9183bb29e1906d1e61eaaa2b5f under the included LICENSE.
+
+The validation grid zeros predictions below cutoff, multiplies retained values by gain, then caps at 4. Gain here is a dose multiplier. The processes file instead records simulated exposure gain. Of 64 settings, choose the minimum mean dose retaining at least 98% of each original mean validation IoU. The two plotted frontiers consider one score at a time. The CSV Pareto flag considers both scores, mean dose and median planning time. Timing is noisy and reuses the same network call across all variants. Only compare timings within one run.
+
+Fresh evaluation uses 48 targets, seeds 1100 to 1111 in four families. Trial zero is nominal, followed by 16 shared random draws inside training ranges. These 768 pairs are not independent processes. Validation used three families and four random conditions per layout. Validation and fresh scores are not directly comparable.
+
+TwinLitho v2 uses different geometry and beam conventions. Virtual results for seed 2026 are separate from benchmark scores. All JSON and command exports are simulation only. The dots experiment searches 78 smoothed target corrections on the single SEM dots example. The winner adds 11.25 times the drift-compensated target blurred at sigma 3 pixels before rescaling and capping. dot_check.py fixes this rule for 32 further SEM dots targets. It triggers only for blank simulated outputs and constrains both planned and quantized mean dose with the default virtual settings. It evaluates a replacement plan, not a second exposure. No physical validation.

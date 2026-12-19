@@ -1,0 +1,124 @@
+{
+  "dataset_root": "data/sem_fastgym_v1",
+  "split": {"file": "configs/folds_cv5.json", "fold": 0},
+  "max_steps": 25,
+  "open_world_margin": 2,
+  "features": [{"name": "registry", "groups": ["U01"]}],
+  "spectral_fit": null,
+  "actions": {"mode": "axis", "limit": 2},
+  "reward": {
+    "step_penalty": 0.05,
+    "invalid_action_penalty": 1.0,
+    "correct_stop_reward": 10.0,
+    "wrong_stop_penalty": 8.0,
+    "wrong_stop_distance_penalty": 0.5,
+    "center_entry_bonus": 2.0,
+    "truncation_penalty": 8.0,
+    "shaping_normalize_to": 15.0,
+    "left_area_penalty": 8.0
+  },
+  "encoder": {"name": "masked_mlp", "width": 64},
+  "training": {
+    "seed": 0,
+    "device": "cpu",
+    "threads": 1,
+    "cache_size": 32768,
+    "total_timesteps": 32768,
+    "checkpoint_interval": 8192,
+    "head": [64, 32],
+    "share_encoder": true,
+    "ppo": {
+      "learning_rate": 0.0003,
+      "n_steps": 256,
+      "batch_size": 64,
+      "n_epochs": 10,
+      "gamma": 0.99,
+      "gae_lambda": 0.95,
+      "clip_range": 0.2,
+      "ent_coef": 0.05
+    }
+  },
+  "evaluation": {
+    "split": "val",
+    "seed": 0,
+    "reserve": false,
+    "starts_per_volume": 8,
+    "baselines": ["onnx_all40", "hill_climb"],
+    "trace_episodes": 2
+  },
+  "variants": {
+    "attention17": {
+      "features": [{"name": "upstream"}, {"name": "tensor"}],
+      "actions": {"mode": "factorized", "limit": 2},
+      "encoder": {"name": "past_attention", "width": 64, "heads": 2}
+    },
+    "baseline_config": {
+      "features": [{"name": "upstream", "channels": ["absolute"]}],
+      "encoder": {
+        "name": "baseline_config",
+        "mean": [3.8135947860918633, 16.52465363638723],
+        "std": [1.0099089739432956, 0.5469574739807955]
+      },
+      "actions": {"mode": "axis", "limit": 2},
+      "training": {"head": [64, 64, 32]}
+    },
+    "upstream_axis": {
+      "features": [{"name": "upstream"}],
+      "actions": {"mode": "axis", "limit": 2}
+    },
+    "u01_axis": {
+      "features": [{"name": "registry", "groups": ["U01"]}],
+      "actions": {"mode": "axis", "limit": 2}
+    },
+    "u01_u02_axis": {
+      "features": [{"name": "registry", "groups": ["U01", "U02"]}],
+      "actions": {"mode": "axis", "limit": 2}
+    },
+    "registry_features": {
+      "features": [{
+        "name": "registry",
+        "groups": [
+          "U01", "U02", "T01", "T02", "T03", "T04", "T05", "T06", "T07",
+          "F01", "F02", "F03", "F04", "F05", "F06"
+        ],
+        "scaling": "fixed",
+        "bands": [0.02, 0.06, 0.12, 0.24, 0.45],
+        "noise_multiplier": 3.0,
+        "epsilon": 1e-12
+      }]
+    },
+    "per_group_channels": {
+      "features": [{
+        "name": "registry",
+        "groups": [
+          {"name": "U01", "channels": ["absolute"]},
+          {"name": "U02", "channels": ["first"]},
+          {"name": "T01", "channels": ["previous"]},
+          {"name": "T06", "channels": ["first", "previous"]}
+        ]
+      }]
+    },
+    "upstream_joint": {
+      "features": [{"name": "upstream"}],
+      "actions": {"mode": "joint", "limit": 2}
+    },
+    "absolute_only": {
+      "features": [{
+        "name": "registry",
+        "groups": [{"name": "U01", "channels": ["absolute"]}]
+      }]
+    },
+    "relative_only": {
+      "features": [{
+        "name": "registry",
+        "groups": [{"name": "U01", "channels": ["first", "previous"]}]
+      }]
+    },
+    "spectral": {
+      "spectral_fit": {"references": ["first", "previous"], "low": 0.025, "high": 0.3}
+    },
+    "attention": {
+      "encoder": {"name": "cross_attention", "width": 64, "heads": 2}
+    }
+  }
+}

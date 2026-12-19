@@ -1,0 +1,15 @@
+Challenge 3.21 (TwinLitho) asks for a dose map that makes a virtual electron-beam process develop a target pattern. We worked on it in four stages.
+
+The baseline. The official physics solver matches exposure to 1.4 times the target. If the same solver instead optimises the developed pattern through the threshold (soft IoU, same 35 steps), held-out IoU goes from 0.32 to 0.85. The physics was fine. The loss was the limit.
+
+A learned planner. A small U-Net (118,769 parameters) is trained through a differentiable PyTorch copy of the simulator, with no labels and no solver output. It plans a dose in about 8 ms and scores 0.967 IoU on held-out layouts. Five refinement steps lift unseen bowties from 0.968 to 0.994. Every dose is scored with the original numpy simulator.
+
+A digital twin. A virtual recipe turns the dose map into beam coordinates, dwell times and a scan order. Execution leaves IoU unchanged at 0.978, and a beam-current study shows where instrument limits start to cost accuracy. Everything is virtual and no hardware commands are produced.
+
+A closed loop, because process shift is the real problem. When drift, gain or beam width differ from nominal, the target says nothing about it, so no open-loop planner can fix it, and IoU falls to about 0.22. In our loop an agent exposes the pattern on a hidden process, reads what developed, fits the twin's drift, gain and blur to every pattern measured so far (a calibration tool), and replans within six virtual exposures. With Claude as the agent (claude-sonnet-5-5, tool use), mean IoU on a shifted process we had never looked at goes from 0.13 on the first exposure to 0.965 on the last. Three repeat runs gave 0.965, 0.963 and 0.965. The first version of the loop, without calibration, reached 0.79 to 0.91.
+
+What did not work: a planner trained over a range of shifts did not help (0.214 against 0.221 for the nominal model).
+
+Limits you should know about. The loop uses up to six measurements from the process under test, so it extends the standard open-loop protocol and does not replace it. The calibration step reads the full developed pattern, which is more information than summary numbers. We built and debugged it on one shifted process and one set of layouts, so only the last shifted process (never looked at before it was run) is a clean number. On the process we debugged on, one dots layout never developed anything in six tries and the mean was 0.89. Rings are the weakest family, around 0.90 to 0.94. Learned doses are higher than the official baseline's (mean 0.5 to 0.65 against 0.33).
+
+Built with PyTorch (CPU), numpy, scipy and the Anthropic API. The upstream TwinLitho simulator by Kenan Elibol (MIT licence) is vendored unchanged. Everything runs on a CPU. Code, trained weights, seeds and every agent transcript are in the repository, and the README lists how to reproduce each number.

@@ -1,0 +1,122 @@
+\documentclass[10pt]{article}
+\usepackage{mic3}
+\usepackage{xurl}
+\sloppy
+\title{Optimising what is scored: inverse dose planning for TwinLitho (Challenge 3.21)}
+\author{Lovro Blagi\'c \quad with team anpit: Fabijan Pitlovi\'c, Frane}
+\micTask{3.21}
+\micTeam{anpit}
+\begin{document}
+\maketitle
+
+\noindent\textbf{Summary.} TwinLitho asks for a per-pixel electron dose that makes a resist develop into a target
+pattern. The Physics-35 baseline fits the \emph{exposure} with squared error; we instead optimise the
+\emph{developed} pattern that is actually scored. On the official splits this lifts mean IoU from 0.320 to
+\textbf{0.993} on held-out layouts and from 0.795 to \textbf{1.000} on unseen bowties. A physics-trained U-Net
+reaches 0.968 in 8\,ms. Under the published process shift no open-loop plan works (0.22); one calibration exposure
+followed by re-planning reaches \textbf{0.959} (baseline 0.082).
+
+\section{Problem}
+The twin convolves the dose map with a proximity kernel (a narrow beam core plus a wide halo). A pixel develops
+where its exposure reaches 1. The score is the IoU between the developed and target patterns, over three official
+splits: held-out layouts (lines, dots, rings; seeds 100--103), unseen bowties (seeds 200--207) and a shifted
+process (13\,\% lower gain, wider core, 2\,px extra drift) that the planner does not see. Doses are capped to [0,\,4].
+
+\section{Why the baseline fails}
+Physics-35 fits the exposure to 1.4 inside features and 0 outside with squared error. The score only asks
+on which side of the threshold each pixel lands, so squared error spends effort deep inside features and in the
+background. On dense layouts the halo then pushes whole regions over or under the threshold: on held-out
+layouts 4 of 12 lose contours entirely.
+
+\section{Method}
+\textbf{Ours-L.} We minimise a class-balanced logistic (softplus) loss on the soft developed pattern
+$\sigma(c\,(e-1))$, plus a $10^{-3}$ dose penalty, with L-BFGS-B. Gradients are exact, through the twin's adjoint, and
+the dose cap is a box constraint. The development contrast follows a continuation $c = 4\to8\to16\to32\to64$: the
+landscape starts smooth and ends at the hard threshold. The margin and schedule were chosen on validation seeds
+300--303 only, never on test, bowtie or shifted-process cases.
+
+\textbf{Ours-ML.} A small U-Net (inputs: target, signed distance to the edge, target density at the halo scale)
+outputs dose $=4\,\mathrm{sigmoid}(\cdot)$. It is trained \emph{without dose labels}: the same developed-pattern loss is
+evaluated through a differentiable PyTorch copy of the twin (agreement $7.6\times10^{-7}$). Training layouts are
+random generic shapes plus lines, dots and rings from seeds that exclude every evaluation and validation seed.
+It never saw a bowtie. An optional refinement runs a few Ours-L steps from its output.
+
+\textbf{Closed loop.} Under the shifted process we write one $5\times5$ calibration pattern (square widths 2--8\,px
+$\times$ doses 1.2--4.0) and observe only its developed mask. Gain, core width and integer drift are fitted by
+maximum likelihood (soft-development BCE; drift grid, then Nelder--Mead). On the published shift (true gain 0.87,
+core 1.35, drift (4,0)) the fit gives 0.882, 1.378, (4,0). Ours-L then re-plans on the fitted twin.
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/iou_bars.png}
+  \caption{Mean IoU on the three official splits (higher is better). Same twin, metrics and layouts for all methods.}
+\end{figure}
+
+\begin{table*}[!t]
+  \centering\small
+  \setlength{\tabcolsep}{5pt}\begin{tabular}{@{}lrrrrrr@{}}
+    \toprule
+    Method & Held-out IoU & Bowties IoU & Shift IoU & Edge err. & Lost contours & Time \\
+    \midrule
+    \textcolor{baseline}{Uniform dose} & 0.129 & 0.652 & 0.003 & 2.45\,nm & 6/12 & 0\,ms \\
+    \textcolor{baseline}{Physics-35 (baseline)} & 0.320 & 0.795 & 0.082 & 0.79\,nm & 4/12 & 46\,ms \\
+    \textcolor{ours}{\textbf{Ours-L}} (developed-pattern loss) & \textbf{0.993} & \textbf{1.000} & 0.220 & 0.00\,nm & 0/12 & 265\,ms \\
+    \textcolor{ours}{\textbf{Ours-ML}} (U-Net, one pass) & 0.968 & 0.996 & 0.212 & 0.02\,nm & 0/12 & \textbf{8\,ms} \\
+    \textcolor{ours}{Ours-ML + refine} & 0.992 & 1.000 & 0.216 & 0.01\,nm & 0/12 & 98\,ms \\
+    \textcolor{ours}{Ours-L robust} (generic ensemble) & 0.731 & 0.922 & 0.329 & 0.30\,nm & 0/12 & 3.2\,s \\
+    \textcolor{ours}{\textbf{Ours closed loop}} (+1 calibration exposure) & 0.989 & 1.000 & \textbf{0.959} & 0.01\,nm & 0/12 & 0.55\,s \\
+    \bottomrule
+  \end{tabular}
+  \caption{Official splits (held-out $n=12$, bowties $n=8$, shift $n=12$), notebook metrics, Apple M5 CPU, wall-clock
+  per layout. The reference notebook's ML reaches 0.0--0.15 IoU on these splits. The closed loop uses one extra
+  exposure and is a different protocol from the open-loop rows.}
+\end{table*}
+
+\section{Results}
+Optimising the scored quantity removes the baseline's failure mode: no contour is lost on any split, lines and
+bowties are pixel-perfect (bowties 7/8 perfect with Ours-L, 8/8 with the closed loop). The U-Net matches the
+optimiser to within 0.025 IoU at 30$\times$ lower cost and generalises to the unseen bowtie family (0.996).
+Mean dose rises from 0.33 to 0.52: correcting the halo costs exposure.
+
+\begin{figure}[!htb]
+  \centering
+  \includegraphics[width=\columnwidth]{figures/failure_shift.png}
+  \caption{Process shift. A plan that is perfect on the nominal twin misses every ring after the 4\,px drift and
+  13\,\% gain loss; re-planning on the twin fitted from one calibration exposure recovers it.}
+\end{figure}
+
+\section{Limits}
+\begin{itemize}
+  \item \textbf{The shift must be measured.} Open-loop plans drop to 0.22 under the shifted process; robust
+  optimisation over a generic uncertainty set reaches only 0.33 and costs 0.26 IoU on the nominal process.
+  The 0.959 needs one extra exposure.
+  \item \textbf{Remaining error} is in rings and dots: nominal rings 0.988 and dots 0.992 (Ours-L); under the
+  shift, closed-loop dots 0.931 and rings 0.945, single-pixel errors at edges where the fitted core (1.378)
+  differs from the truth (1.35).
+  \item \textbf{Twin only.} All numbers are on the organizer twin; no real exposure was made.
+\end{itemize}
+
+\section{v2.0 extension}
+Plans made on the v2 model (PMMA/Si, 30\,keV, 2\,nm probe) were exported as virtual dwell-time recipes and
+re-simulated: IoU 0.998 / 0.958 / 1.000 on bowtie / rings / lines versus 0.756 / 0.497 / 0.000 for the v2 physics
+inverse. The recipe model ignores beam settling and charging.
+
+\section{Reproduction}
+{\small Code: \url{https://github.com/pitfa19/mic-hackathon-3/tree/497e08262e59d59a609122646d6e156bd35f8913/tasks/3.21/solutions/lovro}.
+Python 3.13, numpy, scipy, PyTorch 2 (CPU), TwinLitho. \texttt{python train\_models.py nominal} and \texttt{robust}
+($\approx$27\,min each), \texttt{python bench.py} (all splits $\to$ \texttt{results/benchmark.csv},
+\texttt{summary.json}), \texttt{python figures.py}, \texttt{python v2\_drive.py}.}
+
+\section{Disclosure and attribution}
+\begin{itemize}
+  \item \textbf{Timing:} all work was done during the hackathon, 15--18 Dec 2026; nothing predates the start.
+  \item \textbf{External:} TwinLitho organizer twin, splits and starter notebook (Physics-35 baseline, metrics);
+  numpy, scipy, PyTorch.
+  \item \textbf{AI tools:} Claude Code (Claude Opus) for coding assistance.
+\end{itemize}
+
+\small
+\nocite{mic3}
+\bibliographystyle{unsrt}
+\bibliography{refs}
+\end{document}

@@ -1,0 +1,1 @@
+Run `20261217-185553` is included. To replay other sessions, copy their folders from `runs/` in the [original snapshot](https://github.com/neogyk/lab_robotics/archive/4d4b47fb35b0b8b2f61f7017264ef8d36404af5f.zip) into this project’s `runs/` folder.

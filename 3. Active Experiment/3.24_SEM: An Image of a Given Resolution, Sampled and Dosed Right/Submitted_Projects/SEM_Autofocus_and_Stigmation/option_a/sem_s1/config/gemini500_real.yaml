@@ -1,0 +1,31 @@
+# Instrument profile: GeminiSEM 500 with real-tool limits (the transferable version).
+#
+# Differences from the twin profile (everything else is inherited):
+# - Probe current: capped at the currents measured on the real tool at its default condenser setting
+#   (EDMORE/vendor/sem-twin/instruments/geminisem_500_calibration.yaml, response.probe_current:
+#   8.67 nA at 15 kV, 5.06 nA at 5 kV). That file has no current-versus-condenser table, so currents
+#   above these were never shown on the real tool, and the profile does not use them.
+# - Convergence angle, stigmator matrix and focus shift: measured from images with
+#   `python -m sem_s1.calibrate --kv 15` and `--kv 5` (symmetric stigmator steps, twin seed 1),
+#   not read from the twin. Twin truth for comparison: alpha 7.79 / 9.73 mrad,
+#   stigmator matrix [[-0.541, -0.763], [0.787, -0.491]].
+# - No twin-only readbacks (AP_TWIN_ALPHA, AP_TWIN_CS, AP_PROBE_SIZE).
+# Inherited from the twin profile, which takes them from the real tool's calibration:
+# scan dwell and line-overhead tables, reference field width, store sizes.
+name: GeminiSEM 500 (real-tool limits)
+extends: gemini500_twin.yaml
+
+probe_current_A:
+  min: 1.0e-9                      # below every planned current; the real minimum was not measured
+  max: {5.0: 5.06e-9, 15.0: 8.67e-9}
+check_probe_size: false            # AP_PROBE_SIZE is a twin readback; probe size is not limited here
+optics_source: table
+alpha_rad: {5.0: 9.745e-3, 15.0: 7.613e-3}
+stig_matrix_um_per_pct: [[-0.5068, -0.6942], [0.7451, -0.5088]]
+focus_shift_m:                     # [current A, best-focus WD shift m], relative to the default current
+  5.0: [[5.032e-9, 3.3e-9], [5.122e-9, 0.0], [11.07e-9, 12.5e-9]]
+  15.0: [[5.01e-9, 2.6e-9], [8.696e-9, 0.0], [11.02e-9, -23.7e-9]]
+# Iterative stigmation: the image-calibrated stigmator matrix is 4-9 % off, which leaves residual
+# astigmatism after one step when |A1| is large. Above this amplitude, one verification pair
+# after the stigmator move measures the residual and cancels it.
+stig_verify_above_um: 0.4

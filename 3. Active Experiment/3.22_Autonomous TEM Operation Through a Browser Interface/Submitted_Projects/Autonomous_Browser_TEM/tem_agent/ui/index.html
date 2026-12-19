@@ -1,0 +1,832 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TEM agent console</title>
+<style>
+:root{
+  --bg:#0d1211; --panel:#141b19; --panel-2:#1a2321; --line:#263230; --line-2:#33423f;
+  --text:#e4e8df; --muted:#8fa199; --faint:#5f706a;
+  --op:#4fd1b5; --op-bg:rgba(79,209,181,.08);
+  --ver:#e8a83d; --ver-bg:rgba(232,168,61,.08);
+  --act:#7fb2ff; --act-bg:rgba(127,178,255,.10);
+  --you:#c49bff; --you-bg:rgba(196,155,255,.10);
+  --pass:#5cc98a; --fail:#ec6a5e; --skip:#7d8a86;
+  --mono:ui-monospace,"JetBrains Mono","DejaVu Sans Mono",Menlo,monospace;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font:13.5px/1.45 var(--sans)}
+button,input,textarea{font:inherit;color:inherit}
+.app{display:grid;height:100vh;grid-template-rows:auto 1fr auto;grid-template-columns:270px minmax(380px,1fr) minmax(380px,34vw);
+  grid-template-areas:"head head head" "side op right" "logs logs logs"}
+header{grid-area:head;display:flex;align-items:center;gap:16px;padding:10px 16px;border-bottom:1px solid var(--line);background:#101615;flex-wrap:wrap}
+header h1{font-size:14px;letter-spacing:.14em;font-weight:600;margin:0;white-space:nowrap}
+header h1 span{color:var(--muted);font-weight:400;letter-spacing:.04em}
+.proto{color:var(--muted);flex:1;min-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.stats{display:flex;gap:14px;font-family:var(--mono);font-size:12px;color:var(--muted)}
+.stats b{color:var(--text);font-weight:500}
+.pill{padding:3px 10px;border-radius:99px;font-size:12px;font-weight:600;letter-spacing:.04em;border:1px solid var(--line-2);color:var(--muted)}
+.pill.running{color:var(--op);border-color:var(--op)}
+.pill.paused{color:var(--ver);border-color:var(--ver)}
+.pill.passed{color:#0d1211;background:var(--pass);border-color:var(--pass)}
+.pill.failed,.pill.stopped{color:#0d1211;background:var(--fail);border-color:var(--fail)}
+.pill.offline{color:var(--fail);border-color:var(--fail)}
+.pill.ready{color:var(--you);border-color:var(--you)}
+.pill.asking{color:#0d1211;background:var(--ver);border-color:var(--ver);animation:blink 1.2s infinite}
+
+.panel{display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line);background:var(--panel)}
+.panel>h2{margin:0;padding:9px 14px;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-weight:600;
+  border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;background:var(--panel-2)}
+.panel>h2 .dot{width:8px;height:8px;border-radius:50%}
+.panel>h2 .right{margin-left:auto;text-transform:none;letter-spacing:0;font-weight:400}
+.scroll{overflow-y:auto;min-height:0;flex:1}
+
+/* steps */
+.side{grid-area:side}
+.steps{list-style:none;margin:0;padding:8px}
+.step{display:grid;grid-template-columns:18px 1fr auto;gap:8px;align-items:start;padding:8px;border-radius:8px;cursor:pointer}
+.step:hover{background:var(--panel-2)}
+.step.current{background:var(--op-bg);outline:1px solid rgba(79,209,181,.35)}
+.step .ic{width:14px;height:14px;border-radius:50%;margin-top:2px;border:2px solid var(--line-2)}
+.step.running .ic{border-color:var(--op);border-top-color:transparent;animation:spin 1s linear infinite}
+.step.passed .ic{background:var(--pass);border-color:var(--pass)}
+.step.failed .ic{background:var(--fail);border-color:var(--fail)}
+.step.skipped .ic{background:var(--skip);border-color:var(--skip)}
+.step .t{font-weight:500}
+.step .id{font-family:var(--mono);font-size:11px;color:var(--faint)}
+.step .n{font-family:var(--mono);font-size:11px;color:var(--muted);white-space:nowrap}
+@keyframes spin{to{transform:rotate(360deg)}}
+.objective{padding:10px 14px;color:var(--muted);font-size:12.5px;border-top:1px solid var(--line)}
+.objective b{color:var(--text);font-weight:600;display:block;margin-bottom:4px;font-size:11px;letter-spacing:.14em;text-transform:uppercase}
+
+/* chats */
+.op{grid-area:op}
+.right{grid-area:right;border-right:0}
+.chat{padding:12px 14px 18px;display:flex;flex-direction:column;gap:10px}
+.msg{border:1px solid var(--line);border-radius:10px;background:var(--panel-2);padding:10px 12px;position:relative;max-width:100%}
+.msg.operator{border-left:3px solid var(--op)}
+.msg.verifier{border-left:3px solid var(--ver)}
+.msg.reporter{border-left:3px solid var(--act)}
+.msg.planner{border-left:3px solid var(--you)}
+.msg.ask{border:1px solid var(--ver);border-left:4px solid var(--ver);background:rgba(232,168,61,.10)}
+.msg.ask .who{color:var(--ver)}
+.msg.ask .q{font-weight:600;margin:2px 0 6px}
+.msg.ask .cons{margin:5px 0;padding:6px 9px;border-radius:7px;background:rgba(0,0,0,.25);border:1px dashed rgba(232,168,61,.5)}
+.msg.ask .cons b{color:var(--ver)} .msg.ask .cons .why{color:var(--muted);font-size:12.5px;margin-top:2px}
+.ask-form{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.ask-form input{flex:1;min-width:160px;padding:6px 9px;border-radius:7px;border:1px solid var(--line-2);background:var(--bg);outline:none}
+.btn.allow{background:var(--pass);color:#0d1211;border-color:var(--pass);font-weight:700}
+.btn.deny{background:var(--fail);color:#0d1211;border-color:var(--fail);font-weight:700}
+.ask-result{margin-top:7px;font-weight:700;font-size:12.5px}
+.ask-result.ok{color:var(--pass)} .ask-result.no{color:var(--fail)}
+.waiver-tag{font-size:10.5px;color:var(--ver);border:1px solid rgba(232,168,61,.6);border-radius:4px;padding:0 5px;margin-left:4px}
+.msg.you{align-self:flex-end;background:var(--you-bg);border-color:rgba(196,155,255,.35);max-width:85%}
+.msg.sys{background:transparent;border-style:dashed;color:var(--muted);font-size:12.5px}
+.msg.err{border-color:rgba(236,106,94,.5);background:rgba(236,106,94,.07)}
+.meta{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--muted);margin-bottom:6px;flex-wrap:wrap}
+.who{font-weight:700;letter-spacing:.06em;text-transform:uppercase;font-size:11px}
+.operator .who{color:var(--op)} .verifier .who{color:var(--ver)} .reporter .who{color:var(--act)} .you .who{color:var(--you)} .planner .who{color:var(--you)}
+.planlist{margin:6px 0 0;padding-left:20px} .planlist li{margin:5px 0} .planlist .ok{color:var(--muted);font-size:12.3px}
+.planlist .crit{font-size:10.5px;color:var(--fail);border:1px solid rgba(236,106,94,.5);border-radius:4px;padding:0 4px;margin-left:4px}
+.meta .ts{font-family:var(--mono);margin-left:auto}
+.thumb{float:right;width:132px;margin:0 0 6px 10px;border-radius:6px;border:1px solid var(--line-2);cursor:zoom-in;display:block}
+.sec{margin:5px 0}
+.sec>.lbl{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);font-weight:700;margin-right:6px}
+.sec .txt{white-space:pre-wrap;word-break:break-word}
+details.reason{margin:4px 0 6px;border:1px solid var(--line);border-radius:7px;background:rgba(0,0,0,.18)}
+details.reason summary{cursor:pointer;padding:5px 9px;color:var(--muted);font-size:12px;list-style:none}
+details.reason summary::before{content:"▸ ";color:var(--faint)}
+details.reason[open] summary::before{content:"▾ "}
+details.reason .txt{padding:0 10px 8px;white-space:pre-wrap;color:#c9d2cb;font-size:12.8px}
+.thinking-txt{font-style:italic;color:#aab6af}
+.action{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:7px;padding:7px 9px;border-radius:7px;background:var(--act-bg);border:1px solid rgba(127,178,255,.25)}
+.action code{font-family:var(--mono);font-size:12.5px;color:var(--act);font-weight:600}
+.action .tgt{color:var(--text)}
+.action.done{background:rgba(92,201,138,.1);border-color:rgba(92,201,138,.35)} .action.done code{color:var(--pass)}
+.action.failed{background:rgba(236,106,94,.1);border-color:rgba(236,106,94,.35)} .action.failed code{color:var(--fail)}
+.action.zoom code{color:var(--ver)}
+.result{font-family:var(--mono);font-size:12px;color:var(--muted);margin-top:5px;word-break:break-word}
+.result.bad{color:var(--fail)}
+.expect{font-size:12px;color:var(--muted);margin-top:4px}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+.chip{font-family:var(--mono);font-size:11.5px;padding:2px 7px;border-radius:5px;background:rgba(255,255,255,.05);border:1px solid var(--line);color:#cfd8d1}
+.chip i{font-style:normal;color:var(--muted)}
+.verdict{display:inline-block;font-weight:700;font-size:11px;letter-spacing:.1em;padding:2px 8px;border-radius:5px}
+.verdict.pass{background:var(--pass);color:#0d1211} .verdict.fail{background:var(--fail);color:#0d1211}
+.divider{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:12px;margin:6px 0 2px}
+.divider::before,.divider::after{content:"";flex:1;height:1px;background:var(--line)}
+.divider b{color:var(--text);font-weight:600}
+.divider.passed b{color:var(--pass)} .divider.failed b{color:var(--fail)}
+.stepcard{font-size:12.5px;color:var(--muted);border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:rgba(0,0,0,.15)}
+.stepcard b{color:var(--text)}
+.typing{display:inline-flex;gap:3px;vertical-align:middle;margin-left:4px}
+.typing i{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.4;animation:blink 1.2s infinite}
+.typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
+@keyframes blink{50%{opacity:1}}
+.raw{font-family:var(--mono);font-size:12px;white-space:pre-wrap;color:#b8c4bd;max-height:220px;overflow:auto}
+
+/* live screen */
+.screen-wrap{padding:10px;border-bottom:1px solid var(--line)}
+.screen{position:relative;border-radius:8px;overflow:hidden;border:1px solid var(--line-2);background:#000;aspect-ratio:1344/840}
+.screen img{width:100%;height:100%;display:block;object-fit:contain}
+.screen svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.screen .empty{position:absolute;inset:0;display:grid;place-content:center;color:var(--faint);font-size:12px}
+.screen-bar{display:flex;align-items:center;gap:8px;margin-top:7px;font-size:12px;color:var(--muted)}
+.screen-bar .cap{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono)}
+.zoomview{margin-top:8px;display:none}
+.zoomview img{width:100%;border-radius:6px;border:1px solid rgba(232,168,61,.5)}
+.zoomview .cap{font-size:11px;color:var(--ver);margin-bottom:3px}
+.btn{border:1px solid var(--line-2);background:var(--panel-2);border-radius:7px;padding:5px 11px;cursor:pointer}
+.btn:hover{border-color:var(--muted)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.small{padding:2px 8px;font-size:12px}
+.btn.warn{border-color:rgba(236,106,94,.6);color:#ffb3ab}
+.btn.primary{background:var(--op);color:#0d1211;border-color:var(--op);font-weight:600}
+.ver-panel{flex:1;min-height:0;display:flex;flex-direction:column;border-top:0}
+
+/* supervisor */
+.supervisor{border-top:1px solid var(--line);padding:9px 12px;display:flex;gap:8px;align-items:flex-end;background:var(--panel-2)}
+.supervisor textarea{flex:1;resize:none;min-height:36px;max-height:120px;padding:8px 10px;border-radius:8px;border:1px solid var(--line-2);background:var(--bg);outline:none}
+.supervisor textarea:focus{border-color:var(--you)}
+.supervisor.taskmode textarea{border-color:rgba(196,155,255,.55)}
+.rounds{display:none;flex-direction:column;align-items:center;font-size:10.5px;color:var(--muted);letter-spacing:.04em;white-space:nowrap}
+.supervisor.taskmode .rounds{display:flex}
+.rounds input{width:52px;padding:5px 6px;border-radius:7px;border:1px solid var(--line-2);background:var(--bg);text-align:center;outline:none}
+.round-tag{font-size:10.5px;font-weight:700;letter-spacing:.06em;color:var(--ver);border:1px solid rgba(232,168,61,.6);border-radius:5px;padding:1px 6px}
+.msg.refine{border:1px dashed rgba(232,168,61,.6);background:rgba(232,168,61,.06)}
+.msg.refine .who{color:var(--ver)}
+.msg.refine pre{white-space:pre-wrap;font:12px/1.45 var(--mono);color:#c9d2cb;margin:6px 0 0;max-height:260px;overflow:auto}
+.taskend{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.sup-hint{font-size:11px;color:var(--faint);padding:0 12px 8px;background:var(--panel-2)}
+
+/* logs */
+.logs{grid-area:logs;border-top:1px solid var(--line);background:#0a0e0d;display:flex;flex-direction:column;height:190px;min-height:34px}
+.logs.collapsed{height:34px}
+.logs h2{margin:0;padding:7px 14px;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--line)}
+.logs h2 .right{margin-left:auto;display:flex;gap:8px;text-transform:none;letter-spacing:0}
+.logs pre{margin:0;padding:8px 14px;overflow:auto;flex:1;font:12px/1.5 var(--mono);color:#b9c5be;white-space:pre-wrap}
+.logs pre .t{color:var(--faint)} .logs pre .pass{color:var(--pass)} .logs pre .fail{color:var(--fail)} .logs pre .hd{color:var(--op);font-weight:600} .logs pre .ctl{color:var(--you)}
+
+/* banner + modal */
+.banner{margin:2px 0;padding:12px 14px;border-radius:10px;font-weight:600;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.banner.passed{background:rgba(92,201,138,.12);border:1px solid var(--pass);color:var(--pass)}
+.banner.failed{background:rgba(236,106,94,.12);border:1px solid var(--fail);color:var(--fail)}
+.banner a{color:inherit}
+.md h1,.md h2,.md h3{font-size:14px;margin:12px 0 6px} .md h1{font-size:16px}
+.md ul{margin:4px 0;padding-left:20px} .md p{margin:6px 0} .md code{font-family:var(--mono);font-size:12px}
+.md table{border-collapse:collapse;font-size:12px;margin:6px 0} .md td,.md th{border:1px solid var(--line);padding:3px 6px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.8);display:grid;place-items:center;z-index:10;padding:20px}
+.modal img{max-width:96vw;max-height:90vh;border-radius:8px}
+[hidden]{display:none!important}
+
+/* sessions drawer */
+.drawer-back{position:fixed;inset:0;background:rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .2s;z-index:20}
+.drawer-back.open{opacity:1;pointer-events:auto}
+.drawer{position:fixed;top:0;left:0;bottom:0;width:min(460px,94vw);background:var(--panel);border-right:1px solid var(--line-2);
+  transform:translateX(-102%);transition:transform .25s ease;z-index:21;display:flex;flex-direction:column;box-shadow:8px 0 30px rgba(0,0,0,.45)}
+.drawer.open{transform:none}
+.drawer h2{margin:0;padding:12px 14px;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);font-weight:600;
+  border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px;background:var(--panel-2)}
+.drawer h2 .right{margin-left:auto;display:flex;gap:6px;text-transform:none;letter-spacing:0}
+.drawer .tools{padding:9px 12px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center}
+.drawer .tools input[type=search]{flex:1;padding:6px 9px;border-radius:7px;border:1px solid var(--line-2);background:var(--bg);outline:none}
+.drawer .tools label{font-size:12px;color:var(--muted);white-space:nowrap}
+.drawer .root{padding:0 14px 8px;font:11px var(--mono);color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sess-list{list-style:none;margin:0;padding:8px;overflow-y:auto;flex:1}
+.sess{border:1px solid var(--line);border-radius:9px;padding:9px 11px;margin-bottom:8px;background:var(--panel-2);cursor:pointer}
+.sess:hover{border-color:var(--muted)}
+.sess.current{outline:1px solid var(--op)}
+.sess.disabled{opacity:.6;cursor:default}
+.sess .top{display:flex;align-items:center;gap:8px}
+.sess .when{font-family:var(--mono);font-size:12.5px;font-weight:600}
+.sess .tag{font-size:10.5px;font-weight:700;letter-spacing:.08em;padding:1px 7px;border-radius:5px;border:1px solid var(--line-2);color:var(--muted)}
+.sess .tag.pass{background:var(--pass);border-color:var(--pass);color:#0d1211}
+.sess .tag.fail{background:var(--fail);border-color:var(--fail);color:#0d1211}
+.sess .tag.live{color:var(--op);border-color:var(--op)}
+.sess .name{color:var(--text);margin:4px 0 3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sess .nums{display:flex;flex-wrap:wrap;gap:4px 12px;font:11.5px var(--mono);color:var(--muted)}
+.sess .links{margin-top:6px;display:flex;flex-wrap:wrap;gap:8px;font-size:12px}
+.sess .links a{color:var(--act)}
+.sess .open-new{margin-left:auto;color:var(--muted);text-decoration:none;font-size:12px}
+.sess-empty{padding:20px;color:var(--faint);text-align:center}
+
+/* replay player */
+.replay-bar{flex-basis:100%;display:flex;align-items:center;gap:10px;padding:6px 10px;border:1px solid rgba(127,178,255,.35);
+  background:var(--act-bg);border-radius:8px;font-size:12.5px}
+.replay-bar .lbl{color:var(--act);font-weight:700;letter-spacing:.08em;font-size:11px}
+.replay-bar input[type=range]{flex:1;accent-color:var(--act)}
+.replay-bar select{background:var(--panel-2);border:1px solid var(--line-2);border-radius:6px;padding:3px 6px}
+.replay-bar .pos{font-family:var(--mono);color:var(--muted);min-width:130px;text-align:right}
+.replay-bar a{color:var(--act)}
+
+@media (max-width:1100px){
+  .app{grid-template-columns:1fr;grid-template-rows:auto auto minmax(420px,1fr) auto auto;
+    grid-template-areas:"head" "side" "op" "right" "logs";height:auto;min-height:100vh}
+  .panel{border-right:0;border-bottom:1px solid var(--line)}
+  .side .scroll{max-height:220px}
+  .op .scroll{max-height:70vh}
+  .ver-panel .scroll{max-height:50vh}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <button class="btn" id="btn-sessions" title="stored sessions: replay and analyze (S)">☰ Sessions</button>
+    <h1>TEM AGENT <span id="h1-sub">/ live console</span></h1>
+    <div class="proto" id="proto">waiting for the agent…</div>
+    <div class="stats">
+      <span>elapsed <b id="st-time">0:00</b></span>
+      <span>LM calls <b id="st-calls">0</b></span>
+      <span>cost <b id="st-cost">$0.00</b></span>
+    </div>
+    <span class="pill" id="status">connecting</span>
+    <div class="replay-bar" id="replay-bar" hidden>
+      <span class="lbl">REPLAY</span><span id="rp-name" style="font-family:var(--mono)"></span>
+      <button class="btn small" id="rp-restart" title="back to the start">⏮</button>
+      <button class="btn small" id="rp-play" title="play / pause (space)">▶ Play</button>
+      <button class="btn small" id="rp-step" title="next event (→)">⏭</button>
+      <select id="rp-speed" title="playback speed (idle gaps are capped)">
+        <option value="1">1×</option><option value="4">4×</option><option value="16" selected>16×</option><option value="64">64×</option></select>
+      <input type="range" id="rp-seek" min="0" max="0" value="0" title="seek">
+      <span class="pos" id="rp-pos">0 / 0</span>
+      <a href="/" id="rp-live" title="back to the live agent">live console ↩</a>
+    </div>
+  </header>
+
+  <section class="panel side">
+    <h2><span class="dot" style="background:var(--muted)"></span>Protocol</h2>
+    <div class="scroll">
+      <ol class="steps" id="steps"></ol>
+      <div class="objective" id="objective" hidden><b>Objective</b><span></span></div>
+    </div>
+  </section>
+
+  <section class="panel op">
+    <h2><span class="dot" style="background:var(--op)"></span>Operator · reasoning &amp; actions
+      <span class="right"><label><input type="checkbox" id="follow" checked> follow</label></span></h2>
+    <div class="scroll" id="op-scroll"><div class="chat" id="op-chat"></div></div>
+    <form class="supervisor" id="sup-form">
+      <label class="rounds" title="if the task fails: how many times the planner may refine the protocol and rerun it">refine
+        <input type="number" id="sup-rounds" min="0" max="10" value="">rounds</label>
+      <textarea id="sup-text" rows="1" placeholder="Message the operator, e.g. “the FOCUS row is further down, scroll the panel”"></textarea>
+      <button class="btn primary" type="submit" id="sup-send">Send</button>
+      <button class="btn" type="button" id="btn-pause">Pause</button>
+      <button class="btn warn" type="button" id="btn-stop">Stop</button>
+      <button class="btn" type="button" id="btn-end" title="close the microscope and end the session">End session</button>
+    </form>
+    <div class="sup-hint" id="sup-hint">Notes reach the operator before its next decision. Pause holds it between actions.</div>
+  </section>
+
+  <section class="panel right">
+    <h2><span class="dot" style="background:var(--act)"></span>Live screen
+      <span class="right"><button class="btn small" id="btn-live" hidden>follow live</button></span></h2>
+    <div class="screen-wrap">
+      <div class="screen" id="screen">
+        <img id="screen-img" alt="" hidden>
+        <svg id="screen-svg" viewBox="0 0 1344 840" preserveAspectRatio="none"></svg>
+        <div class="empty" id="screen-empty">no frame yet</div>
+      </div>
+      <div class="screen-bar"><span class="cap" id="screen-cap">—</span>
+        <button class="btn small" id="btn-full" title="open full size">enlarge</button></div>
+      <div class="zoomview" id="zoomview"><div class="cap" id="zoom-cap">operator's zoom</div><img id="zoom-img" alt=""></div>
+    </div>
+    <div class="ver-panel">
+      <h2 style="margin:0;padding:9px 14px;font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--line);background:var(--panel-2);display:flex;gap:8px;align-items:center">
+        <span class="dot" style="width:8px;height:8px;border-radius:50%;background:var(--ver)"></span>Verifier · independent checks</h2>
+      <div class="scroll" id="ver-scroll"><div class="chat" id="ver-chat"></div></div>
+    </div>
+  </section>
+
+  <section class="logs" id="logs">
+    <h2>Logs <span class="right">
+      <label style="font-size:12px"><input type="checkbox" id="log-follow" checked> autoscroll</label>
+      <button class="btn small" id="btn-logs">hide</button></span></h2>
+    <pre id="log-pre"></pre>
+  </section>
+</div>
+<div class="modal" id="modal" hidden><img id="modal-img" alt=""></div>
+<div class="drawer-back" id="drawer-back"></div>
+<aside class="drawer" id="drawer" aria-label="Stored sessions">
+  <h2>Stored sessions <span class="right"><button class="btn small" id="sess-refresh" title="refresh">↻</button>
+    <button class="btn small" id="sess-close" title="close (Esc)">✕</button></span></h2>
+  <div class="tools"><input type="search" id="sess-filter" placeholder="filter by date, protocol, task…">
+    <label><input type="checkbox" id="sess-failed"> failed only</label></div>
+  <div class="root" id="sess-root"></div>
+  <ul class="sess-list" id="sess-list"><li class="sess-empty">loading…</li></ul>
+</aside>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const fmtT = sec => { sec = Math.max(0, Math.round(sec)); return `${Math.floor(sec/60)}:${String(sec%60).padStart(2,"0")}`; };
+const REPLAY = new URLSearchParams(location.search).get("session");   // stored session shown read-only
+const BASE = REPLAY ? `/runs/${encodeURIComponent(REPLAY)}/` : "/run/";
+const frameUrl = p => p ? BASE + p.split("/").map(encodeURIComponent).join("/") : null;
+const VIEW = {w:1344, h:840};
+
+const S = { steps:{}, order:[], cur:null, t0:null, tEnd:null, readOnly:false, follow:true, pinned:false,
+            pending:{}, lastFrame:null, paused:false, done:false, stepIdx:{}, idle:false };
+
+/* ---------------- header / stats ---------------- */
+function setStatus(cls, text){ const el=$("#status"); el.className="pill "+cls; el.textContent=text; }
+setInterval(()=>{ if(S.t0) $("#st-time").textContent = fmtT(((S.tEnd ?? Date.now()/1000) - S.t0)); }, 500);
+
+/* ---------------- steps ---------------- */
+function renderSteps(){
+  $("#steps").innerHTML = S.order.map((id,i)=>{
+    const s=S.steps[id];
+    return `<li class="step ${s.status}${S.cur===id?" current":""}" data-id="${esc(id)}">
+      <span class="ic"></span><div><div class="t">${i+1}. ${esc(s.title)}</div><div class="id">${esc(id)}</div></div>
+      <span class="n">${s.actions!=null?`${s.actions}${s.max?"/"+s.max:""}`:""}</span></li>`;
+  }).join("");
+}
+$("#steps").addEventListener("click", e=>{
+  const li=e.target.closest(".step"); if(!li) return;
+  const el=document.querySelector(`#op-chat [data-step-start="${CSS.escape(li.dataset.id)}"]`);
+  if(el){ $("#follow").checked=false; el.scrollIntoView({behavior:"smooth",block:"start"}); }
+});
+
+/* ---------------- chat helpers ---------------- */
+function scrollEnd(sel, force){ const el=$(sel); if(force || $("#follow").checked) el.scrollTop=el.scrollHeight; }
+function addTo(chatSel, html, scrollSel){ const d=document.createElement("div"); d.innerHTML=html.trim(); const node=d.firstChild; $(chatSel).appendChild(node); scrollEnd(scrollSel); return node; }
+function opAdd(html){ return addTo("#op-chat", html, "#op-scroll"); }
+function verAdd(html){ return addTo("#ver-chat", html, "#ver-scroll"); }
+const tsOf = ev => { const t = ev.orig_ts ?? ev.ts; return S.t0 ? "+"+fmtT(t - S.t0) : ""; };
+
+function describeAction(a){
+  if(!a) return "";
+  const k=a.kind, rep=(a.repeat||1)>1?` ×${a.repeat}`:"";
+  if(["click","double_click","right_click"].includes(k)) return `${k} (${a.x}, ${a.y})${rep}`;
+  if(k==="drag") return `drag (${a.x}, ${a.y}) → (${a.x2}, ${a.y2})`;
+  if(k==="zoom") return `zoom (${a.x}, ${a.y})–(${a.x2}, ${a.y2})`;
+  if(k==="scroll") return `scroll (${a.x}, ${a.y}) ${a.notches>0?"+":""}${a.notches ?? ""} notches`;
+  if(k==="move") return `hover (${a.x}, ${a.y})`;
+  if(k==="key") return `key ${a.key}${rep}`;
+  if(k==="type") return `type “${a.text}”`;
+  if(k==="wait") return `wait ${a.seconds}s`;
+  return k.replace("_"," ");
+}
+function chips(obj){
+  const e=Object.entries(obj||{}); if(!e.length) return "";
+  return `<div class="chips">${e.map(([k,v])=>`<span class="chip"><i>${esc(k)}</i> ${esc(v)}</span>`).join("")}</div>`;
+}
+function thumb(frame){ const u=frameUrl(frame); return u?`<img class="thumb" loading="lazy" src="${u}" data-frame="${esc(frame)}" alt="frame">`:""; }
+
+/* Streamed DSPy output: "[[ ## field ## ]]" sections, rendered progressively. */
+const FIELD_LABEL = {reasoning:"Reasoning", observation:"Observation", plan:"Plan", readouts:"Readouts", action:"Action",
+                     evidence:"Evidence", verified:"Verified", issue:"Issue", report_markdown:"Report",
+                     reply:"Reply", objective:"Objective", steps:"Steps"};
+function renderStream(p){
+  const parts = p.text.split(/\[\[ ## (\w+) ## \]\]/);
+  let html = "";
+  if(p.thinking) html += `<details class="reason" open><summary>model thinking</summary><div class="txt thinking-txt">${esc(p.thinking)}</div></details>`;
+  if(parts.length < 2){ if(p.text.trim()) html += `<div class="raw">${esc(p.text)}</div>`; }
+  else for(let i=1;i<parts.length;i+=2){
+    const f=parts[i], body=(parts[i+1]||"").trim(); if(f==="completed") continue;
+    if(f==="reasoning") html += `<details class="reason" open><summary>reasoning</summary><div class="txt">${esc(body)}</div></details>`;
+    else if(f==="action"||f==="readouts"||f==="steps") html += `<div class="sec"><span class="lbl">${FIELD_LABEL[f]}</span><span class="raw">${esc(body)}</span></div>`;
+    else html += `<div class="sec"><span class="lbl">${esc(FIELD_LABEL[f]||f)}</span><span class="txt">${esc(body)}</span></div>`;
+  }
+  p.body.innerHTML = html || `<span style="color:var(--muted)">looking at the screen<span class="typing"><i></i><i></i><i></i></span></span>`;
+}
+
+/* ---------------- live screen ---------------- */
+function showFrame(frame, caption, fromUser){
+  if(!frame) return;
+  if(!fromUser){ S.lastFrame={frame,caption}; if(S.pinned) return; }
+  const img=$("#screen-img"); img.src=frameUrl(frame); img.hidden=false; $("#screen-empty").hidden=true;
+  $("#screen-cap").textContent = caption || frame;
+  if(!fromUser) $("#screen-svg").innerHTML="";
+}
+function drawMarker(a, cls){
+  if(!a) return; const svg=$("#screen-svg"); const col = cls==="ver" ? "#e8a83d" : "#7fb2ff";
+  let g="";
+  if(a.x!=null && a.y!=null && a.x2!=null && a.y2!=null && (a.kind==="zoom"||a.kind==="step_done"||cls==="ver")){
+    const x=Math.min(a.x,a.x2), y=Math.min(a.y,a.y2), w=Math.abs(a.x2-a.x), h=Math.abs(a.y2-a.y);
+    g+=`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="${a.kind==="zoom"?"#e8a83d":col}" stroke-width="3" stroke-dasharray="10 6"/>`;
+  } else if(a.kind==="drag"){
+    g+=`<line x1="${a.x}" y1="${a.y}" x2="${a.x2}" y2="${a.y2}" stroke="${col}" stroke-width="4"/><circle cx="${a.x2}" cy="${a.y2}" r="9" fill="${col}"/>`;
+  }
+  if(a.x!=null && a.y!=null && ["click","double_click","right_click","scroll","move","drag"].includes(a.kind)){
+    g+=`<circle cx="${a.x}" cy="${a.y}" r="18" fill="none" stroke="${col}" stroke-width="3"/>
+        <circle cx="${a.x}" cy="${a.y}" r="4" fill="${col}"/>
+        <line x1="${a.x-30}" y1="${a.y}" x2="${a.x-20}" y2="${a.y}" stroke="${col}" stroke-width="3"/>
+        <line x1="${a.x+20}" y1="${a.y}" x2="${a.x+30}" y2="${a.y}" stroke="${col}" stroke-width="3"/>
+        <line x1="${a.x}" y1="${a.y-30}" x2="${a.x}" y2="${a.y-20}" stroke="${col}" stroke-width="3"/>
+        <line x1="${a.x}" y1="${a.y+20}" x2="${a.x}" y2="${a.y+30}" stroke="${col}" stroke-width="3"/>`;
+    const lbl = describeAction(a);
+    g+=`<text x="${Math.min(a.x+24, VIEW.w-260)}" y="${Math.max(a.y-24, 26)}" fill="${col}" font-size="22" font-family="monospace" font-weight="700" paint-order="stroke" stroke="#000" stroke-width="5">${esc(lbl)}</text>`;
+  }
+  svg.innerHTML = g;
+}
+function showZoom(frame, caption){
+  if(!frame){ $("#zoomview").style.display="none"; return; }
+  $("#zoom-img").src=frameUrl(frame); $("#zoom-cap").textContent=caption||"operator's zoom"; $("#zoomview").style.display="block";
+}
+document.addEventListener("click", e=>{
+  const t=e.target.closest("img.thumb"); if(!t) return;
+  S.pinned=true; $("#btn-live").hidden=false; showFrame(t.dataset.frame, "pinned: "+t.dataset.frame, true);
+});
+$("#btn-live").onclick=()=>{ S.pinned=false; $("#btn-live").hidden=true; if(S.lastFrame) showFrame(S.lastFrame.frame, S.lastFrame.caption); };
+$("#btn-full").onclick=()=>{ const src=$("#screen-img").src; if(!src) return; $("#modal-img").src=src; $("#modal").hidden=false; };
+$("#modal").onclick=()=>{ $("#modal").hidden=true; };
+
+/* ---------------- logs ---------------- */
+function log(text, cls, ev){
+  const pre=$("#log-pre"); const t = ev ? new Date((ev.orig_ts ?? ev.ts)*1000).toLocaleTimeString() : "";
+  let c = cls||""; if(!c){ if(/VERIFY PASS|-> PASSED|OVERALL: PASSED/.test(text)) c="pass"; else if(/FAIL|error|!|abort/i.test(text)) c="fail"; else if(/^\s*== /.test(text)) c="hd"; }
+  const line=document.createElement("div"); line.innerHTML=`<span class="t">${esc(t)}</span>  <span class="${c}">${esc(text.replace(/^\n+/,""))}</span>`;
+  pre.appendChild(line); if($("#log-follow").checked) pre.scrollTop=pre.scrollHeight;
+}
+$("#btn-logs").onclick=()=>{ const l=$("#logs"); l.classList.toggle("collapsed"); $("#btn-logs").textContent=l.classList.contains("collapsed")?"show":"hide"; };
+
+/* ---------------- tiny markdown (report) ---------------- */
+function md(src){
+  const lines=esc(src).split("\n"); let out="", inList=false, inTable=false;
+  const inline=s=>s.replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/`([^`]+)`/g,"<code>$1</code>");
+  for(const raw of lines){
+    const l=raw.trimEnd();
+    if(/^\|/.test(l)){ if(/^\|[\s\-:|]+\|$/.test(l)) continue; if(!inTable){out+="<table>";inTable=true;}
+      out+="<tr>"+l.slice(1,-1).split("|").map(c=>`<td>${inline(c.trim())}</td>`).join("")+"</tr>"; continue; }
+    if(inTable){out+="</table>";inTable=false;}
+    const h=l.match(/^(#{1,3})\s+(.*)/); const li=l.match(/^\s*[-*]\s+(.*)/) || l.match(/^\s*\d+\.\s+(.*)/);
+    if(li){ if(!inList){out+="<ul>";inList=true;} out+=`<li>${inline(li[1])}</li>`; continue; }
+    if(inList){out+="</ul>";inList=false;}
+    if(h) out+=`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`; else if(l.trim()) out+=`<p>${inline(l)}</p>`;
+  }
+  if(inList) out+="</ul>"; if(inTable) out+="</table>"; return out;
+}
+
+/* ---------------- event handling ---------------- */
+function pendingCard(role, ev){
+  const chatAdd = role==="verifier" ? verAdd : opAdd;
+  const who = {operator:"Operator", verifier:"Verifier", reporter:"Reporter", planner:"Planner"}[role] || role;
+  const node = chatAdd(`<div class="msg ${role}"><div class="meta"><span class="who">${who}</span>
+     <span>${ev.step?esc(ev.step):(role==="planner"?"planning":"final report")}</span><span class="typing"><i></i><i></i><i></i></span><span class="ts">${tsOf(ev)}</span></div>
+     ${role!=="reporter"&&role!=="planner"?thumb(ev.frame):""}<div class="body"></div><div style="clear:both"></div></div>`);
+  const p = {node, body:node.querySelector(".body"), text:"", thinking:""};
+  renderStream(p); S.pending[role]=p; return p;
+}
+function finishPending(role){ const p=S.pending[role]; delete S.pending[role]; return p; }
+
+const H = {
+  run_start(ev){
+    S.t0 = S.t0 ?? (ev.orig_ts ?? ev.ts); S.done=false; S.tEnd=null; setMode("note");
+    $("#proto").textContent = ev.protocol; document.title = "TEM agent · " + ev.protocol;
+    const ob=$("#objective"); ob.hidden=false; ob.querySelector("span").textContent=ev.objective||"";
+    S.order = ev.steps.map(s=>s.id); S.steps={}; ev.steps.forEach(s=>S.steps[s.id]={title:s.title,status:"pending",actions:null});
+    renderSteps(); setStatus("running","RUNNING");
+    opAdd(`<div class="msg sys">Run started: <b>${esc(ev.protocol)}</b>${ev.run_dir?` · <span style="font-family:var(--mono)">${esc(ev.run_dir)}</span>`:""}</div>`);
+  },
+  step_start(ev){
+    if(!S.order.includes(ev.step)) S.order.push(ev.step);
+    const s=S.steps[ev.step]||(S.steps[ev.step]={title:ev.title||ev.step}); s.status="running"; s.actions=0; s.max=ev.max_actions; S.cur=ev.step; renderSteps();
+    opAdd(`<div data-step-start="${esc(ev.step)}"><div class="divider"><b>Step · ${esc(ev.title)}</b></div>
+      <div class="stepcard"><b>Instruction</b> ${esc(ev.instruction)}<br><b>Success when</b> ${esc(ev.success)}</div></div>`);
+    verAdd(`<div class="divider"><b>${esc(ev.title)}</b></div>`);
+  },
+  thinking(ev){
+    if(ev.frame) showFrame(ev.frame, `${ev.step||""} · ${ev.frame}`);
+    if(ev.role==="operator") showZoom(ev.zoom_frame, "zoom the operator asked for");
+    if(ev.role==="verifier") showZoom(ev.evidence_frame, "verifier's evidence region");
+    if(S.pending[ev.role]) S.pending[ev.role].node.remove();
+    pendingCard(ev.role, ev);
+  },
+  delta(ev){
+    const p=S.pending[ev.role]; if(!p) return;
+    if(ev.stream==="thinking") p.thinking+=ev.text; else p.text+=ev.text;
+    if(!p.raf){ p.raf=requestAnimationFrame(()=>{ p.raf=null; renderStream(p); scrollEnd(ev.role==="verifier"?"#ver-scroll":"#op-scroll"); }); }
+  },
+  action(ev){
+    const p=finishPending("operator"); const a=ev.action||{};
+    const s=S.steps[ev.step]; if(s && !["zoom","step_done","step_failed"].includes(a.kind)) { s.actions=(s.actions||0)+1; renderSteps(); }
+    const bad = /^(ERROR|REFUSED|verifier rejected|zoom error)/.test(ev.result||"");
+    const cls = a.kind==="step_done" ? (bad?"failed":"done") : a.kind==="step_failed" ? "failed" : a.kind==="zoom" ? "zoom" : "";
+    const html = `<div class="msg operator"><div class="meta"><span class="who">Operator</span><span>#${ev.n} · ${esc(ev.step)}</span><span class="ts">${tsOf(ev)}</span></div>
+      ${thumb(ev.frame)}
+      ${ev.reasoning?`<details class="reason"><summary>reasoning</summary><div class="txt">${esc(ev.reasoning)}</div></details>`:""}
+      <div class="sec"><span class="lbl">Sees</span><span class="txt">${esc(ev.observation)}</span></div>
+      <div class="sec"><span class="lbl">Plan</span><span class="txt">${esc(ev.plan)}</span></div>
+      <div style="clear:both"></div>
+      <div class="action ${cls}"><code>${esc(describeAction(a))}</code>${a.target?`<span class="tgt">→ ${esc(a.target)}</span>`:""}</div>
+      ${a.expect?`<div class="expect">expects: ${esc(a.expect)}</div>`:""}
+      <div class="result ${bad?"bad":""}">⮑ ${esc(ev.result)}</div>
+      ${chips(ev.readouts)}</div>`;
+    if(p){ const d=document.createElement("div"); d.innerHTML=html.trim(); p.node.replaceWith(d.firstChild); scrollEnd("#op-scroll"); } else opAdd(html);
+    if(!S.pinned && S.lastFrame && ev.frame===S.lastFrame.frame) drawMarker(a);
+    if(a.kind==="zoom" && ev.zoom_frame) showZoom(ev.zoom_frame, "zoom the operator asked for");
+  },
+  operator_error(ev){
+    finishPending("operator")?.node.remove();
+    opAdd(`<div class="msg err"><div class="meta"><span class="who" style="color:var(--fail)">Harness</span><span class="ts">${tsOf(ev)}</span></div>Operator answer could not be used: ${esc(ev.error)}</div>`);
+  },
+  verify(ev){
+    const p=finishPending("verifier");
+    const html=`<div class="msg verifier"><div class="meta"><span class="who">Verifier</span><span>${esc(ev.step)}</span>
+        <span class="verdict ${ev.verified?"pass":"fail"}">${ev.verified?"VERIFIED":"REJECTED"}</span><span class="ts">${tsOf(ev)}</span></div>
+      ${thumb(ev.frame)}
+      ${ev.reasoning?`<details class="reason"><summary>reasoning</summary><div class="txt">${esc(ev.reasoning)}</div></details>`:""}
+      <div class="sec"><span class="lbl">Evidence</span><span class="txt">${esc(ev.evidence)}</span></div>
+      ${ev.issue?`<div class="sec"><span class="lbl">Issue</span><span class="txt" style="color:#ffb3ab">${esc(ev.issue)}</span></div>`:""}
+      <div style="clear:both"></div>${chips(ev.readouts)}</div>`;
+    if(p){ const d=document.createElement("div"); d.innerHTML=html.trim(); p.node.replaceWith(d.firstChild); scrollEnd("#ver-scroll"); } else verAdd(html);
+  },
+  step_end(ev){
+    const s=S.steps[ev.step]; if(s){ s.status=ev.status; if(ev.actions_used!=null) s.actions=ev.actions_used; }
+    if(S.cur===ev.step) S.cur=null; renderSteps();
+    if(s) opAdd(`<div class="divider ${ev.status}"><b>${esc(s.title)} · ${esc((ev.status||"").toUpperCase())}</b>${ev.duration_s!=null?`<span>${ev.duration_s}s</span>`:""}</div>`);
+    if(ev.note && ev.status!=="passed") opAdd(`<div class="msg sys">${esc(ev.note)}</div>`);
+  },
+  lm_call(ev){ $("#st-calls").textContent=ev.calls_total ?? ev.calls; $("#st-cost").textContent="$"+Number(ev.cost_total ?? ev.total_cost_usd ?? 0).toFixed(2); },
+  log(ev){ log(ev.text, "", ev); },
+  control(ev){
+    if(ev.action==="note"||ev.action==="task") opAdd(`<div class="msg you"><div class="meta"><span class="who">You</span>${ev.action==="task"?`<span>new task</span>${ev.rounds!=null&&ev.rounds!==""?`<span class="round-tag">≤${esc(ev.rounds)} refinement rounds</span>`:""}`:""}<span class="ts">${tsOf(ev)}</span></div>${esc(ev.text)}</div>`);
+    if(ev.action==="task"){ S.idle=false; setStatus("running","PLANNING"); }
+    if(ev.action==="end"){ setStatus("stopped","ENDING…"); }
+    log(`supervisor: ${ev.action}${ev.text?" — "+ev.text:""}`, "ctl", ev);
+    if(ev.action==="pause"){ S.paused=true; setStatus("paused","PAUSING…"); $("#btn-pause").textContent="Resume"; }
+    if(ev.action==="resume"){ S.paused=false; setStatus("running","RUNNING"); $("#btn-pause").textContent="Pause"; }
+    if(ev.action==="stop"){ setStatus("stopped","STOPPING…"); }
+  },
+  status(ev){ if(ev.state==="paused") setStatus("paused","PAUSED"); else if(!S.done) setStatus("running","RUNNING"); },
+  run_end(ev){
+    S.done=true; S.tEnd=ev.orig_ts ?? ev.ts; Object.keys(S.pending).forEach(r=>finishPending(r)?.node.remove());
+    setStatus(ev.passed?"passed":"failed", ev.passed?"PASSED":"FAILED");
+    if(ev.lm_calls!=null){ $("#st-calls").textContent=ev.lm_calls; $("#st-cost").textContent="$"+Number(ev.cost_usd||0).toFixed(2); }
+    const rf=ev.report_file||"report.md", jf=ev.json_file||"run.json";
+    opAdd(`<div class="banner ${ev.passed?"passed":"failed"}">${ev.task?`Task ${ev.task}${ev.round?` · refinement ${ev.round}/${ev.rounds}`:""}`:"Run"} ${ev.passed?"PASSED":"FAILED"} · ${ev.steps_passed}/${ev.steps_total} steps verified
+      · <a href="${frameUrl(rf)}" target="_blank">${esc(rf)}</a> · <a href="${frameUrl(jf)}" target="_blank">${esc(jf)}</a></div>`);
+    if(ev.report_markdown) opAdd(`<div class="msg reporter"><div class="meta"><span class="who">Reporter</span><span>final report</span><span class="ts">${tsOf(ev)}</span></div><div class="md">${md(ev.report_markdown)}</div></div>`);
+    disableControls("run finished");
+  },
+  session_idle(ev){
+    S.idle=true; S.done=true;
+    if(S.readOnly){ opAdd(`<div class="msg sys">Agent idle: waiting for a task (${ev.tasks_done??0} done so far).</div>`); return; }
+    setStatus("ready","READY FOR A TASK"); setMode("task");
+    if(ev.refine_rounds!=null && $("#sup-rounds").value==="") $("#sup-rounds").value=ev.refine_rounds;
+    opAdd(`<div class="msg sys">The microscope is still open. Type a new task below, e.g. “set the magnification to 300 kx and focus to −40 nm”. The planner will turn it into steps and the operator will execute them.</div>`);
+  },
+  plan(ev){
+    const p=finishPending("planner");
+    const steps=(ev.steps||[]).map(s=>`<li><b>${esc(s.title)}</b>${s.critical?`<span class="crit">critical</span>`:""}<span class="ok" style="font-family:var(--mono);margin-left:6px">≤${esc(s.max_actions)} actions${s.hold_s?` · hold ${esc(s.hold_s)}s`:""}</span>
+        <div class="ok">${esc(s.instruction)}</div><div class="ok"><b>Success when</b> ${esc(s.success)}</div>${(s.record||[]).length?`<div class="ok"><b>Report</b> ${esc(s.record.join(", "))}</div>`:""}</li>`).join("");
+    const html=`<div class="msg planner"><div class="meta"><span class="who">Planner</span><span>task ${esc(ev.task)}</span>${ev.round?`<span class="round-tag">REFINEMENT ${esc(ev.round)}/${esc(ev.rounds)}</span>`:""}<span class="ts">${tsOf(ev)}</span></div>
+      ${thumb(ev.frame)}
+      ${ev.reasoning?`<details class="reason"><summary>reasoning</summary><div class="txt">${esc(ev.reasoning)}</div></details>`:""}
+      ${ev.name&&steps?`<div class="sec"><span class="lbl">Protocol</span><b>${esc(ev.name)}</b>${ev.protocol_file?` · <a href="${frameUrl(ev.protocol_file)}" target="_blank" style="color:var(--act)">${esc(ev.protocol_file)}</a>`:""}</div>`:""}
+      <div class="sec"><span class="txt">${esc(ev.reply)}</span></div>
+      ${ev.objective&&steps?`<div class="sec"><span class="lbl">Objective</span><span class="txt">${esc(ev.objective)}</span></div>`:""}
+      ${(ev.task_constraints||[]).length?`<div class="sec"><span class="lbl">Task constraints</span><span class="txt">${ev.task_constraints.map(esc).join(" · ")}</span></div>`:""}
+      ${(ev.waivers||[]).length?`<div class="sec"><span class="lbl" style="color:var(--ver)">Needs your permission</span><span class="txt">${ev.waivers.map(w=>`${esc(w.constraint)} <span style="color:var(--muted)">(${esc(w.reason)})</span>`).join("; ")}</span></div>`:""}
+      ${steps?`<ol class="planlist">${steps}</ol>`:ev.survey?`<div class="sec"><span class="lbl">Read-only survey</span><span class="txt">The operator explores the controls without changing any setting; then the planner plans again.</span></div>`:`<div class="sec" style="color:var(--muted)">No steps planned: reply below to continue.</div>`}
+      <div style="clear:both"></div></div>`;
+    if(p){ const d=document.createElement("div"); d.innerHTML=html.trim(); p.node.replaceWith(d.firstChild); scrollEnd("#op-scroll"); } else opAdd(html);
+  },
+  ask(ev){
+    finishPending("planner")?.node.remove();
+    S.asking=ev.id; S.titleBefore=document.title; if(!S.readOnly){ document.title="❗ answer needed · TEM agent"; setStatus("asking","NEEDS YOUR ANSWER"); }
+    const items = (ev.details&&ev.details.length) ? ev.details : (ev.constraint?[{constraint:ev.constraint, reason:""}]:[]);
+    const cons = items.map(w=>`<div class="cons"><b>Constraint:</b> ${esc(w.constraint)}${w.reason?`<div class="why">Why: ${esc(w.reason)}</div>`:""}</div>`).join("");
+    const live = !S.readOnly;
+    opAdd(`<div class="msg ask" data-ask="${esc(ev.id)}"><div class="meta"><span class="who">${ev.ask_kind==="waiver"?"Planner asks you":"Operator asks you"}</span>
+        <span>${esc(ev.step||"")}</span><span class="ts">${tsOf(ev)}</span></div>
+      <div class="q">${esc(ev.question)}</div>${cons}
+      ${live?`<form class="ask-form"><input placeholder="optional comment / instructions for the agent">
+        <button class="btn allow" type="button" data-allow="1">Allow (this task only)</button>
+        <button class="btn deny" type="button" data-allow="0">Deny</button></form>`:""}
+      <div class="ask-result" hidden></div></div>`);
+    if(live) setTimeout(()=>document.querySelector(`[data-ask="${CSS.escape(ev.id)}"] input`)?.focus(),50);
+  },
+  answer(ev){
+    const card=document.querySelector(`[data-ask="${CSS.escape(ev.id)}"]`);
+    if(card){ card.querySelector(".ask-form")?.remove(); const r=card.querySelector(".ask-result"); r.hidden=false;
+      r.className="ask-result "+(ev.allowed?"ok":"no"); r.textContent=(ev.allowed?"✔ ALLOWED":"✖ DENIED")+(ev.text?" · "+ev.text:""); }
+    if(S.asking===ev.id){ S.asking=null; if(S.titleBefore) document.title=S.titleBefore; if(!S.readOnly) setStatus("running","RUNNING"); }
+  },
+  guard(ev){
+    opAdd(`<div class="msg sys">⚠ Repetition guard (${esc(ev.step)}): ${esc(ev.text)}</div>`);
+  },
+  refine(ev){
+    opAdd(`<div class="msg refine"><div class="meta"><span class="who">Refinement</span><span>task ${esc(ev.task)}</span>
+      <span class="round-tag">ROUND ${esc(ev.round)}/${esc(ev.rounds)}</span><span class="ts">${tsOf(ev)}</span></div>
+      The attempt failed. The planner gets this failure analysis and writes an improved protocol from the current state.
+      <details class="reason"><summary>failure analysis sent to the planner</summary><pre>${esc(ev.analysis)}</pre></details></div>`);
+  },
+  task_end(ev){
+    const how = !ev.ran ? "was not run" : ev.passed ? (ev.rounds_used?`PASSED after ${ev.rounds_used} refinement round(s)`:"PASSED")
+              : `FAILED${ev.rounds?` after ${ev.rounds_used} refinement round(s)`:""}`;
+    const rerun = (!ev.passed && ev.ran && !S.readOnly) ? `<button class="btn small" data-rerun="${esc(ev.request)}" title="run the task again (fresh plan, the refinement rounds set below)">↻ Rerun task</button>` : "";
+    opAdd(`<div class="msg sys taskend"><span>Task ${esc(ev.task)} ${how}.</span>${rerun}</div>`);
+  },
+  plan_rejected(ev){ opAdd(`<div class="msg sys">Task ${esc(ev.task)} not run: ${esc(ev.reason)}.</div>`); },
+  session_end(ev){
+    S.idle=false; S.done=true; S.ended=true; Object.keys(S.pending).forEach(r=>finishPending(r)?.node.remove());
+    setStatus("", "SESSION ENDED"); disableControls("session ended: the microscope is closed");
+    ["#btn-end"].forEach(s=>$(s).disabled=true);
+    opAdd(`<div class="msg sys">Session ended after ${ev.tasks_done} task(s).</div>`);
+  },
+};
+
+/* "note" mode while a run executes (message the operator), "task" mode while idle (new task for the planner). */
+function setMode(mode){
+  S.mode=mode; const task = mode==="task";
+  $("#sup-form").classList.toggle("taskmode", task);
+  $("#sup-text").disabled=false; $("#sup-send").disabled=false;
+  $("#btn-pause").disabled=task; $("#btn-stop").disabled=task; $("#btn-end").disabled=false;
+  $("#sup-send").textContent = task ? "Run task" : "Send";
+  $("#sup-text").placeholder = task ? "New task for the agent, e.g. “increase the magnification by one step and refocus”"
+                                    : "Message the operator, e.g. “the FOCUS row is further down, scroll the panel”";
+  $("#sup-hint").textContent = task ? "The planner writes a protocol for your task (it asks you before breaking any constraint), then the operator executes it. End session closes the microscope."
+                                    : "Notes reach the operator before its next decision. Pause holds it between actions.";
+  if(task) $("#sup-text").focus();
+}
+
+function disableControls(why){ ["#sup-text","#sup-send","#btn-pause","#btn-stop"].forEach(s=>$(s).disabled=true); $("#sup-hint").textContent=why;
+  if(S.readOnly) $("#btn-end").disabled=true; }
+
+/* ---------------- supervisor controls ---------------- */
+document.addEventListener("click", e=>{
+  const b=e.target.closest("[data-rerun]"); if(!b || S.readOnly) return;
+  b.disabled=true; control("task", b.dataset.rerun, {rounds:$("#sup-rounds").value});
+});
+document.addEventListener("click", e=>{
+  const b=e.target.closest(".ask-form button"); if(!b) return;
+  const card=b.closest("[data-ask]"); const text=card.querySelector(".ask-form input").value.trim();
+  card.querySelectorAll(".ask-form button").forEach(x=>x.disabled=true);
+  answerAsk(card.dataset.ask, b.dataset.allow==="1", text);
+});
+document.addEventListener("keydown", e=>{
+  if(e.key!=="Enter" || !e.target.closest?.(".ask-form input")) return;
+  e.preventDefault();   // Enter in the comment box = Deny is too easy to hit by accident: require a button
+});
+async function answerAsk(id, allowed, text){
+  try{ const r=await fetch("/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"answer",id,allowed,text})});
+       const j=await r.json(); if(j.result!=="ok") log("answer not accepted: "+j.result,"fail"); }
+  catch(e){ log("answer failed: "+e,"fail"); }
+}
+async function control(action, text="", extra={}){
+  try{ const r=await fetch("/control",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,text,...extra})});
+       if(!r.ok) log(`control ${action} refused (${r.status})`,"fail"); }
+  catch(e){ log("control failed: "+e,"fail"); }
+}
+$("#sup-form").addEventListener("submit", e=>{ e.preventDefault(); const t=$("#sup-text").value.trim(); if(!t) return; if(S.mode==="task") control("task", t, {rounds:$("#sup-rounds").value}); else control("note", t); $("#sup-text").value=""; });
+$("#sup-text").addEventListener("keydown", e=>{ if(e.key==="Enter" && !e.shiftKey){ e.preventDefault(); $("#sup-form").requestSubmit(); }});
+$("#btn-pause").onclick=()=>control(S.paused?"resume":"pause");
+let endArmed=null;
+$("#btn-end").onclick=()=>{
+  const b=$("#btn-end");
+  if(!endArmed){ b.textContent="Confirm end"; endArmed=setTimeout(()=>{ b.textContent="End session"; endArmed=null; },3000); return; }
+  clearTimeout(endArmed); endArmed=null; b.textContent="End session"; control("end");
+};
+let stopArmed=null;
+$("#btn-stop").onclick=()=>{
+  const b=$("#btn-stop");
+  if(!stopArmed){ b.textContent="Confirm stop"; stopArmed=setTimeout(()=>{ b.textContent="Stop"; stopArmed=null; },3000); return; }
+  clearTimeout(stopArmed); stopArmed=null; b.textContent="Stop"; control("stop");
+};
+
+/* ---------------- view reset (live reconnect, replay seek) ---------------- */
+function resetView(){
+  ["#op-chat","#ver-chat","#log-pre"].forEach(s=>$(s).innerHTML=""); $("#steps").innerHTML="";
+  $("#screen-svg").innerHTML=""; $("#screen-img").hidden=true; $("#screen-empty").hidden=false; $("#zoomview").style.display="none";
+  $("#objective").hidden=true; $("#st-calls").textContent="0"; $("#st-cost").textContent="$0.00"; $("#st-time").textContent="0:00";
+  Object.assign(S, {steps:{}, order:[], cur:null, t0:null, tEnd:null, pending:{}, lastFrame:null, done:false, idle:false, mode:"note"});
+}
+
+/* ---------------- live connection ---------------- */
+function connect(){
+  const es=new EventSource("/events");
+  es.addEventListener("hello", e=>{
+    const h=JSON.parse(e.data); S.readOnly=h.read_only;
+    resetView();   // the server replays the full history on every (re)connect
+    if(!h.live){
+      S.readOnly=true; disableControls("no live agent on this server: open a stored session"); $("#btn-end").disabled=true;
+      setStatus("","BROWSER"); $("#h1-sub").textContent="/ stored sessions"; es.close(); openDrawer(); return;
+    }
+    setStatus("running","CONNECTED");
+  });
+  es.onmessage = e => { const ev=JSON.parse(e.data); if(S.t0==null && ev.kind!=="run_start") S.t0=ev.orig_ts ?? ev.ts; (H[ev.kind]||(()=>{}))(ev); };
+  es.onerror = () => { if(!S.readOnly && (!S.done || S.idle || S.ended)) setStatus("offline", S.ended?"SESSION ENDED":"AGENT OFFLINE"); };
+}
+
+/* ---------------- replay of a stored session ---------------- */
+const R = {events:[], i:0, playing:false, timer:null};
+function rpApply(ev){
+  if(S.t0==null && ev.ts!=null) S.t0=ev.ts;
+  (H[ev.kind]||(()=>{}))(ev);
+  if(ev.ts!=null) S.tEnd=ev.ts;            // the elapsed clock follows the replay position
+}
+function rpUpdate(){
+  const n=R.events.length; $("#rp-seek").max=n; $("#rp-seek").value=R.i;
+  const cur=R.events[Math.min(R.i,n)-1]; const t=(cur&&cur.ts!=null&&S.t0!=null)?" · +"+fmtT(cur.ts-S.t0):"";
+  $("#rp-pos").textContent=`${R.i} / ${n}${t}`;
+  $("#rp-play").textContent=R.playing?"⏸ Pause":(R.i>=n?"↻ Replay":"▶ Play");
+}
+function rpSeek(n){
+  rpPause(); const follow=$("#follow").checked; $("#follow").checked=true;
+  resetView(); S.readOnly=true;
+  for(let k=0;k<n && k<R.events.length;k++) rpApply(R.events[k]);
+  R.i=Math.min(n,R.events.length); $("#follow").checked=follow; scrollEnd("#op-scroll",true); scrollEnd("#ver-scroll",true);
+  rpAfter(); rpUpdate();
+}
+function rpAfter(){ disableControls(`replay of ${REPLAY} (read-only)`); $("#btn-end").disabled=true;
+  if(R.i<R.events.length || !S.done) setStatus("", R.playing?"REPLAYING":"REPLAY"); }
+function rpStepOnce(){ if(R.i<R.events.length){ rpApply(R.events[R.i++]); rpAfter(); rpUpdate(); } }
+function rpTick(){
+  if(!R.playing) return;
+  if(R.i>=R.events.length){ rpPause(); return; }
+  const prev=R.events[R.i]; rpStepOnce();
+  const next=R.events[R.i]; const speed=+$("#rp-speed").value;
+  let gap = (next && prev.ts!=null && next.ts!=null) ? (next.ts-prev.ts)*1000/speed : 300/Math.sqrt(speed);
+  gap = Math.max(15, Math.min(gap, 2500));  // cap long waits (idle time, slow LM calls)
+  R.timer=setTimeout(rpTick, gap);
+}
+function rpPlay(){ if(R.i>=R.events.length) rpSeek(0); R.playing=true; rpUpdate(); rpTick(); }
+function rpPause(){ R.playing=false; clearTimeout(R.timer); rpUpdate(); }
+async function startReplay(){
+  S.readOnly=true; $("#replay-bar").hidden=false; $("#rp-name").textContent=REPLAY;
+  $("#h1-sub").textContent="/ replay"; document.title="TEM agent · replay "+REPLAY;
+  disableControls("loading stored session…"); $("#btn-end").disabled=true; setStatus("","LOADING");
+  try{
+    const r=await fetch(`/api/sessions/${encodeURIComponent(REPLAY)}/events`);
+    if(!r.ok) throw new Error(r.status===404?"this session has no trace.jsonl":"HTTP "+r.status);
+    const raw=await r.json();
+    let tPrev=null;
+    R.events=raw.map((e,k)=>{ let ts=e.ts_unix ?? null;
+      if(ts==null && e.t!=null && e.t>1e9) ts=e.t;            // oldest trace format
+      if(ts!=null) tPrev=ts;
+      return {...e, seq:k+1, ts:ts, orig_ts:ts}; });
+    rpSeek(R.events.length);   // show the whole session at once (analysis); ▶ replays it from the start
+  }catch(err){ setStatus("failed","ERROR"); opAdd(`<div class="msg err">Cannot load session ${esc(REPLAY)}: ${esc(err.message)}</div>`); }
+}
+$("#rp-play").onclick=()=>R.playing?rpPause():rpPlay();
+$("#rp-restart").onclick=()=>rpSeek(0);
+$("#rp-step").onclick=()=>{ rpPause(); rpStepOnce(); };
+$("#rp-seek").addEventListener("input", e=>rpSeek(+e.target.value));
+$("#rp-speed").onchange=()=>{ if(R.playing){ clearTimeout(R.timer); rpTick(); } };
+
+/* ---------------- sessions drawer ---------------- */
+let SESS=null;
+function openDrawer(){ $("#drawer").classList.add("open"); $("#drawer-back").classList.add("open"); loadSessions(); setTimeout(()=>$("#sess-filter").focus(),150); }
+function closeDrawer(){ $("#drawer").classList.remove("open"); $("#drawer-back").classList.remove("open"); }
+$("#btn-sessions").onclick=()=>$("#drawer").classList.contains("open")?closeDrawer():openDrawer();
+$("#drawer-back").onclick=closeDrawer; $("#sess-close").onclick=closeDrawer; $("#sess-refresh").onclick=loadSessions;
+$("#sess-filter").addEventListener("input", renderSessions); $("#sess-failed").onchange=renderSessions;
+document.addEventListener("keydown", e=>{
+  const typing=/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName);
+  if(e.key==="Escape"){ closeDrawer(); $("#modal").hidden=true; return; }
+  if(typing) return;
+  if(e.key==="s"||e.key==="S"){ e.preventDefault(); openDrawer(); }
+  if(REPLAY && e.key===" "){ e.preventDefault(); R.playing?rpPause():rpPlay(); }
+  if(REPLAY && e.key==="ArrowRight"){ e.preventDefault(); rpPause(); rpStepOnce(); }
+  if(REPLAY && e.key==="ArrowLeft"){ e.preventDefault(); rpSeek(Math.max(0,R.i-1)); }
+});
+async function loadSessions(){
+  try{ const r=await fetch("/api/sessions"); if(!r.ok) throw new Error("HTTP "+r.status); SESS=await r.json(); }
+  catch(err){ $("#sess-list").innerHTML=`<li class="sess-empty">cannot list sessions: ${esc(err.message)}</li>`; return; }
+  $("#sess-root").textContent=SESS.root; renderSessions();
+}
+function whenOf(name){ const m=name.match(/^(\d{4})(\d\d)(\d\d)-(\d\d)(\d\d)(\d\d)/); return m?`${m[1]}-${m[2]}-${m[3]} ${m[4]}:${m[5]}:${m[6]}`:name; }
+function renderSessions(){
+  if(!SESS) return;
+  const q=$("#sess-filter").value.trim().toLowerCase(), failedOnly=$("#sess-failed").checked;
+  const list=SESS.sessions.filter(x=>{
+    const failed = x.passed===false || x.tasks_passed<x.tasks;
+    if(failedOnly && !failed) return false;
+    return !q || [x.name, whenOf(x.name), x.protocol||""].join(" ").toLowerCase().includes(q);
+  });
+  if(!list.length){ $("#sess-list").innerHTML=`<li class="sess-empty">${SESS.sessions.length?"no session matches":"no stored sessions yet"}</li>`; return; }
+  $("#sess-list").innerHTML=list.map(x=>{
+    const res = x.passed==null ? "" : `<span class="tag ${x.passed?"pass":"fail"}">${x.passed?"PASS":"FAIL"}</span>`;
+    const base=`/runs/${encodeURIComponent(x.name)}/`;
+    const nums=[ x.steps_total?`steps ${x.steps_passed}/${x.steps_total}`:"",
+                 x.tasks?`tasks ${x.tasks_passed}/${x.tasks}`:"",
+                 x.duration_s!=null?`⏱ ${fmtT(x.duration_s)}`:"",
+                 x.lm_calls!=null?`${x.lm_calls} LM calls`:"",
+                 x.cost_usd!=null?`$${Number(x.cost_usd).toFixed(2)}`:"",
+                 `${x.frames} frames` ].filter(Boolean).map(v=>`<span>${esc(v)}</span>`).join("");
+    const links=x.reports.map(f=>`<a href="${base}${encodeURIComponent(f)}" target="_blank">${esc(f)}</a>`).join("");
+    const href = x.live ? "/" : `/?session=${encodeURIComponent(x.name)}`;
+    return `<li class="sess${x.name===REPLAY||(x.live&&!REPLAY)?" current":""}${x.replayable||x.live?"":" disabled"}" data-href="${x.replayable||x.live?href:""}">
+      <div class="top"><span class="when">${esc(whenOf(x.name))}</span>${x.live?`<span class="tag live">LIVE</span>`:""}${res}
+        ${x.replayable&&!x.live?`<a class="open-new" href="${href}" target="_blank" title="open in a new tab">↗</a>`:""}</div>
+      <div class="name" title="${esc(x.protocol||"")}">${esc(x.protocol||"(no protocol)")}</div>
+      <div class="nums">${nums}</div>
+      ${links||!x.replayable?`<div class="links">${links}${x.replayable?"":`<span style="color:var(--faint)">no trace: report only</span>`}</div>`:""}</li>`;
+  }).join("");
+}
+$("#sess-list").addEventListener("click", e=>{
+  if(e.target.closest("a")) return;   // report links / new-tab open on their own
+  const li=e.target.closest(".sess"); if(!li || !li.dataset.href) return;
+  location.href=li.dataset.href;
+});
+
+if(REPLAY) startReplay(); else connect();
+</script>
+</body>
+</html>

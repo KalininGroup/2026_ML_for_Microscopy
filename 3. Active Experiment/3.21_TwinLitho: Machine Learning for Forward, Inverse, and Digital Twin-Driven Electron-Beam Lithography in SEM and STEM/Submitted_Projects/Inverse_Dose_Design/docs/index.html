@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TwinLitho inverse: print the shape you meant</title>
+<meta name="claude:search" content="Project website for an electron-beam lithography inverse dose design method. Visitors draw, type or upload a nanopattern and compare a baseline dose plan with a threshold-margin plan, computed live in the browser. Dark technical page with an animated electron beam writing a dose map, a target-to-print strip, video, glowing result bar charts and numbered method steps.">
+<meta name="description" content="Threshold-aware inverse dose design for electron-beam lithography. MIC Hackathon 3, challenge 3.21 TwinLitho. Draw your own nanopattern and compare dose plans in the browser.">
+<meta property="og:title" content="TwinLitho inverse: print the shape you meant">
+<meta property="og:description" content="A margin loss on the development threshold lifts held-out IoU from 0.32 to 0.93. Draw a shape and see both plans live.">
+<meta property="og:image" content="assets/fig/poster.jpg">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='8' height='32' fill='%23005b8d'/%3E%3Crect x='8' width='8' height='32' fill='%23f99d1b'/%3E%3Crect x='16' width='8' height='32' fill='%23ae5224'/%3E%3Crect x='24' width='8' height='32' fill='%23709390'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#overview">
+      <svg class="logo" viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="4" fill="#5cd2ff"/><circle cx="14" cy="14" r="9" fill="none" stroke="#5cd2ff" stroke-opacity=".45" stroke-width="1.5"/><path d="M14 0v6M14 22v6M0 14h6M22 14h6" stroke="#ffb020" stroke-width="2"/></svg>
+      TwinLitho inverse
+    </a>
+    <nav aria-label="On this page">
+      <a href="#model">Problem</a>
+      <a href="#video">Video</a>
+      <a href="#try">Try it</a>
+      <a href="#results">Results</a>
+      <a href="#method">Method</a>
+      <a href="#reproduce">Reproduce</a>
+    </nav>
+    <a class="gh" href="https://github.com/prathampatil/twinlitho-inverse">
+      <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+      Code
+    </a>
+  </div>
+</header>
+
+<main id="content">
+
+<!-- ================= HERO ================= -->
+<div class="hero" id="overview">
+  <div class="wrap hero-grid">
+    <div class="hero-copy">
+      <p class="kicker"><span class="dot"></span>MIC Hackathon 3 · Challenge 3.21 · TwinLitho</p>
+      <h1>Print the shape<br>you <span class="glow">meant.</span></h1>
+      <p class="lead">An electron beam blurs every dose you write, and resist develops wherever exposure crosses a threshold. We plan the dose against <b>that threshold</b>, not a target value, so what develops is what you drew.</p>
+      <div class="btns">
+        <a class="btn y" href="#try"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 17l3.5-1 9-9a1.8 1.8 0 00-2.5-2.5l-9 9L3 17z"/></svg>Design your own shape</a>
+        <a class="btn o" href="#video"><svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path d="M6 4.5v11l9-5.5z"/></svg>Watch the video</a>
+      </div>
+    </div>
+
+    <figure class="field" aria-label="Animation: an electron beam writes our dose map, the exposure blurs, and the resist develops">
+      <div class="field-frame">
+        <canvas id="beam" width="480" height="480"></canvas>
+        <span class="mark tl"></span><span class="mark tr"></span><span class="mark bl"></span><span class="mark br"></span>
+        <span class="anno a1">FOV 40 × 40 nm</span>
+        <span class="anno a2">SEM · PMMA / Si</span>
+        <span class="anno a3" id="beam-shape">bowtie</span>
+        <span class="anno a4" id="beam-iou">IoU –</span>
+      </div>
+      <div class="phases" aria-hidden="true">
+        <span data-ph="0">Write dose</span><span data-ph="1">Blur</span><span data-ph="2">Develop</span>
+      </div>
+      <div class="field-ctl">
+        <div class="toggle" role="group" aria-label="Planner shown in the animation">
+          <button type="button" data-plan="host" aria-pressed="false">Host plan</button>
+          <button type="button" data-plan="ours" aria-pressed="true">Our plan</button>
+        </div>
+        <span class="small muted">computed live in your browser</span>
+      </div>
+    </figure>
+  </div>
+
+  <div class="wrap">
+    <div class="readouts" aria-label="Headline results">
+      <div class="ro"><span class="ro-l">Held-out layouts · IoU</span><span class="ro-n">0.93</span><span class="ro-b"><i class="h" style="--v:32%"></i><i class="o" style="--v:93%"></i></span><span class="ro-s">host 0.32</span></div>
+      <div class="ro"><span class="ro-l">Unseen bowties · IoU</span><span class="ro-n">0.98</span><span class="ro-b"><i class="h" style="--v:80%"></i><i class="o" style="--v:98%"></i></span><span class="ro-s">host 0.80</span></div>
+      <div class="ro"><span class="ro-l">U-Net, no dose labels</span><span class="ro-n">13 ms</span><span class="ro-b"><i class="o" style="--v:95%"></i></span><span class="ro-s">0.95 IoU per plan</span></div>
+      <div class="ro"><span class="ro-l">Process shift · IoU</span><span class="ro-n">0.82</span><span class="ro-b"><i class="h" style="--v:20%"></i><i class="o a" style="--v:82%"></i></span><span class="ro-s">after one calibration print</span></div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= FORWARD MODEL ================= -->
+<section id="model">
+  <div class="wrap">
+    <p class="eyebrow">The problem</p>
+    <h2>A dose is not a print.</h2>
+    <p class="intro">Same bowtie, same beam. Switch planners and see which one survives the blur.</p>
+    <div class="strip">
+      <div class="strip-head">
+        <div class="toggle" role="group" aria-label="Planner">
+          <button type="button" data-plan="host" aria-pressed="false">Host baseline</button>
+          <button type="button" data-plan="ours" aria-pressed="true">Our margin solver</button>
+        </div>
+        <div class="verdict">
+          <div class="iou host" id="v-host">–<small>host</small></div>
+          <div class="iou ours" id="v-ours">–<small>ours</small></div>
+        </div>
+      </div>
+      <div class="steps">
+        <figure><canvas width="240" height="240"></canvas><figcaption><b>01 · Target</b>What should develop.</figcaption></figure>
+        <figure><canvas width="240" height="240"></canvas><figcaption><b>02 · Dose we write</b>The plan, 0 to 4 per pixel.</figcaption></figure>
+        <figure><canvas width="240" height="240"></canvas><figcaption><b>03 · Exposure</b>After a 1 nm core and a 13 nm halo blur.</figcaption></figure>
+        <figure><canvas width="240" height="240"></canvas><figcaption><b>04 · Developed print</b>Exposure above 1 develops.</figcaption></figure>
+      </div>
+      <p class="strip-note">The host fits exposure to a fixed value and under-prints the tips. Ours only cares which side of the threshold each pixel lands on, so it adds dose exactly where the blur steals it.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= VIDEO ================= -->
+<section id="video">
+  <div class="wrap">
+    <p class="eyebrow">Demo</p>
+    <h2>Watch the beam write.</h2>
+    <p class="intro">Every frame drawn by the simulator: the beam writes, electrons scatter, the resist develops at a threshold, the standard plan loses details and ours brings them back, then a real machine gets calibrated.</p>
+    <div class="player" id="player">
+      <video id="vid" controls preload="metadata" playsinline poster="assets/fig/poster-demo.jpg">
+        <source src="media/twinlitho-demo.mp4" type="video/mp4">
+        <track kind="captions" src="media/twinlitho-demo.vtt" srclang="en" label="English">
+      </video>
+      <div class="soon"><div><b>Video coming soon</b>The demo will play here.</div></div>
+    </div>
+    <div class="timeline" id="chapters" role="group" aria-label="Video chapters">
+      <button type="button" data-t="0" style="--w:15"><i></i><time>0:00</time><span>Writing with electrons</span></button>
+      <button type="button" data-t="15" style="--w:18"><i></i><time>0:15</time><span>The blur</span></button>
+      <button type="button" data-t="33" style="--w:13"><i></i><time>0:33</time><span>The threshold</span></button>
+      <button type="button" data-t="46" style="--w:16"><i></i><time>0:46</time><span>The standard plan</span></button>
+      <button type="button" data-t="62" style="--w:28"><i></i><time>1:02</time><span>Our fix</span></button>
+      <button type="button" data-t="90" style="--w:29"><i></i><time>1:30</time><span>Calibrating a real machine</span></button>
+      <button type="button" data-t="119" style="--w:19"><i></i><time>1:59</time><span>Try it</span></button>
+    </div>
+    <div class="video-meta">
+      <span>2:18 · English narration · captions available</span>
+      <span><span id="dl-video"><a href="media/twinlitho-demo.mp4" download>Download MP4</a> · </span><a href="media/twinlitho-explainer.mp4">Hackathon walkthrough (1:59)</a> · <a href="https://github.com/prathampatil/twinlitho-inverse/blob/main/docs/SUMMARY.pdf">Two-page summary (PDF)</a></span>
+    </div>
+  </div>
+</section>
+
+<!-- ================= PLAYGROUND ================= -->
+<section id="try">
+  <div class="wrap">
+    <p class="eyebrow">Playground</p>
+    <h2>Design your own shape.</h2>
+    <p class="intro">Draw a pattern, type some letters or upload an image. Both planners run on the same TwinLitho physics in your browser, and each print is scored against your target. <b>40 × 40 nm, 80 × 80 pixels.</b></p>
+
+    <div class="bench">
+      <div class="panel">
+        <h3>Target <span id="px-count">0 px</span></h3>
+        <div class="pad">
+          <canvas id="pad" width="80" height="80" aria-label="Drawing pad, 80 by 80 pixels. Draw with the mouse or a finger."></canvas>
+          <div class="scale"><i></i>10 nm</div>
+        </div>
+        <div class="tools">
+          <button class="chip" type="button" data-tool="draw" aria-pressed="true">Draw</button>
+          <button class="chip" type="button" data-tool="erase" aria-pressed="false">Erase</button>
+          <label class="size">Size <input type="range" id="brush" min="1" max="8" value="3" aria-label="Brush size in pixels"><output id="brush-out">3</output></label>
+        </div>
+        <div class="tools">
+          <button class="chip" type="button" id="undo">Undo</button>
+          <button class="chip" type="button" id="clear">Clear</button>
+          <button class="chip" type="button" id="invert">Invert</button>
+        </div>
+
+        <span class="lbl">Start from a pattern</span>
+        <div class="row" id="presets">
+          <button class="chip" type="button" data-preset="bowtie">Bowtie</button>
+          <button class="chip" type="button" data-preset="lines">Lines</button>
+          <button class="chip" type="button" data-preset="dots">Dots</button>
+          <button class="chip" type="button" data-preset="rings">Rings</button>
+          <button class="chip" type="button" data-preset="spiral">Spiral</button>
+          <button class="chip" type="button" data-preset="cross">Crosses</button>
+        </div>
+        <span class="lbl">Or letters, or an image (white = expose)</span>
+        <div class="row">
+          <input type="text" id="text" value="MIC" maxlength="6" aria-label="Letters to print">
+          <button class="chip" type="button" id="text-go">Print text</button>
+          <label class="chip" for="upload" style="cursor:pointer">Upload image</label>
+          <input type="file" id="upload" accept="image/*" hidden>
+        </div>
+
+        <span class="lbl">Beam and resist</span>
+        <select id="process" aria-label="Beam and resist preset">
+          <option>SEM PMMA/Si</option>
+          <option>SEM HSQ/Si</option>
+          <option>STEM PMMA/Si</option>
+          <option>STEM HSQ/Si</option>
+        </select>
+
+        <details class="more" id="lab">
+          <summary>Add lab errors</summary>
+          <p class="small muted" style="margin:10px 0 6px">Both planners still plan on the nominal beam. These errors only change the machine that prints the plan.</p>
+          <label class="slider"><span>Dose / gain</span><input type="range" id="e-gain" min="-15" max="15" value="0" step="1"><output>0 %</output></label>
+          <label class="slider"><span>Beam blur</span><input type="range" id="e-blur" min="0" max="40" value="0" step="5"><output>+0 %</output></label>
+          <label class="slider"><span>Drift x</span><input type="range" id="e-dx" min="-3" max="3" value="0" step="1"><output>0 px</output></label>
+          <button class="chip" type="button" id="e-reset" style="margin-top:6px">Reset errors</button>
+        </details>
+      </div>
+
+      <div>
+        <div class="outs">
+          <article class="out" id="res-host">
+            <header><h3>Host physics baseline</h3><span>squared error to 1.4 × target, 35 steps</span></header>
+            <span class="busy">planning…</span>
+            <figure><canvas width="80" height="80"></canvas><figcaption>Dose map</figcaption></figure>
+            <figure><canvas width="80" height="80"></canvas><figcaption>Print vs target</figcaption></figure>
+            <div class="score"><div class="iou">–<small>IoU</small></div><div class="meta"></div></div>
+          </article>
+          <article class="out ours" id="res-ours">
+            <header><h3>Our margin solver</h3><span>threshold margin loss, projected L-BFGS</span></header>
+            <span class="busy">planning…</span>
+            <figure><canvas width="80" height="80"></canvas><figcaption>Dose map</figcaption></figure>
+            <figure><canvas width="80" height="80"></canvas><figcaption>Print vs target</figcaption></figure>
+            <div class="score"><div class="iou">–<small>IoU</small></div><div class="meta"></div></div>
+          </article>
+        </div>
+        <div class="key">
+          <span>Dose 0<span class="ramp"></span>4</span>
+          <span><i style="background:#5cd2ff"></i>Printed, correct</span>
+          <span><i style="background:#ffb020"></i>Missed</span>
+          <span><i style="background:#ff5a5f"></i>Extra</span>
+          <span><i style="box-shadow:inset 0 0 0 2px #eef3f8"></i>Target outline</span>
+        </div>
+        <div class="row" style="margin-top:14px">
+          <button class="chip" type="button" id="dl-csv">Download our dose map (CSV)</button>
+          <button class="chip" type="button" id="dl-png">Download target (PNG)</button>
+        </div>
+        <p class="take"><b>A browser port.</b> The host baseline here reproduces the Python scores exactly. Our solver uses a projected L-BFGS in place of SciPy's L-BFGS-B, so it scores a little higher than the repository (0.965 and 0.995 here, 0.928 and 0.979 in Python, on the host's test layouts). Every number under Results comes from the Python code. To run the Python planner on your shape, download the target and see <a href="#reproduce">Reproduce</a>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= RESULTS ================= -->
+<section id="results">
+  <div class="wrap">
+    <p class="eyebrow">Benchmark</p>
+    <h2>Results on the host's benchmark.</h2>
+    <p class="intro">Mean IoU between the developed print and the target, scored with the host's own protocol and simulator. Our settings were tuned only on our own validation seeds, never on these splits.</p>
+    <div class="multiples" id="multiples"></div>
+    <div class="legend2">
+      <span><i style="background:#5b6778"></i>Host baselines</span>
+      <span><i style="background:#5cd2ff"></i>Ours, nominal inputs only</span>
+      <span><i style="background:#ffb020"></i>Ours with one extra test exposure, or the oracle</span>
+      <span><a href="https://github.com/prathampatil/twinlitho-inverse/blob/main/results/benchmark.csv">Per-layout CSV</a></span>
+    </div>
+
+    <h3 style="margin-top:32px">All four beam and resist processes</h3>
+    <p class="intro">The same planner, unchanged, on every process the host defines. 63 unseen layouts per process (21 shape families), scored as the portal does.</p>
+    <table class="mini">
+      <tr><th>Process</th><th>Host</th><th>Ours</th><th>Ours, worst layout</th></tr>
+      <tr><td>SEM · PMMA/Si</td><td class="h">0.44</td><td class="o">0.93</td><td>0.27 (sub-resolution dots)</td></tr>
+      <tr><td>SEM · HSQ/Si</td><td class="h">0.52</td><td class="o">0.96</td><td>0.83</td></tr>
+      <tr><td>STEM · PMMA/Si</td><td class="h">0.71</td><td class="o">1.00</td><td>0.99</td></tr>
+      <tr><td>STEM · HSQ/Si</td><td class="h">0.84</td><td class="o">1.00</td><td>1.00</td></tr>
+    </table>
+    <p class="small">Ours is never below the host on any of the 252 layouts. Stress, robust and closed-loop tests use SEM PMMA/Si, the hardest process. Pick any process in the <a href="#try">playground</a>.</p>
+
+    <figure class="figcard">
+      <img src="assets/fig/before_after_all.png" alt="For each of 13 shape families: the target, the host's dose and print, and our dose and print" loading="lazy">
+      <figcaption><b>Thirteen shape families</b>, five of which the host never generates. Our plans add assist dose around features and push extra dose into corners and line ends, where the host's plan under-prints.</figcaption>
+    </figure>
+    <figure class="figcard">
+      <img src="assets/fig/compare_all.png" alt="Host baseline against our solver on every shape family and every test" loading="lazy">
+      <figcaption><b>Every test at a glance.</b> Host in grey, our margin solver in blue, robust planning or a calibration print in orange. On 17 December every scoring script was rerun from a clean copy and reproduced every IoU exactly.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- ================= METHOD ================= -->
+<section id="method">
+  <div class="wrap">
+    <p class="eyebrow">Method</p>
+    <h2>How it works, and how far to trust it.</h2>
+    <p class="intro">Development is a hard threshold at exposure 1. Each step below follows from taking that seriously, and then from checking it against physics the planner never saw.</p>
+
+    <div class="ideas">
+      <article class="idea">
+        <div class="num">1</div>
+        <div>
+          <h3>Only the wrong side of the threshold costs.</h3>
+          <p>The host baseline fits exposure to 1.4 × target with squared error. A blurred dose can't hit one value near edges, and the fit spends effort on pixels that already develop. We penalise a pixel only when it sits on the <b>wrong side of the threshold</b>, or inside a safety margin <i>m</i>.</p>
+          <div class="formula"><span class="c">inside:</span>  softplus(k((1+m) − E)) / k
+<span class="c">outside:</span> softplus(k(E − (1−m))) / k
+<span class="c">plus</span>    λ · mean(dose)</div>
+          <p class="small">k = 24, m = 0.10, λ = 10⁻³. Bounded L-BFGS-B keeps the dose in [0, 4]; gradients come from the simulator's adjoint.</p>
+        </div>
+        <div class="fig"><img src="assets/fig/explain_3_loss.png" alt="Squared error against the margin loss across the threshold" loading="lazy"></div>
+      </article>
+
+      <article class="idea">
+        <div class="num">2</div>
+        <div>
+          <h3>A U-Net that learns the inverse through the physics.</h3>
+          <p>A small U-Net maps a target to a dose in one pass. It is trained by back-propagating the same margin loss through a PyTorch copy of the forward model, and <b>never sees a solver output</b>. It reaches 0.949 held-out IoU in 13 ms, and 20 solver steps from its output give 0.985 on unseen bowties.</p>
+        </div>
+        <div class="fig"><img src="assets/fig/cnn_training.png" alt="Validation IoU per epoch while training the U-Net" loading="lazy"></div>
+      </article>
+
+      <article class="idea">
+        <div class="num">3</div>
+        <div>
+          <h3>Drift can't be averaged away. Measure it once.</h3>
+          <p>The host's shifted process moves the beam by 1 nm, lowers gain to 0.87 and widens the core. On 1–4 nm features that ruins any plan made blind. What works is what a lab does: <b>expose one calibration pattern</b>, fit drift, gain and blur, then replan. That gives 0.818 IoU, against 0.830 when the true process is known.</p>
+        </div>
+        <div class="fig"><img src="assets/fig/fig3_process_shift.png" alt="Nominal, robust, calibrated and oracle plans on the shifted process" loading="lazy"></div>
+      </article>
+
+      <article class="idea">
+        <div class="num">4</div>
+        <div>
+          <h3>Are we gaming the scorer?</h3>
+          <p>We scored the plans with an independent simulator carrying physics the planner never saw. Ours beat the host's under every change, and the margin helps. But a beam 25 % blurrier than modelled takes us from 0.94 to 0.69. Planning against nine processes lifts a sealed test's worst case from <b>0.45 to 0.58</b>; two calibration prints lift it to <b>0.83</b>.</p>
+          <p class="small">Try it: open <a href="#try">Add lab errors</a> in the playground.</p>
+        </div>
+        <table class="mini" aria-label="Stress test, mean IoU">
+          <thead><tr><th>Hidden change</th><th>Host</th><th>Ours</th><th>No margin</th></tr></thead>
+          <tbody>
+            <tr><td>None</td><td class="h">0.44</td><td class="o">0.94</td><td>0.91</td></tr>
+            <tr><td>Gain −8 %</td><td class="h">0.39</td><td class="o">0.82</td><td>0.68</td></tr>
+            <tr><td>Core 25 % wider</td><td class="h">0.33</td><td class="o">0.69</td><td>0.65</td></tr>
+            <tr><td>Half-pixel drift</td><td class="h">0.46</td><td class="o">0.81</td><td>0.80</td></tr>
+            <tr><td>All, milder</td><td class="h">0.32</td><td class="o">0.65</td><td>0.60</td></tr>
+          </tbody>
+        </table>
+      </article>
+
+      <article class="idea">
+        <div class="num">5</div>
+        <div>
+          <h3>What the halo really is.</h3>
+          <p>Our own Monte Carlo on bulk Si, built at this hackathon, shows substrate backscatter at 30 keV spreading over about 2.5 µm, with only 0.07 % of its energy inside the 40 nm field. So the benchmark's 13 nm halo is not backscatter; at this scale backscatter acts like a <b>gain change</b> set by pattern density, one more reason to calibrate. It changed no score.</p>
+        </div>
+        <div class="fig" style="max-width:480px"><img src="assets/fig/fig4_mc_halo.png" alt="Monte Carlo radial energy density of backscattered electrons" loading="lazy"></div>
+      </article>
+    </div>
+
+    <div class="limits">
+      <div><h3>One nominal process</h3><p>The U-Net is trained for one process. Like every planner here, it can't correct drift it doesn't know about.</p></div>
+      <div><h3>Sub-resolution dots</h3><p>Dots 1.5–1.8 nm across, near the 1.1 nm core blur, are the worst cases. No dose map prints them separately.</p></div>
+      <div><h3>Model, not machine</h3><p>Every score is on a simulator. The stress test says absolute numbers are optimistic until blur and gain are measured.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= REPRODUCE ================= -->
+<section id="reproduce">
+  <div class="wrap">
+    <p class="eyebrow">Reproduce</p>
+    <h2>Reproduce it on a laptop.</h2>
+    <div class="repro">
+      <div>
+        <p class="intro" style="margin-bottom:24px">Python 3.10+, CPU only. The full pipeline takes about 25 minutes on 4 cores, most of it U-Net training. A trained model is included.</p>
+        <ol>
+          <li><b>Benchmark:</b> writes <code>results/benchmark.csv</code> in the host's format and asserts that our copy of the host rows matches theirs.</li>
+          <li><b>Your shape:</b> download the target from the playground and pass it with <code>--mask</code>. You get JSON files the host's portal accepts.</li>
+          <li><b>Tests:</b> the adjoint check and the PyTorch-versus-NumPy forward match.</li>
+        </ol>
+      </div>
+      <div class="code">
+        <div class="bar2">bash<button class="copy" type="button">Copy</button></div>
+<pre>git clone https://github.com/prathampatil/twinlitho-inverse.git
+cd twinlitho-inverse
+pip install -r requirements.txt
+
+<span class="c"># benchmark: host baselines, margin solver, U-Net, process shift</span>
+python scripts/run_benchmark.py
+python scripts/run_cnn_benchmark.py
+python scripts/process_shift.py
+
+<span class="c"># your own 80 x 80 target</span>
+python scripts/external_eval.py case --mask my_shape.png
+
+<span class="c"># tests</span>
+python -m pytest -q tests</pre>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Built for MIC Hackathon 3, December 2026. Challenge, simulator and baselines: Kenan Elibol (MPI-FKF), <a href="https://github.com/KenanElibol/TwinLitho">TwinLitho</a>.</span>
+    <nav aria-label="Footer">
+      <a href="https://github.com/prathampatil/twinlitho-inverse">GitHub</a>
+      <a href="https://github.com/prathampatil/twinlitho-inverse/blob/main/README.md">README</a>
+      <a href="https://github.com/prathampatil/twinlitho-inverse/blob/main/docs/SUMMARY.pdf">Summary PDF</a>
+      <a href="https://kaliningroup.github.io/mic_hackathon_3/">MIC Hackathon 3</a>
+    </nav>
+    
+  </div>
+</footer>
+
+<script src="assets/twin.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

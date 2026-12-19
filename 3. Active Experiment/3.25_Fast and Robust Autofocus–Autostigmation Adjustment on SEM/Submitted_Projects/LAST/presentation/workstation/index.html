@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LAST</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><b>LAST</b><span>Interactive Digital Twin of a Recorded SEM</span></div>
+  <div class="counter" aria-live="polite" data-tip="Scans used out of the cap">Scans: <output id="scan-count">1 / 25</output></div>
+  <button class="about-link" id="about-open">About</button>
+</header>
+<div class="task" id="task" role="status" aria-live="polite"></div>
+
+<main class="desk">
+  <section class="stage" aria-label="Image area">
+    <div class="toolbar">
+      <span class="tgroup modes" role="tablist" aria-label="Operating mode">
+        Mode:
+        <button role="tab" data-mode="manual" data-tip="You set focus and the two stigmators and scan">Manual</button>
+        <button role="tab" data-mode="auto" data-tip="Watch one controller run from the chosen start">Auto</button>
+        <button role="tab" data-mode="compare" data-tip="Two controllers, or your run against one, from the same start">Compare</button>
+      </span>
+      <span class="tgroup">
+        <label for="start" id="start-label">Start:</label>
+        <input type="number" id="start" min="1" step="1" value="1">
+        <span id="start-of"></span>
+        <button id="random" data-tip="Choose a start at random">Random</button>
+      </span>
+      <span class="tgroup">
+        <label for="cap" data-tip="Most scans a run may use. The benchmark uses 25 and 50">Max Scans:</label>
+        <select id="cap"><option value="25">25</option><option value="50">50</option></select>
+        <button id="reset" data-tip="Return to the start setting and clear the run (R)">Reset</button>
+      </span>
+    </div>
+    <div class="views" id="views"></div>
+    <div class="strips" id="strips"></div>
+  </section>
+
+  <aside class="panel" aria-label="Operation panel">
+    <fieldset class="group" id="manual-group">
+      <legend>Optics (Steps)</legend>
+      <div class="knob" data-axis="0"><div class="knob-head"><span data-tip="Focus, in lattice steps from the start. The expert setting stays hidden until the run ends">Focus</span><span class="hk">A/D</span><output></output></div><div class="slide"><input type="range" aria-label="Focus request"><i class="acq"></i><div class="ticks"></div></div></div>
+      <div class="knob" data-axis="1"><div class="knob-head"><span data-tip="Stigmator X, in lattice steps from the start">X Stigmator</span><span class="hk">W/S</span><output></output></div><div class="slide"><input type="range" aria-label="Stigmator X request"><i class="acq"></i><div class="ticks"></div></div></div>
+      <div class="knob" data-axis="2"><div class="knob-head"><span data-tip="Stigmator Y, in lattice steps from the start">Y Stigmator</span><span class="hk">Q/E</span><output></output></div><div class="slide"><input type="range" aria-label="Stigmator Y request"><i class="acq"></i><div class="ticks"></div></div></div>
+      <div class="row actions">
+        <button id="scan" data-tip="Acquire an image at the requested setting. Costs one scan (Enter)">Scan <small>(Enter)</small></button>
+        <button id="stop" data-tip="Declare the current image focused and end the run. Free (X)">Stop <small>(X)</small></button>
+      </div>
+    </fieldset>
+
+    <fieldset class="group" id="auto-group">
+      <legend>Controller</legend>
+      <div class="row"><label for="arm-a" id="arm-a-label" data-tip="Classical: SEM-FASTGym line search on sharpness. Learned: the trained policy. Reserve: returns to the best image seen before the scan limit. LAST: learned policy that keeps scanning until the limit, then applies the reserve">Controller:</label><select id="arm-a"></select></div>
+      <div class="row" id="arm-b-row"><label for="arm-b" id="arm-b-label">Right:</label><select id="arm-b"></select></div>
+      <div class="row transport">
+        <button id="back" data-tip="Back one paid scan (Left arrow)">&#9664;</button>
+        <button id="play" data-tip="Run or pause (Space)">Run</button>
+        <button id="step" data-tip="Forward one paid scan (Right arrow)">&#9654;</button>
+        <select id="rate" aria-label="Rate"><option value="700">Slow</option><option value="320" selected>Normal</option><option value="120">Fast</option></select>
+      </div>
+    </fieldset>
+
+    <fieldset class="group" id="pane-readout">
+      <legend>Readout</legend>
+      <table class="readout" id="readout"></table>
+    </fieldset>
+    <fieldset class="group" id="pane-nav">
+      <legend data-tip="Path of acquired settings in three planes, in steps from the start">Navigator</legend>
+      <svg id="nav" viewBox="0 0 300 104" role="img" aria-label="Acquired settings projected on three planes, in steps from the start"></svg>
+    </fieldset>
+
+    <fieldset class="group result" id="result" hidden></fieldset>
+  </aside>
+</main>
+
+<details class="log" id="log">
+  <summary>Event Log</summary>
+  <div id="log-tables"></div>
+</details>
+
+<div id="tip" role="tooltip" hidden></div>
+
+<dialog id="about">
+  <h2>About LAST</h2>
+  <dl>
+    <dt>What It Is</dt><dd>Recorded SEM images of one specimen volume (vol_20) from SEM-FASTGym, replayed offline. Not a live microscope</dd>
+    <dt>Images</dt><dd>Settings inside the recorded range are real images. Settings just outside it are rendered by the simulator and marked Rendered</dd>
+    <dt>Start</dt><dd>Any of the 729 recorded settings, numbered 1 to 729. The write-up uses starts 231, 33 and 105</dd>
+    <dt>Scans</dt><dd>Each new image costs one scan, including returns to an earlier setting. Stop is free. Going past the edge ends the run</dd>
+    <dt>Controllers</dt><dd>They run in this page and match all 7,290 frozen vol_20 runs exactly</dd>
+    <dt>Keys</dt><dd>Manual: A D focus, W S stigmator X, Q E stigmator Y, Shift two steps, Enter scan, X stop, R reset<br>Auto and Compare: Space run, arrow keys step</dd>
+    <dt>Data</dt><dd>SEM-FASTGym v1.0, <a href="https://doi.org/10.5281/zenodo.25042491">doi:10.5281/zenodo.25042491</a>, CC BY 4.0<br>Simulator and classical search: <a href="https://github.com/zzy-kevin/SEM-FASTGym/tree/95d5048c8623050ba747a8a16940952c23c87350">SEM-FASTGym 95d5048</a>, MIT<br>LAST: MIT</dd>
+  </dl>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

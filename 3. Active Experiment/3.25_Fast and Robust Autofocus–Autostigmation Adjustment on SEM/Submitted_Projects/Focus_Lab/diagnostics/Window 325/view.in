@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Travel Limits · One failed move</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f7f4;color:#102e41;font:16px/1.48 system-ui,sans-serif}
+main{width:min(1050px,94%);margin:28px auto}h1{font:600 clamp(28px,4vw,47px)/1.1 Georgia,serif;letter-spacing:-.7px;margin:12px 0}
+h2{font-size:18px;margin:0}p{margin:10px 0}.note{font-size:14px;color:#425b67}.small{font:700 13px/1.2 system-ui;letter-spacing:.14em;color:#087164}
+.box{padding:20px;background:#fff;border:1px solid #d5dfdd;border-radius:12px}
+header{margin-bottom:20px}header p{max-width:80ch}section{display:grid;grid-template-columns: minmax(0,1.3fr) minmax(0,1fr);gap:18px}
+select,button{font:inherit;color:inherit;background:white;border:1px solid #aebfbe;border-radius:7px;min-height:42px;padding:7px 12px;cursor:pointer}
+select{max-width:100%;width:100%;margin-bottom:16px}button:hover,select:hover{background:#e8f3f0}button:disabled{opacity:.5;cursor:default}
+.primary{background:#103952;color:white;border:0}.primary:hover{background:#106a6c}
+.slider{display:flex;align-items:center;gap:8px;margin:12px 0 8px}input{flex:1;min-width:40px;accent-color:#08695d}
+.counter{display:flex;justify-content:space-between;font-size:15px;flex-wrap:wrap;gap:5px}#status{color:#056856;font-weight:650}#status.exit{color:#ae3b16}
+#boxplot{display:block;width:100%;margin:12px auto}#image{width:100%;height:auto;max-width:388px;display:block;margin:auto}
+#picture{position:relative;background:#102e41;max-width:388px;margin:auto;aspect-ratio:1;display:grid;place-items:center}
+#missing{color:white;position:absolute;text-align:center;padding:24px;max-width:32ch}
+[hidden]{display:none!important}.buttons{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+table{width:100%;border-collapse:collapse;font-size:14px}td,th{text-align:left;padding:7px 6px;border-bottom:1px solid #e6ebea}
+td:nth-child(2),th:nth-child(2){text-align:center}tr.active{background:#e2f1ed}footer{margin:16px 0 20px}a{color:#06695e}
+@media(max-width:760px){section{grid-template-columns:1fr}main{margin:16px auto}.box{padding:14px}.slider{gap:4px}td,th{padding:6px 3px}table{font-size:13px}}
+</style>
+<main><header><div class="small">TRAVEL LIMITS &nbsp; / &nbsp; SEM &nbsp; / &nbsp; 3.25</div>
+<h1>What happens at the seventh request?</h1>
+<p>Start the same controller at the same position. Move one stigmator limit from +3 to +1. The controller requests X = +2 on request 7. The full grid has that frame. The restricted run ends there.</p></header>
+<section><div class="box">
+<label for="policy" class="note">Choose a recorded trajectory</label>
+<select id="policy"></select>
+<div class="counter"><strong id="counter"></strong><span id="status" aria-live="polite"></span></div>
+<div class="slider"><button id="back" aria-label="Previous request">←</button><input id="step" type="range" min="1" value="7" aria-label="Request number"><button id="next" aria-label="Next request">→</button></div>
+<svg id="boxplot" viewBox="0 0 476 173" role="img" aria-label="Requested focus, X and Y offsets. Zero is the expert setting."></svg>
+<div class="note">The dots show the request. The shaded range shows permitted grid positions. The expert setting is zero on all three axes.</div>
+<div class="buttons"><button class="primary" id="flip">Compare request 7</button><button id="end">Show last request</button></div>
+</div>
+<div class="box"><div id="picture"><img id="image" alt="Recorded SEM frame at the selected grid setting"><div id="missing" hidden><h2>No image returned</h2><p>The X request is outside the permitted window. This failed request still uses one unit of the budget.</p></div></div>
+<p class="note" id="caption"></p></div></section>
+<div class="box" style="margin-top:16px"><h2>Same physical start, five outcomes</h2><table><thead><tr><th>Controller and limits</th><th>Requests</th><th>Outcome</th></tr></thead><tbody id="results"></tbody></table>
+<p class="note">This example was selected after scoring. It illustrates the mechanism. Across all 40,110 paired starts in the one-wall test, moving the wall cost the hybrid 11,367 previously exact stops and cost search 2,559. The counts include repeated physical positions.</p></div>
+<footer class="note">Volume 01 · 29 March · Grid indices (Z, X, Y) · Initial frame counts as request 1 · Cap 25<br>
+Unmodified recorded images from <a href="https://doi.org/10.5281/zenodo.25042491">Zhang et al., SEM-FASTGym V1.0</a> under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. The travel restriction is an offline test.</footer>
+</main>
+<script>
+const runs=__RECORDS__, images=__IMAGES__;
+const el=id=>document.getElementById(id), select=el('policy'), step=el('step');
+runs.forEach((r,i)=>select.add(new Option(r.label,i)));
+function set(i,n){select.value=i;step.max=runs[i].path.length;step.value=Math.min(n,+step.max);render()}
+function render(){
+let i=+select.value,r=runs[i],n=+step.value,p=r.path[n-1],done=n===r.path.length,exit=done&&r.code===2;
+el('counter').textContent='Request '+n+' of '+r.path.length;
+el('status').textContent=done?r.status:'Frame acquired';el('status').className=exit?'exit':'';
+el('back').disabled=n===1;el('next').disabled=done;
+el('flip').textContent=i===0?'Restrict X at request 7':'Show full grid at request 7';
+let s='',X=q=>251+51*q;
+for(let q=-3;q<=3;q++)s+='<text x="'+X(q)+'" y="18" text-anchor="middle" fill="#435a66" font-size="15">'+q+'</text>';
+for(let j=0;j<3;j++){
+const mx=j===1?r.xmax:3,y=49+j*49,c=p[j]>mx?'#b84416':'#06766b';
+s+='<text x="0" y="'+(y+5)+'" font-size="16" fill="#112d41">'+['Focus','Stig X','Stig Y'][j]+'</text><rect x="83" y="'+(y-14)+'" rx="5" width="'+(X(mx)-68)+'" height="28" fill="#dfeae9"/>';
+for(let q=-3;q<=3;q++)s+='<circle cx="'+X(q)+'" cy="'+y+'" r="'+(q===0?5:3)+'" fill="'+(q>mx?'#d9b8a8':'#7e9699')+'"/>';
+s+='<circle cx="'+X(p[j])+'" cy="'+y+'" r="10" stroke="white" stroke-width="2" fill="'+c+'"/><text x="464" y="'+(y+5)+'" text-anchor="end" fill="'+c+'" font-size="17" font-weight="700">'+p[j]+'</text>';
+}
+el('boxplot').innerHTML=s;el('image').hidden=exit;el('missing').hidden=!exit;
+if(!exit)el('image').src=images[p.join(',')];else el('image').removeAttribute('src');
+el('caption').textContent=(exit?'Rejected request':'Recorded SEM frame')+' · ('+p.join(', ')+')';
+el('results').innerHTML=runs.map((r,j)=>'<tr class="'+(i===j?'active':'')+'"><td>'+r.label+'</td><td>'+r.path.length+'</td><td>'+r.status+'</td></tr>').join('');
+}
+step.oninput=render;select.onchange=()=>set(+select.value,+step.value);
+el('next').onclick=()=>set(+select.value,+step.value+1);
+el('back').onclick=()=>set(+select.value,+step.value-1);
+el('end').onclick=()=>set(+select.value,99);el('flip').onclick=()=>set(+select.value===0?1:0,7);set(1,7)
+</script></html>

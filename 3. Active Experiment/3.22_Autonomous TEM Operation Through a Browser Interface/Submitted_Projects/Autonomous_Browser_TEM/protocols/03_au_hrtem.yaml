@@ -1,0 +1,103 @@
+# EXAMPLE protocol: Lab 03 of the TEM digital twin, HRTEM of a gold nanoparticle.
+#
+# Provenance: written by Claude (Claude Code) when this agent was first built (2026-12-17), from the twin's own
+# Lab 03 goals shown on screen ("Scherzer focus (-60 +/- 20 nm)", "Spread for coherence (alpha_s < 0.1 mrad)")
+# and its Session report ("Goals: 2 / 2"). It is not an official lab document.
+#
+# Normally the planning agent writes a protocol like this one ON ITS OWN for each user task (saved as
+# runs/<ts>/protocol_taskNN.yaml). This file is shown to the planner as a format example, and can be run
+# directly with:  python run_agent.py --protocol protocols/03_au_hrtem.yaml
+#
+# The instrument manual (ui_guide) and the general safety constraints live in instruments/tem_twin.yaml and are
+# merged in at run time; `constraints` here are only the task-specific ones.
+#
+# Step fields
+#   id / title       identifiers used in logs and the report
+#   instruction      what to do (operator's view; no pixel coordinates)
+#   success          the visual evidence that the step is done; checked by an independent verifier
+#   hold_s           wait this long before verifying (the twin requires goals to be held)
+#   max_actions      budget of UI actions for the step before it is declared failed
+#   verify           false = informational step, the verifier only checks readouts were captured
+#   critical         true = abort the run if this step fails
+#   record           readouts the operator must report during the step (checked by the harness, not on screen)
+
+name: "Lab 03: Au nanoparticle HRTEM at Scherzer focus"
+url: "https://cab-ucf.github.io/tem/#03-au-hrtem"
+objective: >
+  On a 200 kV LaB6 TEM (Cs = 1 mm) imaging gold nanoparticles at 500 kx, set the objective lens to
+  Scherzer defocus (about -60 nm) and spread the illumination so that it is spatially coherent
+  (convergence alpha_s < 0.1 mrad), so that Au lattice fringes are transferred. Verify each setting
+  on the instrument readouts and close with the session report.
+
+constraints:
+  - "Do not touch apertures or the stage: they are not part of this protocol."
+
+steps:
+  - id: setup_ui
+    title: "Bring up the operator UI"
+    instruction: >
+      Open the Control panel (F7) and the Control PC window (F8), then expand "Instrument controls" in the PC window
+      so the TEMTWIN Control lab tracker and readouts are visible.
+    success: >
+      The Control panel window lists knob rows with -/+ buttons, and the TEMTWIN Control screen shows the lab
+      tracker ("Step 1 of 2: Scherzer focus ...") and a readout block including Magnification and Defocus.
+    hold_s: 0
+    max_actions: 10
+    critical: true
+
+  - id: survey
+    title: "Record the starting state and inspect the specimen"
+    instruction: >
+      First read and record the starting readouts from TEMTWIN Control: magnification, defocus, intensity (C2),
+      acquisition/exposure time, beam current, dose rate. Then click "Instrument controls" to COLLAPSE it so the live
+      camera image (left) and its FFT (right) are shown in the PC window, and describe the field of view in your
+      observation: is an Au particle (darker, faceted region with sharp edges, possibly lattice fringes) visible?
+      Zoom on the camera image if useful. Finish with step_done while the camera image is on screen.
+    success: >
+      The Control PC window shows the live camera image (with its scale bar) and the FFT, i.e. "Instrument controls"
+      is collapsed.
+    record: [Magnification, Defocus, Intensity (C2), Acquisition, Beam current, Dose rate]
+    hold_s: 0
+    max_actions: 8
+
+  - id: scherzer_focus
+    title: "Objective lens to Scherzer defocus"
+    instruction: >
+      If "Instrument controls" in the PC window is collapsed, click it to expand the TEMTWIN Control readouts first.
+      Set the objective defocus to Scherzer, -60 nm (acceptable window -80 nm to -40 nm), using the FOCUS [F]
+      "-" button in the Control panel (scroll the panel to reach the FOCUS row). First press once to learn the step
+      size from the value change, then press the remaining number of times. Negative = underfocus.
+      Read the Defocus value back on the TEMTWIN Control readouts. The goal must be held for 2 s.
+    success: >
+      The Defocus readout (TEMTWIN Control and/or the FOCUS row of the Control panel) is between -80 nm and -40 nm,
+      and the lab tracker no longer shows step 1: it shows "Step 2 of 2" or "Lab complete".
+    hold_s: 3
+    max_actions: 14
+    critical: true
+
+  - id: spread_coherence
+    title: "Spread the illumination for spatial coherence"
+    instruction: >
+      A converged beam is not spatially coherent. Spread the beam with INTENSITY [I] (C2): in the Control panel
+      (scroll up to reach the INTENSITY row) lower the value in small steps with the "-" button (start with ~3 clicks,
+      then check the lab tracker; continue a few clicks at a time). Stop as soon as the tracker shows "Lab complete"
+      (alpha_s < 0.1 mrad held for 1 s). Do not change FOCUS. The image gets dimmer when the beam spreads; you may
+      lengthen EXPOSURE [E] with its "+" button (e.g. to 2-4 s) to compensate.
+    success: >
+      The TEMTWIN Control lab tracker shows "Lab complete", and the Defocus readout is still between -80 and -40 nm.
+    hold_s: 2
+    max_actions: 16
+    critical: true
+
+  - id: session_report
+    title: "Verify with the session report"
+    instruction: >
+      Open the Session report: click the "?" button in the top-right corner of the screen, then click "Report" in the
+      menu bar that appears. Read Goals, Peak specimen dose, Filament wear, CCD burn and Vacuum OK, and put them into
+      `readouts`. Zoom on the report window if the text is small.
+    success: >
+      A "Session report" window is visible and shows "Goals: 2 / 2" with both goals checked
+      (Scherzer focus and Spread for coherence), CCD burn 0 and Vacuum OK true.
+    record: [Goals, Peak specimen dose, Filament wear, CCD burn, Vacuum OK]
+    hold_s: 0
+    max_actions: 8

@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Focus Lab | SEM autofocus and astigmatism correction</title>
+<meta name="description" content="Replay 20 microscope images and see how a controller can find the expert setting and then lose it. ML for Microscopy Hackathon 3, challenge 3.25.">
+<meta property="og:image" content="https://rdpujari.github.io/travel-limits/watch/cover.jpg">
+<style>
+:root{--bg:#fbfbf9;--ink:#1b1f24;--soft:#57606a;--line:#d9dde2;--card:#ffffff;--accent:#0b5cad;--accent-ink:#ffffff;--num:#b4450b}
+@media (prefers-color-scheme:dark){:root{--bg:#12151a;--ink:#e8eaed;--soft:#a3acb7;--line:#2c333c;--card:#1a1f26;--accent:#6cb0f5;--accent-ink:#0b1620;--num:#f0a35e}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+main{max-width:980px;margin:0 auto;padding:48px 22px 72px}
+h1{font-size:clamp(2rem,5vw,3rem);line-height:1.1;margin:0 0 14px;letter-spacing:-0.02em}
+h2{font-size:1.45rem;margin:56px 0 14px;letter-spacing:-0.01em}
+p{margin:0 0 14px}
+a{color:var(--accent)}
+.lead{font-size:1.25rem;line-height:1.5;max-width:44em}
+.by{color:var(--soft);margin:18px 0 22px}
+.links{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 34px}
+.links a{display:inline-block;padding:9px 16px;border-radius:8px;border:1px solid var(--line);background:var(--card);text-decoration:none;font-weight:600}
+.links a.main{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.links a:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+figure{margin:0 0 18px}
+figure img{width:100%;height:auto;border:1px solid var(--line);border-radius:10px;background:#fff}
+figcaption{color:var(--soft);font-size:.92rem;margin-top:8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px 18px 8px}
+.card .n{font-size:1.7rem;font-weight:700;color:var(--num);line-height:1.2;font-variant-numeric:tabular-nums}
+.card h3{font-size:1.02rem;margin:6px 0 6px}
+.card p{font-size:.95rem;color:var(--soft)}
+table{border-collapse:collapse;width:100%;font-size:.95rem}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--soft);font-weight:600}
+.scroll{overflow-x:auto}
+pre{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;font:14px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace}
+ul{padding-left:20px;margin:0 0 14px}
+footer{margin-top:56px;padding-top:18px;border-top:1px solid var(--line);color:var(--soft);font-size:.92rem}
+a:hover{text-decoration-thickness:2px}.links a:hover,button:hover{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.links a.main:hover{filter:brightness(.93)}.links{margin-bottom:26px}
+.replay{border-radius:10px;border:1px solid var(--line);background:var(--card);padding:18px}
+.panels{display:grid;grid-template-columns:1fr 1fr 1.65fr;gap:18px}
+.panels h3{margin:0 0 9px;font-size:1rem;font-weight:650;line-height:1.4}
+.panels img{display:block;aspect-ratio:1;border:0;border-radius:5px}
+.meta,.chart text,.controls{font-variant-numeric:tabular-nums}.meta{display:flex;justify-content:space-between;font-size:.88rem;margin-top:8px;color:var(--soft);gap:4px}
+.meta strong{font-weight:650;color:var(--ink)}.trace{align-self:start;min-width:0}.chart{display:block;width:100%;margin-top:4px}.chart text{fill:var(--soft);font-size:14px}.chart .gridline{stroke:var(--line)}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:.85rem;line-height:1.4}
+.legend span:before{content:'';display:inline-block;width:21px;border-top:3px solid var(--accent);margin:0 6px 4px 0}
+.legend span:first-child:before{border-color:var(--num);border-top-style:dashed}
+.controls{display:flex;align-items:center;gap:16px;border-top:1px solid var(--line);padding-top:14px;margin-top:15px;font-size:.95rem}
+button{color:var(--accent);background:var(--card);border:1px solid var(--line);padding:7px 12px;border-radius:7px;font:inherit;font-weight:600;cursor:pointer}
+input{cursor:pointer;accent-color:var(--accent);flex:1;min-width:40px;height:26px;margin:0}
+button:focus-visible,input:focus-visible,.scroll:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+#play{min-width:95px;background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+#status{margin:10px 0 0;font-size:.95rem}.step{display:flex;gap:7px}.step button{min-width:42px}
+.scroll table{font-variant-numeric:tabular-nums}.rates :is(th,td):not(:first-child){text-align:right}
+.rates .highlight{font-weight:650;color:var(--num)}.scroll{margin-bottom:14px}
+figure img{display:block}footer{overflow-wrap:anywhere}h2{line-height:1.3}
+@media(max-width:810px){.panels{grid-template-columns:1fr 1fr;gap:14px}.trace{grid-column:1/-1;width:100%}.chart{max-height:190px}.trace h3,.legend{text-align:center;justify-content:center}.panels h3{font-size:.92rem}.meta{font-size:.85rem}.controls{gap:10px}.links a{padding:8px 12px}}
+@media(max-width:560px){body{font-size:16px}main{padding:28px 15px 48px}.lead{font-size:1.1rem}.links{gap:7px}.links a{font-size:.9rem;padding:8px 10px}.replay{padding:11px}.panels{gap:12px 9px}.meta{flex-direction:column;gap:1px;font-size:.83rem}.controls{flex-wrap:wrap}.controls input{order:4;flex-basis:100%}#counter{margin-left:auto}#play{min-width:78px}.trace h3{margin-bottom:4px}.chart{max-height:154px}.legend{gap:10px}h2{margin-top:36px}.grid{grid-template-columns:1fr}th,td{padding:9px 5px;font-size:.85rem}.rates table{min-width:340px}.papers table{min-width:530px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+button:disabled{opacity:.5;cursor:default}
+</style></head><body><main>
+<h1>Focus Lab</h1>
+<p class="lead">What if a scanning electron microscope finds the right focus and then moves away? With a limit of 20 images, my controller and the supplied agent each reached the expert setting about three times in four. My controller stopped there in 74.72% of runs and the supplied agent in 48.49%. A simple return rule raised the agent’s rate to 62.95% without retraining.</p>
+<p class="by">Rohitdutt Pujari · FAU Erlangen · Microscopy Hackathon 3, <a href="https://github.com/KalininGroup/2026_ML_for_Microscopy/blob/main/3.%20Active%20Experiment/3.25_Fast%20and%20Robust%20Autofocus%E2%80%93Autostigmation%20Adjustment%20on%20SEM/3.25_README.md">challenge 3.25</a></p>
+<nav class="links" aria-label="Project materials">
+<a class="main" href="docs/Travel-Limits-3.25.pdf">Report (PDF)</a>
+<a href="app/Focus-Lab.html">Open Focus Lab</a>
+<a href="https://www.youtube.com/watch?v=fuKp5lE-s5I">Video (2:38)</a>
+<a href="https://drive.google.com/file/d/1tOHZBRNy-np53KPEOdWDE1A4z0WX5CHq/view">Video file</a>
+<a href="https://colab.research.google.com/github/rdpujari/travel-limits/blob/main/Results.ipynb">Open in Colab</a>
+<a href="https://github.com/rdpujari/travel-limits/blob/main/Results.ipynb">Results notebook</a>
+<a href="https://github.com/rdpujari/travel-limits">Code and data</a>
+<a href="https://github.com/rdpujari/travel-limits/blob/main/studies/README.md">Findings in full</a>
+</nav>
+<figure>
+<div class="replay">
+<div class="panels">
+<div><h3>Original agent</h3><img id="a" src="docs/replay/25027e8eeb.png" alt="The original agent finishes one focus step away." width="388" height="388">
+<div class="meta"><span id="na">Image 20</span><strong id="da">1 step away</strong></div></div>
+<div><h3>With return rule</h3><img id="b" src="docs/replay/928caf4441.png" alt="The modified agent returns to the expert setting." width="388" height="388">
+<div class="meta"><span id="nb">Image 19</span><strong id="db">Expert setting</strong></div></div>
+<div class="trace">
+<h3>Distance from the expert setting</h3>
+<div class="legend"><span>Original agent</span><span>With return rule</span></div>
+<svg class="chart" viewBox="0 0 366 205" role="img" aria-label="Both paths reach zero at image 12. They diverge after image 16. The return rule reaches zero again at image 19. The original agent finishes one step away at image 20.">
+<path class="gridline" d="M30 166h323"/><text x="16" y="170" text-anchor="middle">0</text><path class="gridline" d="M30 132h323"/><text x="16" y="136" text-anchor="middle">2</text><path class="gridline" d="M30 98h323"/><text x="16" y="102" text-anchor="middle">4</text><path class="gridline" d="M30 64h323"/><text x="16" y="68" text-anchor="middle">6</text><path class="gridline" d="M30 30h323"/><text x="16" y="34" text-anchor="middle">8</text><text x="30" y="185" text-anchor="middle">1</text><text x="98" y="185" text-anchor="middle">5</text><text x="183" y="185" text-anchor="middle">10</text><text x="217" y="185" text-anchor="middle">12</text><text x="285" y="185" text-anchor="middle">16</text><text x="353" y="185" text-anchor="middle">20</text><text x="30" y="17">Steps</text><text x="190" y="202" text-anchor="middle">Image request</text><line id="cursor" x1="353" x2="353" y1="24" y2="168" stroke="var(--soft)" stroke-dasharray="3 4"/><polyline points="30,30 47,47 64,64 81,81 98,64 115,98 132,115 149,98 166,115 183,132 200,149 217,166 234,149 251,132 268,115 285,115 302,132 319,149 336,166" fill="none" stroke-linejoin="round" stroke="var(--accent)" stroke-width="3"/><polyline points="30,30 47,47 64,64 81,81 98,64 115,98 132,115 149,98 166,115 183,132 200,149 217,166 234,149 251,132 268,115 285,115 302,132 319,115 336,149 353,149" fill="none" stroke-linejoin="round" stroke="var(--num)" stroke-width="3" stroke-dasharray="5 5"/><circle id="dota" cx="353" cy="149" r="6" fill="var(--num)"/><circle id="dotb" cx="336" cy="166" r="4" fill="var(--accent)" stroke="var(--card)"/>
+</svg></div>
+</div>
+<div class="controls" hidden id="controls" style="display:none">
+<button id="play" type="button">Replay</button>
+<span class="step"><button title="Previous request" aria-label="Previous request" id="prev" type="button">←</button><button title="Next request" aria-label="Next request" id="next" type="button">→</button></span>
+<input id="frame" aria-label="Image request" type="range" min="1" max="20" value="20">
+<output id="counter" for="frame">20 / 20</output>
+</div>
+<p id="status">The return rule stops at the expert setting on image 19. The original agent finishes one focus step away.</p>
+</div>
+<figcaption>Volume 35, a selected recovery from the video. At image 12 both paths reach the expert setting. They follow the same moves through image 16. Distance is the sum of the steps away on focus and the two stigmators. Only the evaluator sees these offsets.</figcaption>
+</figure>
+<h2>What changed at 20 image requests?</h2>
+<p>I started each controller at all 25,346 settings across the 40 recorded SEM-FASTGym volumes. A visit counts when focus and both controls for directional blur match the operator’s settings at the same time. An exact stop means the controller finishes there. The supplied agent must also issue a stop command. I averaged the results within each volume and gave all volumes equal weight.</p>
+<div class="grid">
+<div class="card"><div class="n">75.22% visited</div><h3>48.49% stopped there</h3><p>The supplied reinforcement learning agent, trained with proximal policy optimization (PPO), often moved away again. In 8.13% of all runs it ran out of requests at the right setting without issuing a stop command.</p></div>
+<div class="card"><div class="n">62.95% exact</div><h3>A return rule for the same agent</h3><p>With four requests left, the controller returns to the sharpest setting it has seen if it can get there. Exact stops improved in 39 of 40 volumes. Mean image use fell from 17.69 to 15.89.</p></div>
+<div class="card"><div class="n">74.72% exact</div><h3>Checking the learned correction</h3><p>My hybrid controller, Agreement, checks the direction of a proposed stigmator correction against detail in the images. It reached the expert setting in 75.21% of runs and rarely left it. It used 18.65 requests on average.</p></div>
+</div>
+<h2>How the controllers work</h2>
+<p>Astigmatism can leave edges sharp in one direction and blurred in another. Agreement first adjusts focus, then compares images on either side of the focus peak when both are available. It accepts a neural network’s initial stigmator correction only if a second estimate from directional image gradients agrees on the sign. It then refines one control at a time in steps of one or two grid positions.</p>
+<figure><img src="app/stops.svg" width="1000" height="355" loading="lazy" alt="Visits and stops under two budgets. At 25 requests, Agreement stops correctly in 85% of runs, compared with 66.12% for PPO.">
+<figcaption>Each bar extends to the visit rate. The orange segment shows how often a controller reached the setting but failed to stop there. The authors supplied five groups of volumes for evaluation.</figcaption></figure>
+<p>The return rule is a separate change to PPO. It can only choose among settings the agent has already visited. A random choice with the same return cost gave 51.38% exact stops. Choosing by sharpness gave 62.95%. Even if we credit PPO for finishing at the right setting without issuing a stop command, its rate rises only to 56.62%.</p>
+<h2>How many images does it take?</h2>
+<p>Each run has a maximum budget. The first image, repeats, return moves and attempted exits all count. Reserving two requests leaves more room for search. Reserving six reduces image use but cuts the search short. I chose four for the main test and used two and six to check sensitivity.</p>
+<div class="scroll rates" tabindex="0" role="region" aria-label="Image budget and exact stop comparison">
+<table><thead><tr><th>Controller</th><th>Limit</th><th>Exact stops</th><th>Mean requests</th></tr></thead><tbody>
+<tr><td>Original PPO</td><td>20</td><td>48.49%</td><td>17.69</td></tr>
+<tr><td>PPO, reserve 2</td><td>20</td><td>69.33%</td><td>17.05</td></tr>
+<tr class="highlight"><td>PPO, reserve 4</td><td>20</td><td>62.95%</td><td>15.89</td></tr>
+<tr><td>PPO, reserve 6</td><td>20</td><td>53.78%</td><td>14.37</td></tr>
+<tr><td>Earlier hybrid</td><td>20</td><td>74.74%</td><td>19.00</td></tr>
+<tr><td>Agreement</td><td>20</td><td>74.72%</td><td>18.65</td></tr>
+<tr><td>Original PPO</td><td>25</td><td>66.12%</td><td>19.52</td></tr>
+<tr><td>Classical search</td><td>25</td><td>77.53%</td><td>21.63</td></tr>
+<tr><td>Earlier hybrid</td><td>25</td><td>83.02%</td><td>21.90</td></tr>
+<tr class="highlight"><td>Agreement</td><td>25</td><td>85.00%</td><td>20.93</td></tr>
+</tbody></table></div>
+<p>At 20 requests the two hybrids were effectively tied. At 25, Agreement gained 1.98 percentage points over the earlier hybrid while using about one fewer image. Request counts do not measure scan or settling time. <a href="https://github.com/rdpujari/travel-limits/blob/main/studies/Robustness%20325/stop.csv">Controller data</a> · <a href="https://github.com/rdpujari/travel-limits/blob/main/studies/Robustness%20325/equal_summary.csv">Return comparisons</a></p>
+<h2>How Valency MCP shaped the work</h2>
+<p>Could a search follow its score perfectly and still choose the wrong image? A literature search led me to test the score separately from the controller. In volume 13, the original score ranked the expert setting 340th out of 343. Averaging log gradient energy at four scales of each image put it first. Even then, the earlier search stopped correctly from only 82 of the 343 starts.</p>
+<div class="scroll papers" tabindex="0" role="region" aria-label="Valency literature and experiments"><table><thead><tr><th>Search</th><th>Paper</th><th>Decision</th></tr></thead><tbody>
+<tr><td>Paired defocus images</td><td><a href="https://doi.org/10.1038/s41467-024-45042-3">Schubert et al., DeepFocus</a></td><td>Compare the learned correction with local search and credit prior work on paired probes.</td></tr>
+<tr><td>False peaks and noise</td><td><a href="https://doi.org/10.1111/j.1365-2818.2010.03383.x">Rudnaya et al.</a></td><td>Rank every setting in each grid. The expert setting ranked first on 34 of 40 grids with the original score and all 40 with the revised score.</td></tr>
+</tbody></table></div>
+<p>I chose the score after inspecting those grids. The <a href="https://github.com/rdpujari/travel-limits/blob/main/docs/Valency.md">search record</a> links each decision to its query and saved measurements.</p>
+<h2>Try it in Focus Lab</h2>
+<p><a href="app/Focus-Lab.html">Open the full app</a> (about 89 MB). Choose <strong>PPO vs return</strong> in volume 32 and play the two paths. This example recovers a missed stop, yet the rule reduced average success on that volume by 1.42 percentage points. In <strong>Manual tuning</strong>, adjust all three controls yourself and compare your stop with Agreement’s.</p>
+<figure><a href="app/Focus-Lab.html"><img src="app/preview/wide.png" loading="lazy" alt="Open the Focus Lab viewer with the recorded images, controls and sharpness trace."></a><figcaption>The app includes replay, manual tuning, benchmark comparisons and simulated stress tests. <a href="watch/">Watch the walkthrough or read the transcript</a>.</figcaption></figure>
+<h2>Check the numbers</h2>
+<p>The <a href="https://colab.research.google.com/github/rdpujari/travel-limits/blob/main/Results.ipynb">results notebook</a> recalculates the averages from saved per-volume tables. To check a local copy with Python 3.12, run the following commands.</p>
+<pre><code>git clone https://github.com/rdpujari/travel-limits
+cd travel-limits
+python -I -B verify_release.py
+python -I -B docs/check_valency.py</code></pre>
+<h2>Limits</h2>
+<ul>
+<li>These are offline replays. Requiring every image to come from the recorded grid lowers Agreement’s exact stop rate at 25 requests from 85.00% to 74.86%.</li>
+<li>In a separate test I held out each acquisition date during training. Agreement reached 84.24% exact stops at 25 requests, but only 20.76% on volume 14. Specimens may recur across dates.</li>
+<li>The same recordings informed development and evaluation. I have yet to test the controller on independent physical specimens or a live microscope.</li>
+</ul>
+<footer>Original code under the MIT licence. Recorded micrographs from <a href="https://doi.org/10.5281/zenodo.25042491">SEM-FASTGym V1.0, Zhang et al.</a> under <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. <a href="https://github.com/rdpujari/travel-limits/blob/main/focus/analysis/Provenance.md">Prior work, AI assistance and credits</a> · <a href="https://github.com/rdpujari/travel-limits/blob/main/docs/Reproduce.md">Reproduction guide</a></footer>
+</main>
+<script>
+const data={"original":[{"img":"a06dfacf9b.png","p":[4,-2,2],"dist":8},{"img":"9a83076f68.png","p":[3,-2,2],"dist":7},{"img":"5bfd892ae6.png","p":[2,-2,2],"dist":6},{"img":"e4f64ad1c2.png","p":[1,-2,2],"dist":5},{"img":"188407be16.png","p":[1,-3,2],"dist":6},{"img":"eae776ec93.png","p":[1,-1,2],"dist":4},{"img":"a00c4e9cf5.png","p":[1,0,2],"dist":3},{"img":"564ea78e0b.png","p":[1,1,2],"dist":4},{"img":"a00c4e9cf5.png","p":[1,0,2],"dist":3},{"img":"9455579799.png","p":[0,0,2],"dist":2},{"img":"6ae7059969.png","p":[0,0,1],"dist":1},{"img":"928caf4441.png","p":[0,0,0],"dist":0},{"img":"e13e9683a4.png","p":[0,-1,0],"dist":1},{"img":"64e4d0e0e2.png","p":[-1,-1,0],"dist":2},{"img":"70a3fb1a14.png","p":[-1,-1,-1],"dist":3},{"img":"e389aaab39.png","p":[-1,-1,1],"dist":3},{"img":"64e4d0e0e2.png","p":[-1,-1,0],"dist":2},{"img":"78213099c0.png","p":[-1,-2,0],"dist":3},{"img":"89989547d7.png","p":[-1,0,0],"dist":1},{"img":"25027e8eeb.png","p":[1,0,0],"dist":1}],"return":[{"img":"a06dfacf9b.png","p":[4,-2,2],"dist":8},{"img":"9a83076f68.png","p":[3,-2,2],"dist":7},{"img":"5bfd892ae6.png","p":[2,-2,2],"dist":6},{"img":"e4f64ad1c2.png","p":[1,-2,2],"dist":5},{"img":"188407be16.png","p":[1,-3,2],"dist":6},{"img":"eae776ec93.png","p":[1,-1,2],"dist":4},{"img":"a00c4e9cf5.png","p":[1,0,2],"dist":3},{"img":"564ea78e0b.png","p":[1,1,2],"dist":4},{"img":"a00c4e9cf5.png","p":[1,0,2],"dist":3},{"img":"9455579799.png","p":[0,0,2],"dist":2},{"img":"6ae7059969.png","p":[0,0,1],"dist":1},{"img":"928caf4441.png","p":[0,0,0],"dist":0},{"img":"e13e9683a4.png","p":[0,-1,0],"dist":1},{"img":"64e4d0e0e2.png","p":[-1,-1,0],"dist":2},{"img":"70a3fb1a14.png","p":[-1,-1,-1],"dist":3},{"img":"e389aaab39.png","p":[-1,-1,1],"dist":3},{"img":"2306671901.png","p":[0,-1,1],"dist":2},{"img":"6ae7059969.png","p":[0,0,1],"dist":1},{"img":"928caf4441.png","p":[0,0,0],"dist":0}]}, el=id=>document.getElementById(id);
+let timer, step=20;
+const controls=el('controls');controls.hidden=false;controls.style.removeProperty('display');
+function show(n){
+ step=Math.max(1,Math.min(20,n));el('counter').textContent=step+' / 20';el('frame').value=step;
+ for(const [id,arr] of [['a',data.original],['b',data.return]]){
+ const i=Math.min(step,arr.length),f=arr[i-1];
+ el(id).src='docs/replay/'+f.img;
+ el(id).alt=(id==='a'?'Original':'With return')+', image '+i+'. Focus and stigmator offsets in grid steps: '+f.p.join(', ');
+ el('n'+id).textContent='Image '+i;
+ el('d'+id).textContent=f.dist?f.dist+' step'+(f.dist===1?'':'s')+' away':'Expert setting';
+ el('dot'+id).setAttribute('cx',30+(i-1)*17);el('dot'+id).setAttribute('cy',166-17*f.dist);
+ }
+ const x=30+(step-1)*17;el('cursor').setAttribute('x1',x);el('cursor').setAttribute('x2',x);
+ el('status').textContent=step===20?'The return rule stops at the expert setting on image 19. The original agent finishes one focus step away.':step===19?'The return rule has recovered the expert setting. The original agent still has one move left.':step>16?'The two paths diverge. The return rule moves back toward the sharpest image seen so far.':step===16?'Four requests remain. The return rule can get back to image 12’s setting in three moves.':step>12?'Both paths have moved away from the expert setting.':step===12?'All three offsets are zero. Both paths have reached the expert setting.':'Both controllers are following the same path. Each move changes one control.';
+ el('prev').disabled=step===1;el('next').disabled=step===20;
+ el('play').textContent=timer?'Pause':step===20?'Replay':'Play';
+}
+function pause(){clearInterval(timer);timer=null}
+el('play').onclick=()=>{if(timer){pause();show(step);return}
+timer=setInterval(()=>{if(step>=19)pause();show(step+1)},640);show(step===20?1:step)};
+el('prev').onclick=()=>{pause();show(step-1)};
+el('next').onclick=()=>{pause();show(step+1)};
+el('frame').oninput=e=>{pause();show(+e.target.value)};
+show(20);
+</script>
+</body></html>

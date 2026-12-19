@@ -1,0 +1,85 @@
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=1.7cm,top=1.5cm,bottom=1.6cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,graphicx,booktabs,xcolor,enumitem,caption}
+\usepackage[hidelinks]{hyperref}
+\definecolor{accent}{HTML}{A31515}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\setlist{nosep,leftmargin=1.2em}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\section}[1]{\par\medskip{\large\bfseries\color{accent}#1}\par\smallskip}
+\newcommand{\todo}[1]{\colorbox{yellow}{\textbf{#1}}}
+\pagestyle{plain}
+\begin{document}
+{\LARGE\bfseries A program that focuses the browser TEM by looking at its picture}\par\smallskip
+{\small Challenge 3.22 (Chase Brown, University of Central Florida) \quad Team: UCMerced-Team \quad Code: \href{https://github.com/teolima99/UCMerced-Team-microscopy-hackathon-3/tree/main/challenges/c3_22_browser_tem}{GitHub folder}}\par
+\medskip
+\textbf{In one sentence:} using only screenshots, mouse and keys, a program judged the focus from the fringes at the edge of a gold particle and ended 0 to 5\,nm from the wanted focus in 10 of 10 new random starts; this needs one correction of 24\,nm, measured once against the printed number, and \textbf{without it only 1 of 10 ended inside the goal of $\pm$\,20\,nm}. A simpler rule that was told the direction and size of a wheel notch also made 10 of 10, less exactly (up to 15\,nm off).
+
+\section{The problem}
+Most microscopes are operated by a person who looks at a screen and turns knobs. The challenge asks for an agent that does the same on UCF's browser simulator of a transmission electron microscope (TEM): it uses the existing controls, decides from what it sees after each action, and checks the goal. The challenge provides a simulator, not an instrument: every picture here is simulated. We did one lab of the ten, \texttt{03-au-hrtem} (a gold particle at high resolution). It asks for two things. First, ``Scherzer focus ($-60 \pm 20$\,nm)'': the small underfocus (\emph{defocus}, the distance of the focus from the sample) at which the lens shows a wide band of detail with one sign of contrast. Second, a spread beam, for coherence (a more even wave). The simulator judges each step. Our program uses FOCUS, INTENSITY, the camera window and the list of labs; when the first turn goes the wrong way, as often, it sees it and reverses.
+
+\section{What we did}
+\begin{enumerate}[leftmargin=1.4em]
+\item \textbf{Look.} Cut the camera picture out of the screenshot, read its scale bar, find the two clearest straight edges of the particle and average the brightness along them.
+\item \textbf{Judge.} Compare this with computed edges: a sharp step seen through a lens at defocus $-800$ to 800\,nm (wave optics, 200\,kV, spherical aberration, the main lens error, from the lab text). The height of the step was fitted to the first measurement, without the label. The best match gives size \emph{and} sign of the defocus: under focus the bright line (\emph{fringe}) is outside the particle, over focus there is one on each side of a dark line.
+\item \textbf{Turn and look again.} The program does not know the direction or size of a wheel notch. It learns both from the pictures, and stops when two pictures agree within 8\,nm of the target.
+\item \textbf{Spread the beam.} Turn INTENSITY so that the screen current falls, until the instruction says the lab is complete.
+\end{enumerate}
+No language model is used. On the screen the program reads the wanted value, the names of the knobs and the scale bar; for step 2 also the beam current and the instruction. The FOCUS value is read by the test for its record, not given to the program: from the first look to the stop no text is read. The voltage and the formula for the aberration stand on the screen, but we typed them in.
+
+\section{Results}
+\textbf{Does the picture carry the focus?} We measured this first, with 21 focus settings from $-150$ to 150\,nm, two exposures and two magnifications. Yes: the picture follows the label with a scatter of 1.4 to 3.7\,nm (standard deviation), but always 24\,nm more under focus.
+
+\textbf{New runs.} The rule was then fixed and run from 10 new random starts ($-550$ to 510\,nm, eight of them over focus). All methods got the same start commands; the uneven wheel makes the starts differ by up to 50\,nm.
+
+\begin{center}\footnotesize\setlength{\tabcolsep}{5pt}\vspace{-4pt}
+\begin{tabular}{lccc}
+\toprule
+Method & Within 20\,nm of $-60$\,nm & Distance, median (largest) & Verdict ``passed''\\
+\midrule
+\textbf{By the picture} & \textbf{10 of 10} & 0 (5)\,nm & 10 of 10\\
+By the picture, 24\,nm not corrected & 1 of 10 & 25 (30)\,nm & 4 of 10\\
+Least contrast, then blind turn of 5 notches ($\approx$60\,nm) & 10 of 10 & 2.5 (15)\,nm & 10 of 10\\
+By the printed number (our earlier program) & 10 of 10 & 5 (5)\,nm & 10 of 10\\
+Most picture contrast (plain autofocus) & 0 of 10 & 570 (1085)\,nm & 1 of 10\\
+No action & 1 of 10 (started inside) & 475 (570)\,nm & 1 of 10\\
+\bottomrule
+\end{tabular}\vspace{-4pt}
+\end{center}
+
+\begin{figure}[h]
+\begin{minipage}[c]{0.68\linewidth}\includegraphics[width=\linewidth]{result_image.png}\end{minipage}\hfill
+\begin{minipage}[c]{0.30\linewidth}\caption{All simulated, on the University of Central Florida browser TEM. Top: start and final pictures of the first of the ten starts. Bottom left: the measurement before the runs, focus judged from the picture against the simulator's label. Bottom right: where every run ended (green band: accepted by the lab).}\end{minipage}
+\end{figure}
+
+\textbf{How finely can the picture tell?} In 41 new pictures within 150\,nm of zero, picture minus label was $-24.3$\,nm with a scatter of 1.6\,nm. So the picture repeats to about 2\,nm, ten times finer than the lab asks.
+
+\textbf{A simpler rule passes too.} The picture has the least contrast close to focus; find it, then turn 5 notches. On other starts, not in the table, it passed 6 of 6 finished runs; two more we stopped before the end. The lab can thus be passed without computed edges, only less exactly and with about twice the looks (9 to 12 against 4 to 6). But contrast does not show the side: this rival was told the direction and the size of a notch, which our program learns, and its last turn is blind. It needs no 24\,nm, partly by luck: the least contrast comes a little under the focus of the particle, which hides most of the shift. We added it after the other runs, from the same start commands.
+
+\textbf{Where the 24\,nm come from.} The label counts focus from the top of the 10\,nm support film. The particle hangs on the other side, and the simulator sends the wave on from the far end of the particle. Its public code, read after we saw the shift, gives this particle a diameter of 14.6\,nm: $10 + 14.6 = 24.6$\,nm, and we measured 24.3.
+
+\textbf{Which focus is the true one?} For the lab, the label. For the particle, the picture: when the lab says ``passed'' at $-60$\,nm, the particle is at $-84$\,nm. A user who wants the particle at $-60$\,nm should stop at a label of about $-36$\,nm, as our ``not corrected'' version does. This rests on our reading, not checked, that focus counts from the exit face of the particle; in the figure, top row, that puts the particle at Scherzer focus in the third picture (label $-35$\,nm), not in the second (label $-60$\,nm, where the lab says passed).
+
+\textbf{Why most contrast fails.} Contrast keeps growing up to the largest focus we measured (705\,nm), where the fringes are wide. No better search would save this rule.
+
+\textbf{The verdict alone is not enough.} It also says ``passed'' when a run stays 2\,s inside the goal on its way and ends outside. This happened in 3 uncorrected runs and 1 contrast run.
+
+\textbf{Whole lab.} From 7 further random starts ($-365$ to 525\,nm) the program completed both steps 7 of 7 times, ending at labels of $-55$ to $-65$\,nm. A later repetition from 7 more starts ($-490$ to 400\,nm) gave 7 of 7 again. The second step is easy: one or two notches, and the first direction tried was always the right one.
+
+\section{Why we believe it}
+The rule was fixed before the 10 new starts; all methods got the same start commands. The program never reads the focus label from the first look to the stop. The 24\,nm shift was measured before the runs and later matched the particle size in the simulator's code (24.6 against 24.3\,nm).
+
+\section{Limits and open questions}
+\begin{itemize}
+\item \textbf{The 24\,nm belong to this particle.} Another particle needs its own value. On a real microscope one would focus on the particle itself and not need it.
+\item \textbf{Easy object.} Straight, sharp edges of a strong particle. Without such an edge the program has nothing to measure. Far from focus the value gets rough (63\,nm off at $-705$\,nm), enough for the direction only.
+\item \textbf{One misreading.} In 1 of the first 50 runs the scale bar was read ten times too large. It fell in a run that does not use the picture. The program now asks for two equal readings; that guard is in the whole-lab runs and the least-contrast row, not in the other rows.
+\item \textbf{Step 2 is not judged from the picture.} The angle it asks for is shown nowhere. The last picture is dark and noisy: the program does not lengthen the exposure, as the lab advises.
+\item \textbf{Astigmatism lab (\texttt{02}) not achieved:} in 33 settings we found no rings in the Fourier transform (the map of spatial frequencies) to measure.
+\end{itemize}
+
+\section{Sources and credits}\vspace{-2pt}
+{\footnotesize Simulator: University of Central Florida, \href{https://cab-ucf.github.io/tem/}{page}, \href{https://github.com/cab-ucf/tem_sim}{code} (version 73e6251), GPL-3.0. No code copied; the recorded demonstration shows its screen. Playwright, RapidOCR, OpenCV (Apache-2.0), ONNX Runtime (MIT), NumPy, SciPy (BSD-3-Clause), Matplotlib (PSF-based), Pillow (MIT-CMU).}
+ {\scriptsize\textit{Use of AI:} the code, the analyses and this text were written with an AI coding assistant (Claude Opus 5.5, Anthropic), directed by the team; the team set the goals, reviewed the results and approved this write-up.}
+\end{document}

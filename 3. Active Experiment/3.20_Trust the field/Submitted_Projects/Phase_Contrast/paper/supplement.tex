@@ -1,0 +1,152 @@
+% Compile twice with pdflatex -no-shell-escape supplement.tex.
+% Source keys and denominator checks are listed in README.md.
+\documentclass[11pt,a4paper]{article}
+\usepackage[a4paper,top=16.5mm,bottom=18mm,left=18mm,right=18mm,footskip=9mm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,newtxtext,newtxmath,microtype}
+\usepackage{booktabs,xcolor,caption,titlesec,graphicx,pict2e,tikz,hyperref}
+\pdfinfoomitdate=1
+\pdfsuppressptexinfo=15
+\pdftrailerid{}
+\definecolor{sea}{HTML}{27597C}
+\definecolor{slate}{HTML}{171F26}
+\definecolor{steel}{HTML}{8696A7}
+\definecolor{coral}{HTML}{4B5970}
+\definecolor{rail}{HTML}{E1E9E9}
+\hypersetup{pdfauthor={William Suan},pdftitle={Supplementary material - Acquisition decisions and transfer in electron holography},
+colorlinks=true,citecolor=sea,urlcolor=sea,linkcolor=sea}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{3.5pt}
+\setlength{\intextsep}{8pt}
+\titleformat{\section}{\large\bfseries\color{sea}}{\thesection}{.7em}{}
+\titlespacing*{\section}{0pt}{6pt}{1.3pt}
+\captionsetup{font=small,labelfont={bf,color=sea},labelsep=period,justification=justified,singlelinecheck=false,skip=4pt}
+\newcommand{\cellbar}[3]{%
+\begin{tikzpicture}[x=1pt,y=1pt,baseline=0pt]
+  \fill[rail] (0,0) rectangle (58,6.5);
+  \fill[#3] (0,0) rectangle ({#1/#2*58},6.5);
+  \node[anchor=base east,inner sep=0pt] at (81,0) {\textcolor{slate}{#1}};
+\end{tikzpicture}}
+\newcommand{\rowbars}[6]{#1&\cellbar{#2}{640}{#6}&\cellbar{#3}{320}{#6}&\cellbar{#4}{640}{#6}&\cellbar{#5}{320}{#6}\\}
+\raggedbottom
+\renewcommand{\thepage}{S\arabic{page}}
+\renewcommand{\thefigure}{S\arabic{figure}}
+\newcommand{\simPlate}[4]{%
+\begin{minipage}[t]{.245\linewidth}\centering\small
+\strut\textbf{#1}\\[1.8pt]
+\setlength{\unitlength}{.62pt}%
+\begin{picture}(128,128)
+\put(0,0){\includegraphics[width=128\unitlength]{#2}}
+\put(164,64){\makebox(0,0){\color{sea}\large$#4$}}
+\linethickness{1.6pt}\color{black}\put(25.5,39.5){\circle{12}}\put(87.5,79.5){\circle{12}}
+\linethickness{.7pt}\color{white}\put(25.5,39.5){\circle{12}}\put(87.5,79.5){\circle{12}}
+\end{picture}\\[-4pt]
+\includegraphics[width=79.36pt,height=2.6pt]{scale-simulated}\\[0pt]
+$\pm #3$ rad\end{minipage}}
+
+\graphicspath{{figures/}}
+\renewcommand{\thetable}{S\arabic{table}}
+\setlength{\abovedisplayskip}{5pt}
+\setlength{\belowdisplayskip}{5pt}
+
+% Absolute running label. The summary is a separate, self-contained document.
+\AddToHook{shipout/foreground}{%
+  \put(0,-29){\makebox[\paperwidth][c]{%
+     \setlength{\fboxsep}{3.6pt}\sffamily\fontsize{10}{11}\selectfont
+     \colorbox{sea}{\color{white}\bfseries\strut\hspace{5pt}SUPPLEMENTARY MATERIAL\hspace{5pt}}%
+     \hspace{9pt}{\color{sea}\textbf{OPTIONAL REPOSITORY SUPPLEMENT}}%
+     \hspace{9pt}{\color{sea}\textbf{\thepage}}}}%
+}
+\begin{document}
+\color{slate}
+{\fontsize{18}{21}\selectfont\bfseries When to report phase contrast in off-axis electron holography\par}
+{\large William Suan}\hfill{\small\color{sea}\bfseries Microscopy Hackathon 3 \quad Challenge 3.20 \quad Supplement}\par
+\vspace{1pt}\hrule height .55pt\vspace{3pt}
+\section*{S1\quad From fringe visibility to a stopping decision}
+We demodulate both $128\times128$ holograms at horizontal Fourier bin $+28$, tapering from radius four to eight bins. In the simulations, R and L span rows 42--84 and columns 80--111 and 16--47 respectively (zero-based, inclusive). In arm $a$ at pair $j$, let $c_{aj}$ denote mean counts and $h_{aj}$ noise-corrected sideband power. We clip the visibility weight $w_{aj}=\sqrt{h_{aj}/c_{aj}}$ to $[0.002,0.65]$. A weak arm limits $I_n$. For numerical stability, each $B_{a,n}$ is floored at $10^{-12}$ before inversion.
+\[
+ B_{a,n}=\frac{(\sum_{j\leq n} w_{aj}\sqrt{c_{aj}h_{aj}})^2}{\sum_{j\leq n}c_{aj}w_{aj}^2},
+ \qquad I_n=\frac{2}{B_{\mathrm{spec},n}^{-1}+B_{\mathrm{vac},n}^{-1}} .
+\]
+\textbf{Training.} Of 10,800 histories from six conditions, 10,687 and 9,165 had not yet reached 64 by pairs four and eight, respectively. We trained both models on these prefixes to predict a later crossing by pair 16. Compact fits 100 trees per look using 15 summaries of counts, visibility and power. Quadratic logistic regression adds products of the same features.
+
+\textbf{Cutoff selection.} Training allowed crossings at any pair from four onward. We calibrated the 4/8/16 schedule on 28,800 other histories across eight conditions. In each condition, we took the minimum forecast before first qualification for each of $m$ histories eligible under waiting ($+\infty$ if already eligible at pair four). We chose the largest rank $k$ with $\Pr\{\mathrm{Binom}(m,0.01)<k\}\le0.10$, then the smallest $k$th score across conditions. Rank 7 of 1,164 in the episode condition set both cutoffs, about 0.012625 for Compact and 0.005022 for quadratic. A 32,000-field audit selected 64, the lowest tested threshold among 64, 80 and 96. Each condition required binomial upper bounds of at most 2\% for missed opportunities and 5\% for issued errors over 20 mrad.\par
+\begin{table}[!ht]
+\caption{\textbf{Compact decisions at each look.} Of 19,200 simulated attempts, 8,002 produced a reading. Frame totals charge each completed attempt once, including all earlier pairs.}
+\centering
+\begin{tabular*}{\linewidth}{@{}l@{\extracolsep{\fill}}rrrrrr@{}}
+\toprule
+Pairs & Reached & Report & Decline & Continue & Report frames & Refusal frames\\
+\midrule
+4  & 19,200 & 231 & 4,467 & 14,502 & 1,848 & 35,736\\
+8  & 14,502 & 2,660 & 3,759 & 8,083 & 42,560 & 60,144\\
+16 & 8,083 & 5,111 & 2,972 & 0 & 163,552 & 95,104\\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\textbf{Late recovery.} Two examples in \texttt{study/Replay.ipynb} share eight identical pairs. Compact declines both after four. Waiting recovers the one that brightens. On 2,400 separate late-brightening fields, allowing future power up to 1.5625 times its peak kept all 1,408 opportunities in 47,600 frames. Compact kept 1,291 in 48,456 frames.
+\section*{Why improving one pixel may not recover the map}
+On 1,920 simulated sequences we fit regularized corrections to the weighted estimate $\bar\phi$ from all 32 frames. Features $f_j$ comprise 14 temporal predictors and 47 physical and noise-dependent terms. For error $e$ at pixel $p$ in sequence $s$, we weight centered differences by $(80/16)^2$, the squared tolerance ratio.
+\[
+\widehat\phi_1=\bar\phi+\sum\nolimits_{j=1}^{61}\beta_j f_j,\qquad
+\mathcal L_{\rm data}=\sum\nolimits_{s,p}[e_{sp}^2+25((D_xe)_{sp}^2+(D_ye)_{sp}^2)].
+\]
+\begin{figure}[!ht]
+\centering
+\simPlate{Weighted phase}{mean4}{0.38}{+}\hfill
+\simPlate{Correction}{fix}{0.15}{=}\hfill
+\simPlate{Estimate}{adapt}{0.38}{}\hfill
+\simPlate{True initial phase}{truth}{0.38}{}
+\caption{\textbf{Simulated example.} Absolute phase error at the lower marker falls from 105 to 18 mrad before tilt allowance. At the upper marker, 135 mrad remains. The correction spans $\pm0.15$ rad and all other panels $\pm0.38$ rad.}
+\end{figure}
+\clearpage
+\section*{S2\quad Complete-map recovery and transfer}
+A map passed only if all $112\times112$ interior phase errors stayed within 80 mrad and both slope errors stayed within 16 mrad per pixel, including an independently bounded horizontal ramp of $\pm10$ mrad per 64 columns. The repeat (Table S2) and the transfer test (Figure S2) used different simulated fields.\par
+\begin{table}[!ht]
+\centering
+\caption{\textbf{Complete maps in the repeat.} The narrow front was 45\% as wide as the broad front. Each had 800 simulations. A switch selected weighting for small observed changes using a cutoff calibrated on 640 stationary fields.}
+\begin{tabular*}{\linewidth}{@{}l@{\extracolsep{\fill}}rrrr@{}}
+\toprule
+Method & Broad front & Narrow front & Changing / 1,600 & Stationary / 800\\
+\midrule
+Weighted average & 164 & 181 & 345 & 796\\
+Local physical fit & 226 & 271 & 497 & 794\\
+Linear with switching & 243 & 276 & 519 & \textbf{797}\\
+Linear correction & 265 & 301 & 566 & 795\\
+Our correction with switching & 327 & 402 & 729 & 791\\
+Our correction & \textbf{353} & \textbf{427} & \textbf{780} & 786\\
+\bottomrule
+\end{tabular*}
+\end{table}
+\textbf{Selective reporting failed.} In another study we crossed six estimators with four rankings, each proposing four of 49 tiles. One bad pixel invalidated the display. The populations were starter, stationary, abrupt and narrow abrupt. Each rule needed evidence of at most 5\% risk under all four conditions. On 640 abrupt calibration fields our upper-tail ranking spoiled 22 displays. The one-sided binomial test at $0.05/24$ allowed 16. No rule qualified. Each withheld all 1,920 test displays. Conditional error was undefined.
+\section*{Transfer to different simulated cameras and motion profiles}
+A separate 55-method study changed both the camera model and the motion. In the native simulator, the frozen 61-term correction recovered \textbf{97 of 640} changing maps versus \textbf{415 of 640} for a free-amplitude physical fit. The shifted simulator varied propagation, gain, absorption, coherence, phase offsets and motion timing together. Both cameras had 320 sustained steps, 320 fields with two changing regions and 320 reversing pulses.\par
+\begin{figure}[!ht]
+\centering
+\setlength{\tabcolsep}{2pt}
+\renewcommand{\arraystretch}{1.09}
+\begin{tabular*}{\linewidth}{@{}l@{\extracolsep{\fill}}rrrr@{}}
+\toprule
+&\multicolumn{2}{c}{\textbf{Native camera}}&\multicolumn{2}{c}{\textbf{Shifted camera}}\\
+\cmidrule(lr){2-3}\cmidrule(l){4-5}
+Reconstruction & Change / 640 & Pulse / 320 & Change / 640 & Pulse / 320\\
+\midrule
+\rowbars{Pooled frames}{0}{316}{154}{320}{steel}
+\rowbars{14-term linear}{1}{301}{283}{317}{steel}
+\rowbars{\textcolor{sea}{\textbf{61-term correction}}}{97}{250}{402}{304}{sea}
+\rowbars{Local network}{277}{298}{419}{317}{steel}
+\rowbars{Timed physical fit}{438}{122}{393}{270}{steel}
+\rowbars{\textcolor{coral}{\textbf{Free-amplitude fit}}}{415}{296}{387}{304}{coral}
+\rowbars{Multiscale shrinkage}{126}{283}{461}{303}{steel}
+\bottomrule
+\end{tabular*}
+\caption{\textbf{Transfer at 32 frames per field.} Bars span 0--100\% of attempts in each column. Change combines both nonreversing populations. The two earlier regression fits were frozen. The five other rows show raw summation for the native camera and phase alignment for the shifted camera. Pulses were excluded from fitting.}
+\end{figure}
+
+The timed fit knew the three possible monotone time profiles of the native simulator. It recovered 438 native changes but only 122 of 320 pulses, versus 316 pulses for pooling. On shifted changes, aligned multiscale shrinkage beat the aligned local network by 42 maps (6.56 percentage points, fixed-pair 95\% bootstrap interval 3.44--9.69). Both planned tests of neural superiority failed.
+\section*{Why 42 correct reports were insufficient}
+The prespecified confidence rule used the unaligned local network on both cameras. It issued 42 of 1,280 native maps. All 42 came from one stationary population and passed. It issued no changing maps. With zero errors in $n$ reports, the one-sided binomial upper bound at tail probability $0.05/4$ is $1-(0.05/4)^{1/n}$. At $n=42$ this is 9.91\%. Reaching 5\% requires at least 86 error-free reports per population. On the shifted camera the same rule issued four reports, three wrong.
+
+\small\textbf{Sources.} See \texttt{study/science/RECONSTRUCTION.md}, \texttt{study/science/REPORTING.md}, \texttt{motion-check/EVIDENCE.md} and \texttt{follow-up/thresholds.md}. The article and \texttt{CONTRIBUTIONS.md} describe prior work and AI assistance.
+\end{document}

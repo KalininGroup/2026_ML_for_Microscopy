@@ -1,0 +1,3 @@
+# Secondary check of score ordering
+
+After inspecting the clean score gaps, select the expert image and the strongest other multiscale image in the recorded part of every volume. Apply 32 pairs of independent pixel perturbations at each of the same three stress levels. Measure the fraction of cases in which the challenger ties or beats the expert. Check all 40 volumes. Use fixed seeds. These are repeated corruptions of two selected images. They are not biological replicates or repeat SEM acquisitions. A low reversal rate does not rule out a change elsewhere along a complete trajectory. The controller never receives this reference-aware analysis.

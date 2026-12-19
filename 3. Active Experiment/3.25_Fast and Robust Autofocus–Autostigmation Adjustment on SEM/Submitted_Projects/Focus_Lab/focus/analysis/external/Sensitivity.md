@@ -1,0 +1,3 @@
+# Additional series
+
+After seeing the fixed result on archive 2, apply the same transformations fitted solely on archive 0 to all 170 base settings of the previously unscored archive 1. This is a supplementary check on the authors' train_valid collection. Never pool it with the original test. Make no changes to the decision thresholds or method. Use the same error strata, the same ±5 µm exposure pair and the same controls. Report equal-series mean cosine, both component signs, and the number of eligible series. A reversal would limit the transfer claim. This check is descriptive and carries no new advancement rule.

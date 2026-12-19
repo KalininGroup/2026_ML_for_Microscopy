@@ -1,0 +1,265 @@
+\documentclass[10pt,letterpaper]{article}
+\usepackage[margin=0.83in,top=0.72in,bottom=0.72in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{caption}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+\usepackage{fancyhdr}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{array}
+\usepackage{placeins}
+
+\definecolor{lastblue}{HTML}{176384}
+\hypersetup{pdftitle={LAST: Learned Autofocus and Stigmation Tuning},pdfauthor={Henry Latt},colorlinks=true,linkcolor=lastblue,citecolor=lastblue,urlcolor=lastblue}
+\captionsetup{font=small,labelfont=bf,skip=5pt}
+\setlength\parindent{1em}
+\setlength\parskip{2pt}
+\setlength\headheight{14pt}
+\setlength\textfloatsep{11pt plus 2pt minus 3pt}
+\setlength\intextsep{9pt plus 2pt minus 2pt}
+\setlist[itemize]{nosep,leftmargin=*}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small LAST}
+\fancyhead[R]{\small Microscopy Hackathon 3, challenge 3.25}
+\fancyfoot[C]{\small\thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\newcommand{\stopaction}{\textsc{stop}}
+\newcommand{\last}{\textsc{Last}}
+\newcommand{\hist}{\textit{Classical}}
+\newcommand{\crev}{\textit{Classical + Reserve}}
+\newcommand{\learn}{\textit{Learned}}
+\newcommand{\early}{\textit{Learned + Reserve}}
+\newcommand{\pp}{\,\text{pp}}
+\title{\vspace{-0.8em}\bfseries LAST: Learned Autofocus and Stigmation Tuning}
+\author{Henry Latt\\[-1pt]\small University of Connecticut}
+\date{\small Microscopy Hackathon 3, challenge 3.25 \quad | \quad December 2026}
+\begin{document}
+\maketitle
+\thispagestyle{fancy}
+\vspace{-1.3em}
+\begin{abstract}
+Automated scanning electron microscopy requires correction of defocus and astigmatism with few test images. We study this problem using SEM-FASTGym, a recorded-image simulator in which each acquisition counts against a fixed budget. Our controller, LAST, uses a gradient-boosted imitation policy to explore focus and two stigmator settings. We isolate the stopping decision from the learned search: LAST ignores the policy's stop action until one scan remains, then returns to the sharpest setting it has acquired and stops there. At a 25-scan cap, the controller stops exactly at the expert setting on 55.61\% of starts averaged over eight held-out volumes, compared with 41.19\% for the same learned policy with early stopping and 17.42\% for a cached classical search. The change in stopping rule converts 699 previously unsuccessful starts without losing a success, at a cost of 5.49 more scans per start. Separate image-pair experiments, a registered MAPFoSt-style pilot and a DeepFocus-pretrained correction network, did not improve on simpler references. All results come from the SEM-FASTGym simulator on one official fold, and the validation volumes share acquisition dates with training.
+\end{abstract}
+\vspace{-0.25em}
+
+\section{Introduction}
+Defocus broadens the electron probe, while astigmatism causes the broadening to differ with direction. Correcting both requires adjusting three coupled settings: focus and the two stigmator controls. For automated microscopy, every test image takes time and exposes the specimen to the beam. This makes acquisition efficiency important, particularly when adjustment must be repeated across many fields of view.
+
+Existing approaches estimate aberrations from deliberately perturbed images or optimize an image-quality measure. MAPFoSt estimates focus and two astigmatism coefficients from a pair of images acquired at different focus settings \cite{binding2013}. DeepFocus uses learned correction estimates and demonstrates the value of image-based adaptation \cite{schubert2024}. In scanning transmission electron microscopy, BEACON uses Bayesian optimization to select aberration settings \cite{pattison2025}. These studies motivate better search and correction strategies, but their reported performances are not directly comparable to the discrete SEM-FASTGym task.
+
+The SEM-FASTGym release also includes a reinforcement learning agent and baseline methods \cite{semcode,zhang2026}. Our evaluation covers only official fold 0 and compares LAST with a learned controller of our own on the same starts, so we make no claim relative to the released agent.
+
+Here we ask when a learned autofocus policy should stop. A policy trained to imitate an expert's local corrections need not make reliable termination decisions. We retain a score-based memory of acquired frames and postpone stopping until the budget is almost exhausted. The resulting method, LAST, is compared against the \emph{same} model with its original termination rule, classical search, and two image-pair experiments that were set aside during development.
+
+\section{Methods}
+\subsection{Recorded-image environment}
+SEM-FASTGym contains 40 grids of SEM images acquired while varying focus and two stigmator settings \cite{semdata,semcode}. Each image has $388\times388$ pixels. The expert-adjusted image occupies the grid center, and the calibration step sizes differ between volumes. We denote settings in integer lattice coordinates by $\mathbf{x}=(z,s_x,s_y)$, with $\mathbf{x}^{*}=\mathbf{0}$ at the expert setting. This coordinate system is used for training labels and evaluation only. At inference the controller observes displacements relative to its initial setting and does not receive the expert coordinates or volume identity.
+
+We use the upstream simulator at the pinned revision listed in Appendix~\ref{sec:repro}. The reset image consumes one scan. Each move that requests an image, including a return to a previously observed setting, consumes one scan; consulting a saved score does not move the instrument or consume a scan. Within a two-step margin beyond the recorded lattice, the simulator renders images by blurring the nearest recorded boundary frame with a fitted Gaussian beam model \cite{semcode,zhang2026}. A request outside this margin ends the episode, charging a scan without returning an image. Success requires an explicit \stopaction{} at $\mathbf{x}^{*}$ within the cap. Merely passing through the expert setting does not count.
+
+Official fold 0 contains 32 training volumes and eight validation volumes. We evaluate all 4,288 recorded starting settings in the validation volumes at both 25 and 50 scans. To guide development, we split the 32 training volumes into three disjoint groups by acquisition date: 7, 11 and 14 grids, respectively. We fit on two groups and evaluate on the third. The date groups guide method selection; the official fold is held out by volume, not by acquisition date.
+
+For a volume with $n_v$ starts, let $k_v$ be the number of explicit exact stops. Our headline rate is the volume mean $100\,V^{-1}\sum_v k_v/n_v$, where $V=8$. Mean scan count instead pools starts. We report paired gains and losses from identical starting settings to expose regressions. A descriptive interval for the paired difference is computed by resampling the eight volume-level differences 2,000 times (seed 17); individual starts are not independent specimens.
+
+\subsection{A policy over image measurements}
+The learned policy uses two scalar measurements from each acquired frame, following the upstream SEM-FASTGym feature implementation. The first is the weakest-direction gradient energy. For a Gaussian-smoothed image $I_\sigma$, with $\sigma=2$ pixels, let
+\begin{equation}
+    G=\left\langle
+    \begin{pmatrix}
+    I_x^2 & I_x I_y\\
+    I_x I_y & I_y^2
+    \end{pmatrix}
+    \right\rangle,\qquad q(I)=\lambda_{\min}(G),
+    \label{eq:sharpness}
+\end{equation}
+where $I_x$ and $I_y$ are Sobel derivatives and the brackets denote a spatial mean. A large $q$ indicates that image contrast varies substantially even along its weakest gradient direction. The second is the sum of Fourier magnitudes in the annulus of radii 6--63 Fourier bins, after $7\times7$ median filtering and Hann windowing. Both measurements are log-transformed, with a positive numerical floor.
+
+From these two numbers, the controller forms a 71-element observation: the standardized current measurements, change from the initial image, differences to any of 12 previously acquired neighboring settings, differences and relative displacements for the five most recent earlier acquisitions, the best recorded setting and a count of distinct acquisitions. Missing neighbors are indicated explicitly. Thus images not yet acquired have no representation in the observation. The classifier has 13 action classes: \stopaction{}, or changes of $\pm1$ or $\pm2$ lattice steps on exactly one axis.
+
+The policy is a histogram-based gradient-boosted tree classifier, fitted by dataset aggregation (DAgger) \cite{ross2011}. The training oracle knows the expert setting and corrects the axis with the largest absolute remaining displacement, moving by two steps when possible and one otherwise. It stops only at the expert setting. Initial training examples come from oracle trajectories. In two subsequent rounds, models fitted on one half of the training volumes generate trajectories on the other half, and each visited state receives an oracle action label. We aggregate these examples and fit the final model on all three rounds. The learner therefore encounters some of its own mistakes rather than only the states on an ideal path. The final training uses 6,000 sampled starts per round, 60 boosting iterations, 31 maximum leaves per tree, a minimum of 40 samples per leaf, learning rate 0.15 and $\ell_2$ regularization of 1.0 (seed 0).
+
+\subsection{Stopping with an acquisition reserve}
+Let $B$ be the scan cap, $t$ the scans already charged and $\mathcal H_t$ the set of acquired settings. At the final decision before the cap, LAST selects
+\begin{equation}
+    \mathbf{x}_{\rm best}=
+    \operatorname*{arg\,max}_{\mathbf{x}\in\mathcal H_t}
+       q(I_{\mathbf{x}}), \qquad t=B-1.
+    \label{eq:reserve}
+\end{equation}
+Ties are resolved in acquisition order. If the current setting is not $\mathbf{x}_{\rm best}$, the controller spends the final scan returning to it. If already there, it stops without paying for an unnecessary return. Before $B-1$ scans, LAST chooses the most probable \emph{move} from the learned classifier, ignoring its \stopaction{} class. The policy receives no budget feature and is not retrained when the stopping rule changes.
+
+The early-stop comparator uses the same policy and measurements but honors its \stopaction{} prediction. It uses the reserve only if the policy still proposes a move at $B-1$. The learned-only comparator has no reserve. These distinctions permit the effect of search and termination to be inspected separately. Figure~\ref{fig:case} illustrates a complete paired episode.
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=.91\linewidth]{figures/case.pdf}
+\caption{\textbf{A premature stop and its recovery (selected example).} On validation volume 20, starting at $(0,0,-4)$, both policies acquire the same first seven images. The early-stop variant terminates at scan 7, four lattice steps from the target. LAST continues and first acquires the expert image at scan 17 (b). At scan 24 (c), it has moved one focus step away; the reserved scan returns it to the expert image. (d,e) Distance and log sharpness along the acquired trajectory; shading marks the reserve. The distance is available only for retrospective analysis. Images (a--c) are unchanged recorded SEM-FASTGym frames \cite{semdata}, displayed with a common intensity range; positions are expert-relative lattice coordinates.}
+\label{fig:case}
+\end{figure}
+
+\subsection{Classical controls}
+Our classical control uses the upstream quadratic line search on Tenengrad sharpness, with reuse of previously measured scores. Its verification variant also uses Eq.~\ref{eq:reserve} at ordinary stops when a scan is available, or when only one scan remains. Unlike the learned policy, the classical search and reserve can request a direct multi-axis setting. We keep these acquisition semantics identical across their matched comparisons.
+
+
+\section{Results}
+\subsection{Postponing stopping improves success at a fixed cap}
+Table~\ref{tab:main} summarizes five controllers. At cap 25, the learned-only model is more successful than the classical search (23.21\% versus 17.42\%), but its advantage is much greater when the return reserve is added. Continuing the same learned policy to the reserve increases the volume-mean exact-stop rate from 41.19\% to 55.61\%, an improvement of 14.42 percentage points (descriptive volume bootstrap interval, 5.72--23.74 points). Seven of eight volumes improve and one ties. Of the 4,288 matched starts, 1,718 succeed under both stopping rules and another 699 succeed only under LAST. None succeeds only with early stopping.
+
+\begin{table}[H]
+\centering
+\small
+\setlength{\tabcolsep}{4.7pt}
+\caption{Exact-stop successes and acquisition costs on official fold 0. Exact stop (\%) is volume-weighted; counts and mean scans are pooled across 4,288 starts per arm and cap.}
+\label{tab:main}
+\begin{tabular}{@{}lrrr@{\hspace{10pt}}rrr@{}}
+\toprule
+ & \multicolumn{3}{c}{25 scans} & \multicolumn{3}{c}{50 scans}\\
+\cmidrule(lr){2-4}\cmidrule(l){5-7}
+Controller & Exact (\%) & $n$ & Scans & Exact (\%) & $n$ & Scans\\
+\midrule
+Classical & 17.42 & 772 & 18.13 & 26.78 & 1,265 & 20.15\\
+Classical + Reserve & 28.61 & 1,375 & 18.61 & 33.75 & 1,671 & 20.83\\
+Learned & 23.21 & 969 & 18.96 & 30.62 & 1,293 & 27.98\\
+Learned + Reserve & 41.19 & 1,718 & 18.80 & 48.80 & 2,058 & 27.87\\
+LAST & \textbf{55.61} & \textbf{2,417} & 24.30 & \textbf{70.49} & \textbf{3,125} & 48.67\\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{figure}[tb]
+\centering
+\includegraphics[width=.89\linewidth]{figures/performance.pdf}
+\caption{\textbf{Success and acquisition cost.} (a,b) Exact-stop rate plotted against mean paid scans at two fixed caps; arrows isolate the change from the learned early-stop comparator to LAST. (c) Cap-25 performance for each of the eight validation volumes. Blue filled points denote Learned + Reserve; orange rings denote LAST.}
+\label{fig:perf}
+\end{figure}
+
+The increased success comes at a cost. Mean scans rise from 18.80 to 24.30 at cap 25 (+5.49 from the unrounded means). At cap 50, LAST attains 70.49\%, but requires 48.67 scans on average rather than 27.87. It converts 1,067 additional starts with no paired losses. The larger budget may be undesirable on a dose-sensitive specimen. Relative to the classical search at cap 25, LAST gains 1,932 starts and loses 287; the zero-loss comparison is specific to the learned early-stop variant. Figure~\ref{fig:perf} shows why success and scan cost should be reported together.
+
+\subsection{The difficulty lies in reaching the expert setting}
+We separate the problem of locating the expert setting from that of recognizing and returning to it. At cap 25, the classical search visits the expert setting in 1,441 starts but stops there in only 772. Its verification variant visits the expert in 1,375 starts and stops there in all of them. The lower visit count occurs because verification intercepts the last acquisition on 66 paths that would otherwise first reach the target at that scan. A learned policy without a reserve also frequently acquires the expert setting without stopping there (Fig.~\ref{fig:diagnostics}a).
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=.99\linewidth]{figures/diagnostics.pdf}
+\caption{\textbf{Finding a good setting and recognizing it are different tasks.} (a) Pooled counts of starts that acquire the expert setting (light bar, full extent) and those that explicitly stop there (colored portion), at cap 25. Equal visit and stop counts are printed once. (b) For every recorded grid, the expert log-sharpness score minus the largest score at any other recorded setting. Positive values mean the expert is the unique maximizer. Volume 35 is the exception. This is an exhaustive \emph{retrospective} analysis; the policy cannot consult the full grid at inference.}
+\label{fig:diagnostics}
+\end{figure}
+
+The weakest-direction score in Eq.~\ref{eq:sharpness} ranks the expert frame first, without ties, in 39 of 40 recorded grids (Fig.~\ref{fig:diagnostics}b). This explains why a return based on that score works well in this particular environment. On official fold 0 at cap 25, all 2,417 LAST episodes that obtain the expert frame stop at it. The remaining 1,871 failures are episodes that do not acquire the expert frame: 1,769 wrong stops and 102 exits. The early-stop comparator has the same 102 exits but 2,468 wrong stops. The score is not a perfect recognizer across all data; on development group G3 the full-budget rule reaches the expert setting in 53.32\% of starts and stops there in 51.70\% (volume mean).
+
+The expert-setting labels serve as ground truth for this benchmark, and their agreement with the sharpness score is a property of these grids. Under synthetic additive Gaussian noise ($\sigma$ = 4, 8, 16 and 32 gray levels on 8-bit frames, one fixed draw per frame), the expert remained the score maximizer in 40, 39, 40 and 37 of 40 grids, respectively.
+
+\subsection{Results across acquisition-date groups}
+On the three development date groups, suppressing early stops increases the mean of the three group-level exact-stop rates from 35.38\% to 42.97\% (Fig.~\ref{fig:development}a). All groups improve. In G1, 2,124 of 4,763 early-stop trials terminate incorrectly before the reserve, after a median of 11 scans. This was the specific failure mode that motivated the full-budget change. Across the 21,058 group trials, pooled mean scans rise from 20.92 to 24.32 and boundary exits from 463 to 464. These grouped trials informed method selection.
+
+\subsection{Image-pair experiments}
+\label{sec:pairs}
+We also tested whether corrections estimated from image pairs could improve the search path. The first test followed MAPFoSt \cite{binding2013}, which estimates aberrations from a pair of frames at a known focus offset. Because the two frames are separate acquisitions and the specimen may drift between them \cite{zhang2026}, we asked whether registering the two frames before fitting improves the estimate. On 16 test pairs from development volumes acquired on two held-out dates, the registered fit had a mean absolute error of 1.80 lattice steps, against 1.67 for unregistered pairs and 1.81 for a sham registration. A ridge regressor on ordered frame pairs lowered the focus error relative to a single frame (1.31 versus 1.69 steps) but not the stigmator errors. Neither approach was carried into closed-loop control.
+
+The second test asked whether pretraining on external images helps. Inspired by DeepFocus \cite{schubert2024}, we trained two identical convolutional regressors on pairs of SEM-FASTGym frames. One was initialized from scratch; the other was initialized by pretraining on 4,400 frames (400 series) from parts 0 and 1 of the DeepFocus deposit \cite{deepdata}. We then fine-tuned each on the same training volumes and labels. The two jointly standardized image crops (192 pixels square) enter a five-block convolutional encoder; the known relative displacement is passed to the correction head. After the second acquisition, a correction may be inserted as the third, budgeted scan; predictions are rounded and clipped to $\pm6$ lattice steps. Both input frames have already been acquired by the reference policy. The return reserve and early-stop rule are unchanged.
+
+Both arms used one seed and a matched 6,000-step fine-tuning schedule per date group; the schedule was amended once, before scoring, after a memory failure. The comparison tests a single injected correction inspired by DeepFocus. Mean exact-stop rates across date groups are 35.38\% for Learned + Reserve, 34.20\% for the scratch CNN and 34.24\% for the pretrained CNN (Fig.~\ref{fig:development}b). The transfer arm fails the declared promotion criterion of a two-percentage-point increase over scratch in expert-reaching rate on at least two of three groups. Both jump variants increase boundary exits in aggregate. Neither was selected for evaluation on official fold 0.
+
+\begin{figure}[tb]
+\centering
+\includegraphics[width=.98\linewidth]{figures/development.pdf}
+\caption{\textbf{Development comparisons on excluded acquisition dates.} (a) Changing the stop rule increases the exact-stop rate in all three groups. (b) Inserting one CNN correction into the early-stop reference does not yield a consistent improvement. The scratch and pretrained networks use the same architecture, target labels and fine-tuning schedule. Groups contain 7, 11 and 14 volumes, with each group held out of its corresponding fit. Rates weight volumes equally within each group.}
+\label{fig:development}
+\end{figure}
+
+Additional development controls used orientation-sensitive Fourier and structure-tensor features, alongside an orientation-scrambled placebo. Neither these nor a separate learned recognizer clearly improved on the two-channel observation and the sharpness-based memory. We kept the simpler pair, so the effect of the stopping rule stays separate from changes to image representation.
+
+\section{Discussion}
+The paired comparison identifies premature termination as a major cause of failure. The same learned policy visits more expert settings when it cannot stop early, and its history provides a reliable return target on most of these grids. The improvement does not require a more complex image model.
+
+The remaining difficulty is selecting where to probe. Probabilistic search over sparse acquired measurements or a better correction estimator may improve coverage. Neither was shown to improve LAST here. The negative transfer result applies to one architecture, initialization and training schedule.
+
+\subsection*{Limitations and next steps}
+The images are deterministic recordings on a known lattice, so the benchmark has no repeat noise, drift, hysteresis, charging or dose damage, and a score cached early in a run may not identify the best setting on a live instrument. Exact agreement with a labeled grid center is also stricter than reaching an acceptable resolution, and scan count stands in for dose and time. The validation volumes share acquisition dates with training, and the fold was viewed across controller variants; the date-group experiments reduce that dependence but also guided selection. The SEM-FASTGym authors report a lower rate for their agent when whole acquisition sessions are held out \cite{zhang2026}, so a session-held-out test of LAST may also give a lower rate than fold 0. That test, followed by measurement on a live microscope, is the next step.
+
+Because LAST spends more scans, early stopping remains the better choice when time or dose matters more than exact-stop probability. Intermediate stopping budgets and confidence-calibrated stop decisions are natural comparisons on fresh data. The paired gain of 699 starts with no losses at cap 25, for 5.49 additional scans per start, is a concrete tradeoff to test on a microscope.
+
+\appendix
+\section{Data, code and reproducibility}
+\label{sec:repro}
+The experiment uses SEM-FASTGym v1.0 \cite{semdata} and the simulator source at the pinned revision \cite{semcode}. The LAST repository includes the frozen classifier, benchmark protocol, feature tables, compact per-start records for 77,184 episodes, ordered traces for all 13,122 reference episodes on volume 20, and a trajectory verifier. A logged clean-install replay reproduced 42,880 episodes across both caps, five main arms and eight validation volumes; the final engineering review repeated that replay with exact agreement. The compact evidence was checked independently and the statistics regenerated for this report.
+
+The plotting script derives figures from saved records and feature arrays. The example frames match the trace pixel hashes and are attributed to SEM-FASTGym under CC BY 4.0. LAST code uses MIT; upstream inputs retain their licenses. Code, evidence and documentation are at \url{https://github.com/henrylatt/last}; the original submission is preserved at commit \texttt{a28160b}. The project Wiki (\url{https://github.com/henrylatt/last/wiki}) is the development log. The Digital Twin (\url{https://henrylatt.com/projects/last/twin/}) replays five controllers in the browser on recorded and simulator-rendered frames from volume 20 and matched all 7,290 saved episodes for that volume in a parity check.
+
+\paragraph{AI assistance.} The author designed the study, set priorities, approved each experiment and is responsible for all results and claims. ChatGPT \cite{chatgpt} helped plan the research and review results and drafts. Codex \cite{codex} and Claude \cite{claude} helped implement and check experiments; Claude also helped prepare presentation materials and edit this paper. Valency MCP Bond \cite{bond} supported literature discovery: it surfaced MAPFoSt and DeepFocus, and reading MAPFoSt led to the registered versus unregistered image-pair pilot in Section~\ref{sec:pairs}. The project Wiki describes this workflow.
+
+\begin{thebibliography}{99}
+\setlength{\itemsep}{2pt}
+\small
+\bibitem{semdata}
+K. Zhang, J. Howe, and J. Hattrick-Simpers.
+\newblock \emph{SEM-FASTGym Dataset v1.0}, version 1.0.0, 2026.
+\newblock Zenodo. \href{https://doi.org/10.5281/zenodo.25042491}{doi:10.5281/zenodo.25042491}.
+
+\bibitem{semcode}
+K. Zhang, M. Ma, L. Menezes, Y. Liu, Y. Zhu, M. Stanko, Z. Y. Wang, D. Yu, J. Howe, and J. Hattrick-Simpers.
+\newblock \emph{SEM-FASTGym}, source code, version 1.0.0, MIT license, 2026.
+\newblock \href{https://github.com/zzy-kevin/SEM-FASTGym/tree/95d5048c8623050ba747a8a16940952c23c87350}{GitHub, revision 95d5048}.
+
+\bibitem{zhang2026}
+K. Zhang, M. Ma, L. Menezes, Y. Liu, Y. Zhu, M. Stanko, Z. Y. Wang, D. Yu, J. Howe, and J. Hattrick-Simpers.
+\newblock SEM-FASTGym: Dataset and Reinforcement Learning Agent for Focus and Astigmatism Correction on Scanning Electron Microscope.
+\newblock Unpublished manuscript, privately shared with the author, 2026.
+
+\bibitem{binding2013}
+J. Binding, S. Mikula, and W. Denk.
+\newblock Low-dosage maximum-a-posteriori focusing and stigmation.
+\newblock \emph{Microscopy and Microanalysis}, 19(1):38--55, 2013.
+\newblock \href{https://doi.org/10.1017/S1431927612013852}{doi:10.1017/S1431927612013852}.
+
+\bibitem{schubert2024}
+P. J. Schubert, R. Saxena, and J. Kornfeld.
+\newblock DeepFocus: fast focus and astigmatism correction for electron microscopy.
+\newblock \emph{Nature Communications}, 15:948, 2024.
+\newblock \href{https://doi.org/10.1038/s41467-024-45042-3}{doi:10.1038/s41467-024-45042-3}.
+
+\bibitem{pattison2025}
+A. J. Pattison et al.
+\newblock BEACON---automated aberration correction for scanning transmission electron microscopy using Bayesian optimization.
+\newblock \emph{npj Computational Materials}, 11:274, 2025.
+\newblock \href{https://doi.org/10.1038/s41524-025-01766-4}{doi:10.1038/s41524-025-01766-4}.
+
+\bibitem{ross2011}
+S. Ross, G. Gordon, and D. Bagnell.
+\newblock A reduction of imitation learning and structured prediction to no-regret online learning.
+\newblock In \emph{Proceedings of the Fourteenth International Conference on Artificial Intelligence and Statistics}, PMLR 15:627--635, 2011.
+\newblock \href{https://proceedings.mlr.press/v15/ross11a.html}{proceedings.mlr.press/v15/ross11a.html}.
+
+\bibitem{deepdata}
+P. J. Schubert and J. Kornfeld.
+\newblock \emph{DeepFocus Dataset 1.0}, 2023.
+\newblock Zenodo. \href{https://doi.org/10.5281/zenodo.8416524}{doi:10.5281/zenodo.8416524}.
+
+\bibitem{chatgpt}
+OpenAI.
+\newblock ChatGPT, 2026.
+\newblock \url{https://chatgpt.com}.
+
+\bibitem{codex}
+OpenAI.
+\newblock Codex, 2026.
+\newblock \url{https://openai.com/codex}.
+
+\bibitem{claude}
+Anthropic.
+\newblock Claude, 2026.
+\newblock \url{https://claude.ai}.
+
+\bibitem{bond}
+Valency.
+\newblock Bond, an MCP server for scientific literature, 2026.
+\newblock \url{https://blog.valency.io/posts/bond-ga/}.
+\end{thebibliography}
+\end{document}

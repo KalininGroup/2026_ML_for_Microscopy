@@ -1,0 +1,73 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Where does the controller start? · 3.25</title>
+<style>
+*{box-sizing:border-box}body{max-width:980px;margin:0 auto;padding:24px;color:#162f43;background:#f3f5f2;font:17px/1.53 system-ui,sans-serif}
+header,section,footer{margin:0 0 16px;padding:clamp(16px,3vw,34px);background:white;border-radius:16px}
+header{background:#102d40;color:white}header p{max-width:780px;color:#d9ebe9}.id{font-weight:750;font-size:.81em;letter-spacing:.1em;color:#93e5cc;text-transform:uppercase}
+h1{font:500 clamp(36px,5vw,55px)/1.07 Georgia;letter-spacing:-.03em;margin:19px 0 20px}h2{font-size:clamp(21px,3vw,28px);line-height:1.23;letter-spacing:-.02em;margin:0 0 .7em}
+p{margin:0 0 15px}p:last-child{margin:0}a{color:#00675e}.note,footer{font-size:.89em;color:#485f6c}
+select,button{cursor:pointer;min-height:40px;padding:7px 12px;border:1px solid #6f888f;border-radius:7px;background:white;color:#162f43;font:600 .92em system-ui}
+select{margin-left:8px}button:hover,button[aria-pressed=true]{background:#00695e;color:white}
+:focus-visible{outline:3px solid #af5019;outline-offset:3px}
+#buttons{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 23px}input{width:100%;margin:16px 0;accent-color:#00695e;cursor:pointer}
+.numbers{margin:12px 0 18px;display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.numbers div{padding:14px;background:#edf4f2;border-radius:8px}
+.numbers b{display:block;color:#00675e;font-size:clamp(24px,4vw,36px);letter-spacing:-.03em}.numbers span{font-size:.88em}
+table{width:100%;white-space:nowrap;border-collapse:collapse;font-size:.89em;text-align:right;font-variant-numeric:tabular-nums}th,td{padding:10px 7px;border-bottom:1px solid #dde7e9}th:first-child{text-align:left}thead{background:#f3f6f7}
+.wrap{overflow:auto}tbody tr:nth-child(5){border-top:2px solid #9cadb6}
+svg{display:block;width:100%;max-width:660px;margin:13px auto 17px}
+.caution{border-left:4px solid #af5019;background:#fff2e6;padding:12px 16px;margin-top:15px}
+@media(max-width:620px){body{padding:11px;font-size:16px}.numbers{gap:5px}.numbers div{padding:9px}.numbers span{font-size:.77em}.numbers b{font-size:21px}}
+</style>
+<header><div class="id">3.25 &nbsp; / &nbsp; Starting positions &nbsp; / &nbsp; Post hoc</div>
+<h1>Where does the controller start?</h1>
+<p>On 1,000 interior starts, retry and memory gave the same correct-or-incorrect outcome every time. On 1,744 starts at the narrow boundary, the difference between their scores depended on how much travel the simulator allowed.</p></header>
+<section><h2>One set of starts, two travel limits</h2>
+<p>Each start sets focus and two stigmation coordinates. The three plots show slices of the same starting cube. Every colored point is a start. The outer dashed square shows how far a run can move in the full range.</p>
+<svg id="slices" viewBox="0 0 600 216" role="img" aria-label="All starts at focus minus three or plus three are on the boundary. At focus zero only the rim is on it."></svg>
+<p class="note">Orange dots lie on the narrow boundary. Green dots are interior starts. The full range also allows ±4, so none of these starts are on its boundary. Across all seven slices, 218 of 343 starts have at least one coordinate at ±3. The other 125 have all three coordinates within ±2.</p></section>
+<section>
+<h2>How much does the start distribution matter?</h2>
+<p>Retry repeats a blocked command once and then backs off on a second block. Memory avoids known limits. The comparison below uses the same weighted mix of starting positions for both methods and both travel limits.</p>
+<label>Recorded field<select id="field"><option value="all">All eight</option></select></label>
+<div id="buttons"><button id="inside">Interior only</button><button id="observed">Observed mix</button><button id="shell">Boundary only</button></div>
+<label for="share">Starts on the narrow boundary &nbsp; <strong id="pct"></strong></label><input id="share" type="range" min="0" max="343" step="1" value="218">
+<div class="numbers" id="numbers" aria-live="polite"></div>
+<p class="note">Each advantage is the correct STOP rate of retry minus memory, in percentage points. The change is the narrow advantage minus the full advantage. The original decision rule applies to the observed mix across all fields. Other settings reweight the same existing episodes.</p>
+<div class="wrap" tabindex="0" role="region" aria-label="Weighted controller outcomes"><table><thead><tr><th>Limit · policy</th><th>Correct STOP</th><th>Wrong STOP</th><th>Timeout</th><th>Requests</th></tr></thead><tbody id="table"></tbody></table></div>
+<p id="annotation" class="caution"></p></section>
+<section><h2>What did the comparison isolate?</h2>
+<p>Of the 1,744 matched starts on the narrow boundary, retry beat memory by 211 correct stops under the narrow limit and by six at full range. The net contrast was 205, or 11.75 percentage points within this group. On the narrow range, retry also led to 16 additional wrong stops and 227 fewer timeouts in this group.</p>
+<p>The controller could spend up to 24 movement requests, followed by a stop decision. Each starting point used the same recorded SEM data in both limits. No native full-range boundary starts were tested. Boundary and interior starts can also differ in distance from the reference. The split alone cannot prove that a particular blocked command caused the change.</p>
+<p><strong>Practical implication.</strong> When comparing controllers, report how starts were sampled and include results by starting position, wrong stops and timeouts. Avoid generalizing from hard clipping to a physical actuator.</p></section>
+<footer>Private pre-launch study, 15 December 2026. Codex checked the starting-position hypothesis proposed by Claude Fable 5.2 after scoring. The published actor trained on all 40 fields. Source data by Kevin Zhang and colleagues, <a href="https://doi.org/10.5281/zenodo.25042491">SEM-FASTGym V1.0</a> (CC BY 4.0). We derived these rates from the recorded paths. See the accompanying code and MIT license.</footer>
+<script>
+const data=@@DATA@@, el=id=>document.getElementById(id);
+for(const v of Object.keys(data))if(v!=='all')el('field').add(new Option('Field '+v.slice(-2),v));
+let drawing='';
+for(let t=0;t<3;t++){
+ const z=(t-1)*3,cx=100+t*200,cy=93;
+ drawing+='<rect fill="#f3f6f7" x="'+(cx-80)+'" y="13" width="160" height="160" stroke="#718992" stroke-dasharray="4 4"/>';
+ for(let a=-3;a<=3;a++)for(let b=-3;b<=3;b++)drawing+='<circle cx="'+(cx+a*20)+'" cy="'+(cy+b*20)+'" r="5.6" fill="'+(Math.max(Math.abs(z),Math.abs(a),Math.abs(b))===3?'#af5019':'#00675e')+'"/>';
+ drawing+='<text x="'+cx+'" y="201" font-size="16" text-anchor="middle" fill="#162f43">Focus '+(z>0?'+':'')+z+'</text>';
+}
+el('slices').innerHTML=drawing;
+const policies={both:'Feedback only',remember:'Memory',retry:'Retry once',reverse:'Reverse now'};
+function display(){
+ const z=data[el('field').value],n=+el('share').value,f=n/343;
+ const val=(k,m)=>((1-f)*z.inside[k][m]/z.inside.n+f*z.shell[k][m]/z.shell.n);
+ const diff=i=>100*(val(i+'retry','ok')-val(i+'remember','ok'));
+ const values=[diff(3),diff(4),diff(3)-diff(4)];
+ el('numbers').innerHTML=values.map((v,i)=>'<div><b>'+(v>.00001?'+':'')+v.toFixed(2)+'</b><span>'+['Narrow advantage','Full advantage','Change'][i]+'</span></div>').join('');
+ el('pct').textContent=(100*f).toFixed(1)+'%';
+ let html='';
+ for(let i of [3,4])for(let [tag,name] of Object.entries(policies)){
+ const k=i+tag;
+ html+='<tr><th>±'+i+' · '+name+'</th>'+['ok','wrong','timeout'].map(m=>'<td>'+(100*val(k,m)).toFixed(2)+'%</td>').join('')+'<td>'+val(k,'requests').toFixed(2)+'</td></tr>';
+ }
+ el('table').innerHTML=html;
+ el('annotation').textContent=n===218?'Observed mix. Every one of the 343 starts per field has the same weight.':'Reweighted estimate. This setting changes the influence of the two groups. It adds no new runs or independent samples.';
+ for(const [id,q] of [['inside',0],['observed',218],['shell',343]])el(id).setAttribute('aria-pressed',String(n===q))
+}
+for(const [id,q] of [['inside',0],['observed',218],['shell',343]])el(id).onclick=()=>{el('share').value=q;display()};
+el('field').onchange=display;el('share').oninput=display;display();
+</script></html>

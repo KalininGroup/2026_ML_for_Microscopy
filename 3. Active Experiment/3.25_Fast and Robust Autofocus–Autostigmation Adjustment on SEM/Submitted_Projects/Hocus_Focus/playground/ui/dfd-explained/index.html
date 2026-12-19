@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>How Fourier Focus works: SEM autofocus playground</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/ui/style.css">
+<style>ol.short{margin:0;padding-left:1.5rem;max-width:85ch}ol.short li{margin-bottom:.4rem}.big{font-size:1.1rem;font-weight:700}.stack{position:relative}.stack svg{position:absolute;inset:0;height:100%}canvas.pic{image-rendering:pixelated}figure{margin:0}figcaption{margin-bottom:.5rem}#err{border-left-color:var(--bad)}[hidden]{display:none!important}</style>
+<header><p><a href="/">← All pages</a></p><h1>🎯 How Fourier Focus works</h1><p style="margin:0">Fourier Focus (formerly DfD), version 2. It rests on the depth-from-defocus principle: how blurred an image is, and in which direction, says how far it is from focus. All figures are computed from the recorded images with the code used by the playground.</p></header>
+<main>
+<p class="note" id="err" role="alert" hidden></p>
+<section class="card"><h2>The short version</h2><div class="body"><ol class="short">
+<li>Blur removes fine detail from an image. The attenuation at each spatial frequency determines the blur width.</li>
+<li>Two images of the same spot share the same sample. Divide one by the other and the sample cancels, which leaves only the difference in blur.</li>
+<li>Blur grows with distance from best focus in a known way. A few images at known setting offsets determine where it vanishes.</li>
+<li>If the blur is wider in one direction than the other, the stigmators are off. The direction says which one to turn.</li>
+<li>So Fourier Focus takes 5 images, calculates the best setting, jumps there, and checks with a few more. It needs no training.</li></ol></div></section>
+
+<section class="card"><h2>1. Blur leaves a fingerprint</h2><div class="body">
+<p>Select a sample and two focus settings. The stigmators are held at the expert-selected setting, so only focus varies.</p>
+<div class="row"><label for="vol">Sample</label><select id="vol"></select><button id="swap">Next example where v1 failed (samples 26, 28, 30, 31)</button></div>
+<div class="row"><label for="za">Image A focus</label><input type="range" id="za"><output id="zat"></output></div>
+<div class="row"><label for="zb">Image B focus</label><input type="range" id="zb"><output id="zbt"></output></div>
+<div class="two"><figure><figcaption><b>Image A</b></figcaption><img id="ia" alt="Image A"></figure><figure><figcaption><b>Image B</b></figcaption><img id="ib" alt="Image B"></figure></div>
+<h3>How much detail each image holds</h3>
+<p>This is the power spectrum: broad shapes on the left, fine detail on the right. Dashed lines are image noise. Once an image's curve meets its noise line, no detail is left to measure.</p><div id="c1"></div>
+<h3>Divide B by A and the sample disappears</h3>
+<p>Plotted against (2πf)², the log of the ratio should fall on a straight line. Its slope is the change in blur. Its height is only a change in brightness or contrast, so they are not confused with blur. Moving the image sideways doesn't change it either.</p><div id="c2"></div>
+<p class="say big" id="s1" role="status"></p>
+<div class="eq"><math display="block"><mi>ln</mi><mfrac><mrow><msub><mi>P</mi><mi>B</mi></msub><mo>−</mo><msub><mi>N</mi><mi>B</mi></msub></mrow><mrow><msub><mi>P</mi><mi>A</mi></msub><mo>−</mo><msub><mi>N</mi><mi>A</mi></msub></mrow></mfrac><mo>=</mo><mi>ln</mi><mi>g</mi><mo>−</mo><msup><mrow><mo>(</mo><mn>2</mn><mi>π</mi><mi>f</mi><mo>)</mo></mrow><mn>2</mn></msup><mo>(</mo><msubsup><mi>σ</mi><mi>B</mi><mn>2</mn></msubsup><mo>−</mo><msubsup><mi>σ</mi><mi>A</mi><mn>2</mn></msubsup><mo>)</mo></math>
+<dl><dt>P</dt><dd>power of the image at this level of detail (grey levels squared)</dd><dt>N</dt><dd>the part of that power which is noise</dd><dt>f</dt><dd>level of detail, in cycles per pixel. 0.1 means a pattern that repeats every 10 pixels</dd><dt>σ</dt><dd>width of the blur, in pixels</dd><dt>g</dt><dd>change in brightness or contrast, no unit</dd></dl></div></div></section>
+
+<section class="card"><h2>2. Why the noise has to be measured properly</h2><div class="body">
+<p>Noise has to be subtracted before dividing. Version 1 assumed it was the same at every level of detail. On this instrument it is not: along the scan line the noise falls to about a quarter from coarse to fine. Version 2 measures that curve in every image, from the part of the spectrum where no detail is left.</p>
+<div id="c3"></div>
+<p>The chart below shows what that does to the answer. Blur should be smallest at the expert's focus and grow on both sides.</p>
+<div id="c4"></div><p class="say" id="s2" role="status"></p></div></section>
+
+<section class="card"><h2>3. Which way to turn the focus, and how far</h2><div class="body">
+<p>Blur squared follows a U shape (a parabola) as focus changes. Two images establish which is blurrier, and hence the direction of the optimum, but not the distance, because the curvature k² is unknown. With three images the whole U is fixed, and its lowest point is the best focus.</p>
+<div class="row"><label for="pc">Middle of the three images</label><input type="range" id="pc"><output id="pct"></output></div>
+<div class="row" role="group" aria-label="Noise model"><button id="n2" aria-pressed="true">Measured noise (version 2)</button><button id="n1" aria-pressed="false">Flat noise (version 1)</button></div>
+<div id="c5"></div><p class="say big" id="s3" role="status"></p>
+<div class="eq"><math display="block"><msup><mi>σ</mi><mn>2</mn></msup><mo>=</mo><msubsup><mi>σ</mi><mn>0</mn><mn>2</mn></msubsup><mo>+</mo><msup><mi>k</mi><mn>2</mn></msup><mo>[</mo><msup><mrow><mo>(</mo><mi>z</mi><mo>−</mo><msub><mi>z</mi><mn>0</mn></msub><mo>)</mo></mrow><mn>2</mn></msup><mo>+</mo><msup><mi>α</mi><mn>2</mn></msup><mo>]</mo></math>
+<dl><dt>z</dt><dd>focus setting, in steps</dd><dt>z₀</dt><dd>best focus, the quantity estimated</dd><dt>k</dt><dd>how fast blur grows, in pixels per focus step. Fourier Focus works it out from the images</dd><dt>α</dt><dd>how far off the stigmators are, in focus steps</dd><dt>σ₀</dt><dd>blur that is always there, in pixels. It cancels when two images are compared</dd></dl></div>
+<p><small>This chart uses three images and changes only focus, to keep it readable. The real method fits everything at once (part 5).</small></p></div></section>
+
+<section class="card"><h2>4. Stigmators: blur with a direction</h2><div class="body">
+<p>When a stigmator is off, the beam is stretched, so the image blurs more along one direction. Vary the settings to observe the ellipse. It turns by 90° when focus passes through its best value, and it is round, even with a stigmator off, right at best focus.</p>
+<div class="row"><label for="ez">Focus</label><input type="range" id="ez"><output id="ezt"></output></div>
+<div class="row"><label for="ex">Stig X</label><input type="range" id="ex"><output id="ext"></output></div>
+<div class="row"><label for="ey">Stig Y</label><input type="range" id="ey"><output id="eyt"></output></div>
+<div class="two"><figure><figcaption><b>Image</b>, with the extra blur drawn 8 times its size</figcaption><div class="stack"><img id="ei" alt="Image at these settings"><svg id="e1" viewBox="0 0 388 388" role="img" aria-label="Blur ellipse"></svg></div></figure>
+<figure><figcaption><b>Its spectrum</b>: brighter means more detail, finest at the edges</figcaption><div class="stack"><canvas class="pic" id="ep" width="49" height="49" role="img" aria-label="2D power spectrum"></canvas><svg id="e2" viewBox="-1 -1 2 2" role="img" aria-label="Where blur has removed most of the detail"></svg></div></figure></div>
+<p class="say" id="s4" role="status"></p>
+<div class="eq"><math display="block"><mi>S</mi><mo>=</mo><msup><mi>k</mi><mn>2</mn></msup><msup><mrow><mo>(</mo><mi>d</mi><mi>I</mi><mo>+</mo><mi>A</mi><mo>)</mo></mrow><mn>2</mn></msup><mo>,</mo><mspace width="1em"/><mi>A</mi><mo>=</mo><mrow><mo>(</mo><mtable><mtr><mtd><msub><mi>α</mi><mi>c</mi></msub></mtd><mtd><msub><mi>α</mi><mi>s</mi></msub></mtd></mtr><mtr><mtd><msub><mi>α</mi><mi>s</mi></msub></mtd><mtd><mo>−</mo><msub><mi>α</mi><mi>c</mi></msub></mtd></mtr></mtable><mo>)</mo></mrow><mo>,</mo><mspace width="1em"/><mrow><mo>(</mo><mtable><mtr><mtd><msub><mi>α</mi><mi>c</mi></msub></mtd></mtr><mtr><mtd><msub><mi>α</mi><mi>s</mi></msub></mtd></mtr></mtable><mo>)</mo></mrow><mo>=</mo><mi>M</mi><mrow><mo>(</mo><mtable><mtr><mtd><mi>x</mi><mo>−</mo><msub><mi>x</mi><mn>0</mn></msub></mtd></mtr><mtr><mtd><mi>y</mi><mo>−</mo><msub><mi>y</mi><mn>0</mn></msub></mtd></mtr></mtable><mo>)</mo></mrow></math>
+<dl><dt>S</dt><dd>the blur ellipse, as a 2×2 matrix in pixels squared</dd><dt>d</dt><dd>z − z₀, distance from best focus in focus steps</dd><dt>I</dt><dd>the round part: equal blur in every direction</dd><dt>α</dt><dd>the stretched part, in focus steps. c is along the image's axes and s is along its diagonals</dd><dt>x, y</dt><dd>stigmator settings, in steps. x₀ and y₀ are the best ones</dd><dt>M</dt><dd>how strongly each stigmator stretches the beam, in focus steps per stigmator step. Fourier Focus works it out from the images</dd></dl></div></div></section>
+
+<section class="card"><h2>5. Putting it together: one real run</h2><div class="body">
+<p>Fourier Focus takes the start image and four more around it, changing focus by 2 steps and both stigmators by 1 at the same time. It then finds the one set of values that best explains all the images together: best focus, both best stigmator settings, k, M, the brightness of each image, and the sample itself. It jumps to the answer, takes up to 3 more images there, and fits again. It stops when it has 7 images close to the answer and is sure of it to about a third of a step.</p>
+<div class="row"><button id="again">🎲 Another start</button><span id="rs" role="status"></span></div>
+<div class="scroll"><table><thead><tr><th class="n">Images so far</th><th class="n">Focus</th><th class="n">Stig X</th><th class="n">Stig Y</th><th class="n">Furthest off</th></tr></thead><tbody id="rt"></tbody></table></div>
+<p style="margin-top:.75rem"><small>All in steps from the start. ± is the method's own uncertainty. It never sees the last row.</small></p>
+<h3>What it assumes</h3>
+<p>Prior: the optimum lies near the start (standard deviation 3 focus steps and 2 stigmator steps); the data can override it. It also expects the two stigmators to be equally strong and to stretch the beam in directions 45° apart. It isn't told where the recorded settings end.</p>
+<h3>The last check</h3>
+<p>The answer usually falls between two settings. When it is close to halfway, Fourier Focus takes the neighbouring image and keeps the one with more contrast. <span id="tie"></span> Contrast can also change because the sample slowly darkens or brightens during recording, and the expert's setting was recorded first on samples 14 to 40. So part of what this check gains may come from that and not from focus.</p></div></section>
+
+<section class="card"><h2>6. Where it still fails</h2><div class="body"><p id="score"></p>
+<div class="scroll"><table><thead><tr><th>Samples</th><th>What goes wrong</th><th class="n">Exact</th></tr></thead><tbody id="fails"></tbody></table></div></div></section>
+</main>
+<script>
+const $=i=>document.getElementById(i),sg=n=>n>0?"+"+n:n<0?"−"+-n:"0",fx=(n,d=1)=>(n<0?"−":"")+Math.abs(n).toFixed(d),BL="#1f77b4",OR="#c65d00",GR="#28a745";
+let VOLS=[],G=null,D=null,noise="curve",tok=0;
+async function get(u){const r=await fetch(u),d=await r.json();if(!r.ok)throw Error(d.error||r.statusText);return d}
+const guard=f=>async(...a)=>{try{$("err").hidden=true;await f(...a)}catch(e){$("err").hidden=false;$("err").textContent="Couldn't load this: "+e.message}};
+// A small line chart. series: {x,y,c,dash,dots,hollow,w,label}; marks: {x,c,label}
+function chart(el,{xl,yl,series,marks=[],log,h=300,xr,yr,xt}){
+ const W=760,L=64,R=16,T=26,B=46,ok=v=>v!=null&&isFinite(v)&&(!log||v>0),ty=v=>log?Math.log10(v):v,X=xr||[Math.min(...series.flatMap(s=>s.x)),Math.max(...series.flatMap(s=>s.x))],ys=series.flatMap(s=>s.y.filter(ok).map(ty));
+ let[a,b]=yr||[Math.min(...ys),Math.max(...ys)];if(!yr){const p=(b-a||1)*.08;a-=p;b+=p}
+ const x=v=>L+(v-X[0])/(X[1]-X[0])*(W-L-R),y=v=>T+(b-ty(v))/(b-a)*(h-T-B),nice=(lo,hi,n)=>{const r=(hi-lo)/n,p=10**Math.floor(Math.log10(r)),s=[1,2,5,10].find(m=>m*p>=r)*p,o=[];for(let v=Math.ceil(lo/s)*s;v<=hi+1e-9;v+=s)o.push(+v.toPrecision(6));return o};
+ let s=`<svg viewBox="0 0 ${W} ${h}" role="img" aria-label="${yl} against ${xl}">`;
+ for(const v of log?Array.from({length:Math.floor(b)-Math.ceil(a)+1},(_,i)=>Math.ceil(a)+i):nice(a,b,5)){const q=T+(b-v)/(b-a)*(h-T-B);s+=`<line x1="${L}" x2="${W-R}" y1="${q}" y2="${q}" stroke="#ddd"/><text x="${L-6}" y="${q+4}" text-anchor="end">${log?(10**v).toLocaleString("en",{maximumSignificantDigits:2}):String(v).replace("-","−")}</text>`}
+ for(const v of xt||nice(X[0],X[1],8))s+=`<line x1="${x(v)}" x2="${x(v)}" y1="${h-B}" y2="${h-B+5}" stroke="#000"/><text x="${x(v)}" y="${h-B+18}" text-anchor="middle">${String(v).replace("-","−")}</text>`;
+ s+=`<text x="${(L+W-R)/2}" y="${h-8}" text-anchor="middle" style="font-weight:700">${xl}</text><text x="${L-52}" y="14" style="font-weight:700">${yl}</text>`;
+ for(const m of marks)if(m.x>=X[0]&&m.x<=X[1])s+=`<line x1="${x(m.x)}" x2="${x(m.x)}" y1="${T}" y2="${h-B}" stroke="${m.c}" stroke-width="3" ${m.dash?`stroke-dasharray="${m.dash}"`:""}/>`;
+ s+=`<clipPath id="${el}k"><rect x="${L}" y="${T-8}" width="${W-L-R}" height="${h-T-B+12}"/></clipPath><g clip-path="url(#${el}k)">`;
+ for(const q of series){const p=q.x.map((v,i)=>ok(q.y[i])?[x(v),y(q.y[i])]:null);let d="",pen=false;p.forEach(v=>{if(v){d+=(pen?"L":"M")+v[0].toFixed(1)+" "+v[1].toFixed(1);pen=true}else pen=false});
+  if(!q.only)s+=`<path d="${d}" fill="none" stroke="${q.c}" stroke-width="${q.w||2.5}" ${q.dash?`stroke-dasharray="${q.dash}"`:""}/>`;
+  if(q.dots)p.forEach((v,i)=>{if(v){const full=!q.full||q.full[i];s+=`<circle cx="${v[0]}" cy="${v[1]}" r="${q.r||5}" fill="${full?q.c:"#fff"}" stroke="${q.c}" stroke-width="2"><title>${q.x[i]}: ${q.y[i]}</title></circle>`}})}
+ s+="</g></svg><div class='legend'>"+[...series,...marks].filter(q=>q.label).map(q=>`<span><svg width="30" height="12" style="display:inline-block;width:30px;vertical-align:-1px;margin-right:.4em"><line x1="0" x2="30" y1="6" y2="6" stroke="${q.only?"none":q.c}" stroke-width="3" ${q.dash?`stroke-dasharray="${q.dash}"`:""}/>${q.dots?`<circle cx="15" cy="6" r="4.5" fill="${q.open?"#fff":q.c}" stroke="${q.c}" stroke-width="2"/>`:""}</svg>${q.label}</span>`).join("")+"</div>";
+ $(el).innerHTML=s}
+const img=(z,x,y)=>`/img/${G.vol}/${z}/${x}/${y}.png`,off=(i,v)=>sg(+v-G.label[i])+(Math.abs(v-G.label[i])==1?" step":" steps"),z=i=>+$(i).value;
+const pair=guard(async()=>{const me=++tok,[,x,y]=G.label,a=z("za"),b=z("zb");$("zat").textContent=off(0,a);$("zbt").textContent=off(0,b);$("ia").src=img(a,x,y);$("ib").src=img(b,x,y);
+ const p=await get(`/api/dfd/pair?vol=${G.vol}&z1=${a}&z2=${b}&x=${x}&y=${y}`);if(me!=tok)return;const[A,B]=p.frames;
+ chart("c1",{xl:"Level of detail f (cycles per pixel)",yl:"Power",log:true,series:[{x:p.f,y:A.P,c:BL,label:"Image A"},{x:p.f,y:B.P,c:OR,label:"Image B"},{x:p.f,y:A.N,c:BL,dash:"3 5",w:2,label:"Noise in A"},{x:p.f,y:B.N,c:OR,dash:"3 5",w:2,label:"Noise in B"}]});
+ const q=p.curve,fit=q.fit,u=q.used,last=Math.max(...p.x.filter((_,i)=>u[i]),p.x[4]),n=p.x.filter(v=>v<=last*1.6).length,xs=p.x.slice(0,n),ys=q.y.slice(0,n),near=ys.filter((v,i)=>v!=null&&u[i]).concat(fit?[fit.icept,fit.icept+fit.slope*last]:[0]),lo=Math.min(...near),hi=Math.max(...near),pad=Math.max(.4,(hi-lo)*.25);
+ chart("c2",{xl:"(2πf)²  (1 per pixel squared)",yl:"ln of B ÷ A, noise removed",xr:[0,xs[n-1]],yr:[lo-pad,hi+pad],series:[{x:xs,y:ys,c:"#333",dots:true,only:true,full:u,label:"Measured. Filled points are clear of the noise and used"},...(fit?[{x:[0,xs[n-1]],y:[fit.icept,fit.icept+fit.slope*xs[n-1]],c:"#dc3545",label:"Fitted line"}]:[])]});
+ const s=fit?-fit.slope:null;$("s1").textContent=a==b?"A and B are the same image, so there is no change in blur.":s==null?"Too little detail rises above the noise to compare these two.":Math.abs(s)<.05?"A and B are about equally blurred.":`Slope ${fx(-s)}: image ${s>0?"B":"A"} is blurrier. Its blur squared is larger by ${fx(Math.abs(s))} pixels squared.`;
+ chart("c3",{xl:"Level of detail along the scan line (cycles per pixel)",yl:"Noise power",yr:[0,Math.max(...A.col,A.flat)*1.15],xr:[0,.5],series:[{x:p.u,y:A.col,c:"#333",dots:true,only:true,r:4,label:"Measured in image A"},{x:p.u,y:A.curve,c:BL,label:"Version 2's curve"},{x:[0,.5],y:[A.flat,A.flat],c:OR,dash:"8 5",label:"Version 1's flat level"}]})});
+function focus(){if(!D)return;const o=G.label[0],n=G.shape[0],xs=[...Array(n).keys()].map(i=>i-o),col=k=>D[k][o].map((v,i)=>i==o?0:v?v[0]:null),c=col("curve"),f=col("flat"),top=Math.max(...c.filter(v=>v!=null),1);
+ chart("c4",{xl:"Focus (steps from the expert's setting)",yl:"Extra blur squared (pixels squared)",xt:xs,series:[{x:xs,y:c,c:BL,dots:true,label:"Measured noise (version 2)"},{x:xs,y:f,c:OR,dots:true,dash:"8 5",open:true,full:xs.map(()=>false),label:"Flat noise (version 1)"}],marks:[{x:0,c:GR,label:"Expert's focus"}]});
+ const bad=k=>k.filter((v,i)=>i!=o&&v!=null&&v<0).length,b1=bad(f),b2=bad(c);$("s2").textContent=`On ${G.vol.replace("vol_","sample ")}, flat noise makes ${b1} of ${n-1} out-of-focus images look sharper than the expert's. With measured noise it is ${b2}.`;
+ const m=z("pc"),d=D[noise][m],val=i=>i==m?0:d[i]?d[i][0]:null,three=[m-2,m,m+2],[ya,,yb]=three.map(val);$("pct").textContent=off(0,m);
+ const A=(ya+yb)/8,S=(yb-ya)/4,good=ya!=null&&yb!=null&&A>0,v=good?m-S/(2*A)-o:null,rel=xs.map((_,i)=>val(i)),cx=Array.from({length:61},(_,i)=>xs[0]-1+i*(n+1)/60),q=cx.map(t=>A*(t+o-m)**2+S*(t+o-m)),hiV=Math.max(...rel.filter(v=>v!=null),1),loV=Math.min(0,...rel.filter(v=>v!=null),good?-S*S/(4*A):0),p=(hiV-loV)*.12;
+ chart("c5",{xl:"Focus (steps from the expert's setting)",yl:"Blur squared compared with the middle image (pixels squared)",xr:[xs[0]-1,xs[n-1]+1],xt:xs,yr:[loV-p,hiV+p],series:[...(ya!=null&&yb!=null?[{x:cx,y:q,c:"#333",label:"U through the three images"}]:[]),{x:xs,y:rel,c:"#777",dots:true,only:true,open:true,full:xs.map(()=>false),label:"Other images, not used"},{x:three.map(i=>i-o),y:three.map(val),c:"#dc3545",dots:true,only:true,r:7,label:"The three images"}],marks:[{x:0,c:GR,label:"Expert's focus"},...(good?[{x:v,c:"#9b59b6",dash:"4 4",label:"Calculated best focus"}]:[])]});
+ $("s3").textContent=good?`Calculated best focus: ${fx(v)} steps from the expert's setting.`:ya==null||yb==null?"One of these images has too little detail above the noise.":"The curve opens downwards, so there is no lowest point. The method would go the wrong way."}
+function ell(d){if(!d)return null;const[a,b,c]=d,m=(a+b)/2,r=Math.hypot((a-b)/2,c);return{l1:m+r,l2:m-r,ang:.5*Math.atan2(2*c,a-b)*180/Math.PI}}
+let tk=0;const stig=guard(async()=>{const me=++tk,at=[z("ez"),z("ex"),z("ey")],o=G.label;["ezt","ext","eyt"].forEach((i,n)=>$(i).textContent=off(n,at[n]));$("ei").src=img(...at);
+ const q=await get(`/api/dfd/spectrum?vol=${G.vol}&z=${at[0]}&x=${at[1]}&y=${at[2]}&rz=${o[0]}&rx=${o[1]}&ry=${o[2]}`);if(me!=tk)return;
+ const g=$("ep").getContext("2d"),im=g.createImageData(q.size,q.size);q.pic.forEach((v,i)=>{im.data[4*i]=im.data[4*i+1]=im.data[4*i+2]=v;im.data[4*i+3]=255});g.putImageData(im,0,0);
+ const e=ell(q.blur),R=v=>Math.sqrt(Math.max(v,0))*8;$("e1").innerHTML=e&&e.l1>.05?`<g transform="translate(194 194) rotate(${e.ang})" fill="none"><ellipse rx="${R(e.l1)}" ry="${Math.max(R(e.l2),1)}" stroke="#000" stroke-width="7"/><ellipse rx="${R(e.l1)}" ry="${Math.max(R(e.l2),1)}" stroke="#ffc107" stroke-width="4"/></g>`:"";
+ const r=v=>Math.min(3,1/(2*Math.PI*Math.sqrt(Math.max(v,.003)))/q.fmax);$("e2").innerHTML=e&&e.l1>.05?`<ellipse transform="rotate(${e.ang})" rx="${r(e.l1)}" ry="${r(e.l2)}" fill="none" stroke="#ffc107" stroke-width=".025"/>`:"";
+ const stretch=e?(e.l1-e.l2)/2:0,mean=e?(e.l1+e.l2)/2:0;$("s4").textContent=at.every((v,i)=>v==o[i])?"This is the expert's setting, which the others are compared with. Vary a setting to compare.":!e?"Too little detail rises above the noise to measure the blur here.":`Extra blur squared: ${fx(mean)} pixels squared on average, ${fx(stretch)} more along ${Math.round((180-e.ang)%180)}° and ${fx(stretch)} less across it. ${Math.abs(stretch)<.25*Math.abs(mean)?"That is nearly round, so mostly a focus error.":"That is stretched, so a stigmator is off."} The yellow line on the spectrum marks where blur has cut the power to about a third.`});
+let tr=0;const run=guard(async()=>{const me=++tr,s=G.shape.map(n=>Math.floor(Math.random()*n));$("rs").textContent="Running…";const t=await get(`/api/dfd/trace?vol=${G.vol}&z=${s[0]}&x=${s[1]}&y=${s[2]}`);if(me!=tr)return;
+ const worst=e=>Math.max(...e.map((v,i)=>Math.abs(v-t.truth[i])));$("rt").innerHTML=t.fits.map(f=>`<tr><td class="n">${f.n}</td>${f.est.map((v,i)=>`<td class="n">${fx(v)} ± ${f.sd[i].toFixed(1)}</td>`).join("")}<td class="n">${worst(f.est).toFixed(1)}</td></tr>`).join("")+`<tr class="sub"><td>Expert's setting</td>${t.truth.map(v=>`<td class="n">${sg(v)}</td>`).join("")}<td></td></tr>`;
+ const hit=t.final.every((v,i)=>v==t.truth[i]);$("rs").textContent=t.outcome=="left the area"?"It asked for a setting more than 2 steps outside the recorded ones, which counts as a failure.":`${t.images.length} images. ${hit?"It stopped exactly at the expert's setting.":"It stopped at "+t.final.map((v,i)=>["focus ","stig X ","stig Y "][i]+sg(v)).join(", ")+", not at the expert's setting."}`});
+const load=guard(async v=>{G=await get("/api/grid?vol="+v);G.vol=v;$("vol").value=v;D=null;const o=G.label,n=G.shape;
+ for(const[i,a,d]of[["za",0,0],["zb",0,2],["ez",0,2],["ex",1,2],["ey",2,0]]){$(i).min=0;$(i).max=n[a]-1;$(i).value=Math.min(n[a]-1,o[a]+d)}
+ $("pc").min=2;$("pc").max=n[0]-3;$("pc").value=Math.max(2,o[0]-1);pair();stig();run();const d=await get(`/api/dfd/column?vol=${v}&x=${o[1]}&y=${o[2]}`);if(G.vol!=v)return;D=d;focus()});
+$("vol").onchange=e=>load(e.target.value);$("swap").onclick=()=>{const c=["vol_28","vol_30","vol_26","vol_31"];load(c[(c.indexOf(G.vol)+1)%4])};
+for(const i of["za","zb"])$(i).oninput=pair;for(const i of["ez","ex","ey"])$(i).oninput=stig;$("pc").oninput=focus;$("again").onclick=run;
+$("n2").onclick=$("n1").onclick=e=>{noise=e.target.id=="n2"?"curve":"flat";$("n2").setAttribute("aria-pressed",noise=="curve");$("n1").setAttribute("aria-pressed",noise=="flat");focus()};
+guard(async()=>{VOLS=(await get("/api/methods")).volumes;$("vol").innerHTML=VOLS.map(v=>`<option value="${v.vol}">${v.vol.replace("vol_","Sample ")}</option>`).join("");await load("vol_28");
+ const r=await get("/api/results"),m=k=>r.methods.find(q=>q.key==k),a=m("dfd2"),b=m("dfd2_notie"),pv=k=>{const s=k.map(i=>a.per_vol["vol_"+String(i).padStart(2,"0")]);return Math.round(s.reduce((q,v)=>q+v[0]*v[2],0)/s.reduce((q,v)=>q+v[2],0))+"%"};
+ $("tie").textContent=`Without this check the score drops from ${a.exact}% to ${b.exact}%.`;$("score").textContent=`From all ${a.n.toLocaleString("en")} starts, Fourier Focus stops exactly at the expert's setting ${a.exact}% of the time, with ${a.images} images on average. Most of the failures come from a few samples:`;
+ $("fails").innerHTML=[[[12,13],"12 and 13","From far starts the images are too blurred to place the best setting, and the search often leaves the area."],[[14],"14","There is a second focus setting that looks almost as sharp, and Fourier Focus picks it."],[[16,17],"16 and 17","Fourier Focus stops next to the expert's setting, not on it. The expert's label itself may be off here."]].map(([k,n,t])=>`<tr><td>${n}</td><td>${t}</td><td class="n">${pv(k)}</td></tr>`).join("")})();
+</script></html>

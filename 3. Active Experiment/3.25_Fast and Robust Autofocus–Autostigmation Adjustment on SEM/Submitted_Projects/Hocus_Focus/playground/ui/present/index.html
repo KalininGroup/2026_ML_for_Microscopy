@@ -1,0 +1,461 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Presentation: SEM autofocus playground</title>
+<link rel="icon" href="data:,">
+<style>
+/* MEDUSA style, light. Every slide is laid out on a fixed 1920x1080 stage that is scaled to the window, so nothing scrolls. */
+:root{color-scheme:light;--bg:#fdfdfd;--card:#fff;--fg:#111;--dim:#444;--edge:#000;--blue:#3498db;--good:#28a745;--bad:#dc3545;--warn:#ffc107}
+*{box-sizing:border-box;border-radius:0}html,body{margin:0;height:100%;overflow:hidden;background:#e9e9e9}
+body{color:var(--fg);font:400 22px/1.4 "Roboto Mono",monospace}
+#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;background:var(--bg);overflow:hidden}
+.slide{position:absolute;inset:0;display:none;padding:48px 60px 100px}.slide.on{display:flex;flex-direction:column}
+.slide h1{font-size:46px;letter-spacing:2px;margin:0 0 28px;border-bottom:4px solid #000;padding-bottom:14px;flex:none}
+.content{flex:1;min-height:0;display:flex;gap:40px;align-items:stretch}
+.card{background:var(--card);border:3px solid #000;box-shadow:6px 6px 0 #888;padding:24px;min-width:0}
+label,.lab{font-weight:700;font-size:20px;text-transform:uppercase;letter-spacing:1px;display:block;margin-bottom:8px}
+button,select{font:inherit;font-weight:700;color:var(--fg);background:var(--card);border:3px solid #000;padding:10px 22px;box-shadow:4px 4px 0 #888;cursor:pointer}
+select{font-weight:400;width:100%;box-shadow:3px 3px 0 #ccc}button:hover{background:#f0f0f0}
+button[aria-pressed=true],button.go{background:#000;color:#fff}button:disabled{opacity:.5;cursor:not-allowed}:focus-visible{outline:4px solid var(--blue);outline-offset:3px}
+input[type=range]{width:100%;height:44px;accent-color:#000}
+img{display:block;border:3px solid #000;background:#ddd;aspect-ratio:1;object-fit:cover}
+svg{display:block}svg text{font-family:inherit;fill:var(--fg)}
+/* the start map is drawn in its own small units and scaled up; --k is that scale, so its text stays about 17px on the stage */
+#pick svg{width:100%;height:auto}#pick svg text{font-size:calc(17px / var(--k,1))}#pick svg text.axis{font-size:calc(20px / var(--k,1));font-weight:700}#pick rect.cell{cursor:pointer}
+.fitimg{width:100%;height:auto;max-width:100%;object-fit:contain}
+.go{font-size:34px;padding:18px 40px;width:100%}
+.methods{display:flex;flex-direction:column;gap:10px}.methods button{text-align:left;font-size:20px;padding:8px 18px}
+.read{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:20px}.read div{border:3px solid #000;padding:10px 14px;background:#fff}.read small{display:block;font-size:16px;color:var(--dim);text-transform:uppercase}.read b{font-size:30px}
+.verdict{margin-top:18px;font-size:26px;font-weight:700;min-height:40px}.ok{color:#1d7a33}.bad{color:#b02a37}
+.ctl{display:flex;gap:14px;align-items:center;margin-top:18px}.ctl select{width:auto}
+canvas.cube{display:block;background:#fff;border:3px solid #000;touch-action:none;cursor:grab}
+.four{display:grid;grid-template-columns:repeat(4,1fr);gap:30px;flex:1}.four .card{padding:16px;display:flex;flex-direction:column;gap:12px}
+.four h2{margin:0;font-size:24px;line-height:1.2;min-height:58px}.four .line{font-size:20px;font-weight:700;min-height:28px}
+.legend{display:flex;gap:26px;font-size:18px;margin-top:10px}.legend i{display:inline-block;width:20px;height:20px;border:3px solid #000;vertical-align:-3px;margin-right:8px}
+.pending{flex:1;display:flex;align-items:center;justify-content:center;border:4px dashed #000;font-size:40px;font-weight:700;background:#fff8e1}
+#nav{position:absolute;right:40px;bottom:28px;display:flex;gap:12px;align-items:center;font-weight:700}#nav button{padding:6px 16px;font-size:20px}
+#dots{display:flex;gap:8px;margin-right:12px}#dots i{width:16px;height:16px;border:3px solid #000;background:#fff}#dots i.on{background:#000}
+.slide-tpl{display:none}
+.cols{flex:1;min-height:0;display:flex;gap:56px;align-items:stretch}.cols>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:20px}
+ul.b{margin:0;padding-left:34px;font-size:32px;line-height:1.35}ul.b li{margin:0 0 18px}ul.b ul{padding-left:36px;font-size:28px;margin-top:10px}ul.b ul li{margin-bottom:8px}
+.title{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:28px}.title h2{font-size:104px;margin:0;letter-spacing:4px;border-bottom:8px solid #000;padding:0 30px 16px}.title p{font-size:42px;margin:0;color:var(--dim)}
+[data-placeholder]{border:4px dashed #000;background:#fff8e1;padding:18px 22px;position:relative;font-weight:700}[data-placeholder]::before{content:"PLACEHOLDER";position:absolute;top:-16px;left:14px;background:#000;color:#ffc107;font-size:16px;letter-spacing:2px;padding:2px 10px}
+li [data-placeholder],p [data-placeholder]{display:inline-block;padding:6px 12px;margin-top:10px}
+.foot{font-size:20px;color:var(--dim);border-top:3px solid #000;padding-top:12px;margin-top:auto}.foot p{margin:4px 0}
+.cap{font-size:20px;color:var(--dim)}
+.dialfig{display:flex;flex-direction:column;align-items:center;gap:16px}.dials{display:flex;gap:24px;justify-content:center}.dial{width:250px;display:flex;flex-direction:column;align-items:center;text-align:center;font-weight:700;font-size:22px;line-height:1.25}.dial svg{width:150px;height:150px}.dial .needle{transition:transform 2.4s cubic-bezier(.45,0,.2,1);transform-origin:100px 100px}
+.xfade{position:relative;width:420px;height:420px}.xfade img{position:absolute;inset:0;width:100%;height:100%;transition:opacity 2.4s ease}
+.legend4{display:flex;gap:30px;flex-wrap:wrap;font-size:22px;margin-top:auto;border-top:3px solid #000;padding-top:16px}.legend4 span{display:flex;align-items:center;gap:10px}.legend4 i{width:26px;height:26px;border:3px solid #000;display:inline-block}
+ol.refs{font-size:26px;line-height:1.4;padding-left:40px}ol.refs li{margin-bottom:22px}
+.pair{display:flex;gap:24px;justify-content:center}.pair figure{margin:0;text-align:center;font-size:18px}.pair img{width:220px}
+.loopfig{position:relative;width:700px;height:700px;align-self:center;margin:auto 0}.loopfig svg{position:absolute;inset:0}
+.node{position:absolute;transform:translate(-50%,-50%);background:#fff;border:4px solid #000;box-shadow:6px 6px 0 #888;padding:14px 20px;font-size:27px;font-weight:700;text-align:center;line-height:1.2;max-width:250px}
+.loopmid{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);text-align:center;font-size:30px;font-weight:700;line-height:1.25;width:240px}
+.mcards{display:flex;flex-direction:column;gap:22px}.mcard{display:flex;border:4px solid #000;box-shadow:6px 6px 0 #888;background:#fff}.mcard i{width:44px;flex:none;border-right:4px solid #000}.mcard div{padding:16px 22px}.mcard b{display:block;font-size:34px}.mcard span{font-size:24px;color:var(--dim)}
+.ds{flex:1;min-height:0;display:flex;gap:40px;align-items:stretch}.ds .side{width:430px;display:flex;flex-direction:column;gap:18px}
+.chip{display:flex;align-items:center;gap:14px;border:4px solid #000;box-shadow:5px 5px 0 #888;background:#fff;padding:12px 16px;font-size:26px;font-weight:700;cursor:pointer;text-align:left;width:100%}.chip i{width:28px;height:28px;border:3px solid #000;flex:none}.chip[aria-pressed=true]{background:#fff3c4}
+.cite{border:3px solid #000;box-shadow:5px 5px 0 #888;background:#fff;padding:12px 16px;font-size:18px;margin-top:auto}
+.stack{display:flex;flex-direction:column;gap:16px;width:340px}.stack figure{margin:0;font-size:18px}.stack img{width:340px}
+#status{position:absolute;left:50%;transform:translateX(-50%);bottom:34px;font-size:18px;color:var(--dim)}
+</style>
+<div id="stage">
+<section class="slide-tpl" data-kind="setup"><h1></h1><div class="content">
+ <div class="card" style="width:620px;display:flex;flex-direction:column"><span class="lab" id="slicelab">dSx × dSy</span><div id="pick" style="width:100%;max-width:566px"></div>
+  <div class="legend"><span><i style="border-color:var(--good)"></i>Expert setting</span><span><i></i>Start</span></div></div>
+ <div class="card" style="width:500px;display:flex;flex-direction:column;gap:26px">
+  <div><label for="vol">Sample</label><select id="vol"></select></div>
+  <div><label for="kz">Focus (dZ) <span id="vz"></span></label><input type="range" id="kz" min="0" value="0"></div>
+  <div><span class="lab">Method</span><div class="methods" id="methods"></div></div>
+  <button class="go" id="start">▶ Start</button></div>
+ <div class="card" style="flex:1;display:flex;flex-direction:column;min-height:0"><span class="lab">Initial image</span><img id="simg" class="fitimg" style="max-height:680px" alt="Image at the starting setting"></div>
+</div></section>
+<section class="slide-tpl" data-kind="run"><h1></h1><div class="content">
+ <div style="width:760px"><img id="rimg" class="fitimg" style="width:540px" alt="Current image">
+  <div class="read" id="rread"></div><div class="verdict" id="rverdict"></div>
+  <div class="ctl"><button id="rplay">⏸ Pause</button><select id="rspeed" aria-label="Speed"><option value="1000">0.5×</option><option value="500" selected>1×</option><option value="250">2×</option></select><button id="rrestart">↺</button></div></div>
+ <div style="flex:1;display:flex;justify-content:center"><canvas class="cube" id="rcube" style="width:800px;height:800px" tabindex="0" aria-label="3D view of the settings acquired"></canvas></div>
+</div></section>
+<section class="slide-tpl" data-kind="compare"><h1></h1><div class="four" id="four"></div>
+ <div class="ctl" style="position:absolute;left:60px;bottom:24px"><button id="cplay">⏸ Pause</button><button id="crestart">↺</button></div></section>
+<section class="slide-tpl" data-kind="bofocus"><h1></h1><div class="content">
+ <div style="width:680px">
+  <img class="fitimg" id="boimg" alt="SEM image acquired by Hocus Focus">
+  <div class="ctl"><button id="boplay">▶ Replay</button><input id="boseek" aria-label="Hocus Focus image number" type="range" min="1" value="1"><b id="bocount" style="white-space:nowrap"></b></div>
+ </div>
+ <div style="flex:1;font-size:27px">
+  <div class="lab">Kohen · Bayesian optimization · 25 images maximum</div>
+  <p><b>1. Probe focus.</b> Measure sharpness at the start and at two nearby focus settings.</p>
+  <p><b>2. Choose the next image.</b> A Gaussian process estimates which nearby setting has the best chance of beating the sharpest image so far.</p>
+  <p><b>3. Return to the sharpest setting.</b> Stop when every candidate falls below a 5% chance of improvement or the remaining budget is needed for the return.</p>
+  <div class="card" style="border-left:14px solid #00b894">
+   <div class="lab" id="bophase"></div><strong id="bonote"></strong>
+   <div class="read" id="boread" style="grid-template-columns:repeat(3,1fr)"></div>
+  </div>
+  <div class="verdict" id="boresult"></div>
+ </div>
+</div></section>
+<div id="status"></div>
+<div id="nav"><div id="dots"></div><button id="prev" aria-label="Previous slide">◀</button><span id="num"></span><button id="next" aria-label="Next slide">▶</button></div>
+</div>
+<script>
+// ======== SLIDES: edit order, titles and content here. One <section> per entry, in the same order, of the same kind. ========
+// The only methods this presentation shows. key: its results row; run: what the replay slides run. Colours match the results page.
+const PRESENT_METHODS=[
+ {key:"bofocus",run:"bofocus",name:"Hocus Focus",color:"#00b894"},
+ {key:"v4",run:"v4",name:"Probe Jump",color:"#257de0"},
+ {key:"dfd2",run:"dfd2",name:"Fourier Focus",color:"#f47230"},
+ {key:"rl_heldout",run:"rl",name:"RL Agent (Baseline)",color:"#ee7fac"},   // charts: the held-out agents (rl_heldout); replays: the published agent (rl)
+];
+// Slide kinds: title, text (left/right columns), placeholder, refs, and the interactive ones: setup, run, compare, chart, bofocus.
+// Column items: "text", {t:"text",b:true (bold),sub:[...]}, {ph:"placeholder text"}, or a figure {fig:"dials"|"loop"|"cube"|"legend"}.
+const DIAL_SAMPLE={vol:"vol_18",start:[1,6,2]};     // slide 2: sample and blurry starting setting for the dial animation
+const AXCOL=["#e67e22","#3498db","#8e44ad"];       // slide 5: focus, stigmator X, stigmator Y
+const SLIDES=[
+ {kind:"title",title:"Hocus Auto-Focus",sub:"Automatic tuning of focus and stigmatism"},
+ {kind:"text",title:"Focusing SEM Images",left:[
+   "Focusing an SEM can be an art of tuning 3 dials to find the clearest image",
+   "Long focusing times can result in wasted time and puts a sample at risk of charging and damage with high dose",
+   "Automated methods of focusing exist but are typically either fine tuned to a single sample or instrument"],
+  right:[{fig:"dials"},{cap:"Image provided from ",ph:"image source",center:true}]},
+ {kind:"text",title:"Goal: Efficient Autofocus",left:[{fig:"loop"}],right:[
+   "Create a model to choose optimal focus parameters",
+   {t:"Goals:",sub:["Minimal images taken","Finds the best image each time","Generalizability to new samples, different length scales, and instruments"]}]},
+ {kind:"text",title:"Our approach:",left:[{fig:"methods",what:{bofocus:"Bayesian optimization",v4:"Gradient boosting",dfd2:"Fourier transform features",rl_heldout:"Benchmark reinforcement learning"}}],
+  right:["Agent-generated models built in parallel, distilled to the best, and tested on the provided dataset",
+   {t:"Models and approaches tested:",sub:["Anthropic Agent informed pipelines",
+     {t:"Alternative metrics and image featurization",sub:["Scale-invariant feature transform key points","Fourier transform features"]},
+     {t:"Ensemble learning",sub:["Gradient boosting"]},
+     {t:"Probabilistic models",sub:[{t:"Bayesian optimization",b:true}]}]}]},
+ {kind:"dataset",title:"Dataset:",cite:"Images: Zhang, Howe & Hattrick-Simpers, SEM-FASTGym Dataset v1.0 (2026), doi:10.5281/zenodo.25042491"},
+ {kind:"setup",title:"Initial settings"},
+ {kind:"run",title:"Search replay"},
+ {kind:"compare",title:"Four methods, same start",methods:PRESENT_METHODS.map(m=>m.run)},
+ {kind:"chart",title:"Success vs images needed",chart:"paper1"},
+ {kind:"chart",title:"Benchmarking to New Materials and Instruments",chart:"paper3",   // the paper's Table 3; Probe Jump and Fourier Focus were not run on these datasets
+  foot:["DeepFocus: Schubert, Saxena & Kornfeld, Nat. Commun. (2024), doi:10.1038/s41467-024-45042-3",{t:"STEM images: ",ph:"Kevin, full name"}]},
+ {kind:"text",title:"Next Steps and Review:",left:[{t:"Problems with the dataset and how some models ",ph:"sentence incomplete in the skeleton"}],
+  right:[{ph:"Another results page similar to the above that shows the results of the DeepFocus data and Kevin's images (same as slide 10? confirm)"}]},
+ {kind:"refs",title:"References",refs:[
+   "Binding, Mikula & Denk, Microsc. Microanal. (2013), doi:10.1017/S1431927612013852",
+   "Schubert, Saxena & Kornfeld, DeepFocus, Nat. Commun. (2024), doi:10.1038/s41467-024-45042-3",
+   "Pattison et al., BEACON, npj Comput. Mater. 11, 274 (2025), doi:10.1038/s41524-025-01766-4",
+   "Zhang, Howe & Hattrick-Simpers, SEM-FASTGym Dataset v1.0 (2026), doi:10.5281/zenodo.25042491",
+   {ph:"add further references"}]},
+];
+// Not shown. Move an entry into SLIDES to show it again.
+const APPENDIX=[
+ {kind:"bofocus",title:"Hocus Focus · How likely is a sharper image?"},
+ {kind:"chart",title:"Success vs images needed (recorded images only)",chart:"paper2"},
+ {kind:"chart",title:"Success vs images needed (Testing data)",chart:"xytest"},
+ {kind:"chart",title:"Exact-hit rate, testing data",chart:"scoring"},
+ {kind:"chart",title:"Accuracy vs images acquired",chart:"scatter"},
+ {kind:"chart",title:"Compute per run",chart:"ms"},
+];
+const RUN_METHODS=PRESENT_METHODS.map(m=>m.run);      // buttons on the setup slide
+const COL=Object.fromEntries(PRESENT_METHODS.flatMap(m=>[[m.key,m.color],[m.run,m.color]])),col=k=>COL[k]||"#6a4ce2";
+const SHORTNAME=Object.fromEntries(PRESENT_METHODS.flatMap(m=>[[m.key,m.name],[m.run,m.name]]));
+// ==========================================================================================================================
+
+// ---- from ui/cube/index.html: helpers, 2D map, 3D cube, rotation
+const $=i=>document.getElementById(i),AX=["Focus","Stig X","Stig Y"],sg=n=>n>0?"+"+n:n<0?"−"+-n:"0",sum=o=>o.reduce((s,v)=>s+Math.abs(v),0);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+// Knob value in DAC units for a step index; past the recorded range the same step size is continued.
+const val=(i,a)=>{const d=G.dac[i],n=d.length;return Math.round(a<0?d[0]+a*(d[1]-d[0]):a>=n?d[n-1]+(a-n+1)*(d[1]-d[0]):d[a])},dac=(i,a)=>sg(val(i,a));
+const rel=(i,a,b)=>sg(val(i,a)-val(i,b[i])),SHORT=["dZ focus","dSx","dSy"];
+const pos=a=>AX.map((n,i)=>`${n} ${dac(i,a[i])}`).join(", "),away=o=>sum(o)?`${sum(o)} step${sum(o)==1?"":"s"} from the expert-selected setting (${AX.map((n,i)=>n+" "+sg(o[i])).join(", ")})`:"at the expert-selected setting";
+// What each search is given, shown under its view.
+
+// One slice of the settings. v runs down, h runs across (0 focus, 1 stigmator X, 2 stigmator Y); the third knob is held at at[g].
+// truth: every recorded cell shaded, the expert's setting marked, ticks counted from it.
+// otherwise: only what the search has, i.e. the cells it has imaged, ticks counted from its start.
+const NAME=["Focus offset dZ","Stigmator X offset dSx","Stigmator Y offset dSy"],best=S=>Math.max(...S.filter(q=>q.score!=null).map(q=>q.score));
+function map(v,h,at,o={}){
+ const C=24,mini=o.mini,g=3-v-h,m=o.margin||0,R=o.reach,L=mini?24:42,T=mini?24:32,v0=o.truth?-m:o.start[v]-R,h0=o.truth?-m:o.start[h]-R,nv=o.truth?G.shape[v]+2*m:2*R+1,nh=o.truth?G.shape[h]+2*m:2*R+1;
+ const W=L+nh*C+2,H=T+nv*C+2,x=i=>L+(i-h0)*C,y=i=>T+(i-v0)*C,lim=(a,n,z)=>Math.max(z,Math.min(z+n-1,a)),tick=(i,a)=>o.truth?dac(i,a):rel(i,a,o.start),S=o.steps||[],tried=new Map,top=o.truth?1:best(S),inside=(i,a)=>a>=0&&a<G.shape[i],fix=clip(at[g],g);
+ S.forEach(q=>{if(q.score!=null&&q.at[g]==at[g])tried.set(q.at[v]+","+q.at[h],q.score)});
+ let s=`<svg class="${mini?"mini":""}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${o.truth?"All recorded settings":"Settings the search has tried"}: ${NAME[v]} against ${NAME[h]}"><text class="axis" x="${(L+W)/2}" y="${mini?16:10}" text-anchor="middle">${mini?SHORT[h]:NAME[h]+" (DAC)"}</text><text class="axis" transform="translate(${mini?15:10} ${(T+H)/2}) rotate(-90)" text-anchor="middle">${mini?SHORT[v]:NAME[v]+" (DAC)"}</text>`;
+ if(m&&o.truth)s+=`<rect x="${L+1}" y="${T+1}" width="${W-L-3}" height="${H-T-3}" fill="none" stroke="#666" stroke-width="2" stroke-dasharray="4 3"/>`;
+ for(let c=h0;c<h0+nh;c++)if(!mini&&(o.truth?inside(h,c):nh<12||(c-o.start[h])%2==0))s+=`<text x="${x(c)+C/2}" y="${T-6}" text-anchor="middle">${tick(h,c)}</text>`;
+ for(let r=v0;r<v0+nv;r++){if(o.truth&&!inside(v,r))continue;if(!mini)s+=`<text x="${L-4}" y="${y(r)+C/2+3}" text-anchor="end">${tick(v,r)}</text>`;
+  for(let c=h0;c<h0+nh;c++){if(o.truth&&!inside(h,c))continue;const p=[0,0,0];p[v]=r;p[h]=c;p[g]=fix;const a=o.truth?G.sharp[p[0]][p[1]][p[2]]:tried.get(r+","+c);
+   s+=`<rect class="cell" data-r="${r}" data-c="${c}" x="${x(c)+1}" y="${y(r)+1}" width="${C-2}" height="${C-2}" ${a==null?'fill="#fff" stroke="#bbb"':`style="fill:color-mix(in srgb,var(--blue) ${Math.round(6+94*Math.sqrt(Math.min(1,a/top)))}%,#fff)"`}><title>${o.truth?`${pos(p)}: ${Math.round(100*a)}% of the highest recorded score`:a==null?"Not acquired":`${Math.round(100*a/top)}% of the highest score acquired`}</title></rect>`}}
+ const mid=p=>[x(lim(p[h],nh,h0))+C/2,y(lim(p[v],nv,v0))+C/2],box=(p,c,w)=>{const[a,b]=mid(p);return `<rect pointer-events="none" x="${a-C/2+1}" y="${b-C/2+1}" width="${C-2}" height="${C-2}" fill="none" stroke="${c}" stroke-width="${w}"${p[g]!=at[g]?' stroke-dasharray="3 3"':""}/>`};
+ if(o.truth)s+=box(G.label,"var(--good)",3);
+ s+=box(o.start,"#000",2);
+ if(o.steps){s+=`<polyline pointer-events="none" fill="none" stroke="#333" stroke-width="2" points="${S.map(q=>mid(q.at)).join(" ")}"/>`;
+  const last=new Map;S.forEach(q=>{const c=mid(q.at).join();last.delete(c);last.set(c,q)});
+  for(const q of last.values()){const[a,b]=mid(q.at),on=q.at[g]==at[g],now=q===S[S.length-1];
+   s+=`<g pointer-events="none"><circle cx="${a}" cy="${b}" r="${now||mini?9.5:7.5}" fill="${now?"#000":"#fff"}" stroke="${now?"#fff":on?"#000":"#666"}" stroke-width="1.5"${on?"":' stroke-dasharray="2 2"'}/><text x="${a}" y="${b+3.5}" text-anchor="middle" style="font-size:${mini?11:9}px;font-weight:700;fill:${now?"#fff":"#111"}">${q.n}</text></g>`}}
+ return s+"</svg>"}
+
+// The same settings in 3D, drawn on a plain canvas. Stig X and stig Y lie flat, focus points up. One view for all cubes.
+const VIEW0={yaw:-.6,tilt:.42,zoom:1};let view={...VIEW0},CUBES=[];
+function project(p,c,u){const a=p[1]-c[1],b=p[2]-c[2],z=p[0]-c[0],cy=Math.cos(view.yaw),sy=Math.sin(view.yaw),ct=Math.cos(view.tilt),st=Math.sin(view.tilt),x=a*cy-b*sy,d=a*sy+b*cy;return [x*u,-(z*ct+d*st)*u,d*ct-z*st]}
+const FACES=[[0,1],[0,-1],[1,1],[1,-1],[2,1],[2,-1]],SHADE=[1,.95,.8,.8,.68,.68];
+function cube3(cv,o){
+ const N=cv.width=cv.height=Math.max(300,Math.round((cv.clientWidth||420)*(globalThis.devicePixelRatio||1))),g=cv.getContext("2d"),S=o.steps,m=o.margin,now=S[S.length-1],top=o.truth?1:best(S);
+ const lo=o.truth?G.shape.map(()=>-m):o.start.map(a=>a-o.reach),hi=o.truth?G.shape.map(n=>n-1+m):o.start.map(a=>a+o.reach),c=lo.map((a,i)=>(a+hi[i])/2),u=N/(1.95*Math.max(...lo.map((a,i)=>hi[i]-a+1)))*view.zoom*1.05,P=p=>{const q=project(p,c,u);return [N/2+q[0],N/2+q[1],q[2]]},px=N/420;
+ g.clearRect(0,0,N,N);g.lineJoin="round";g.textAlign="center";g.textBaseline="middle";
+ const line=(a,b,col,w,dash=[])=>{const p=P(a),q=P(b);g.beginPath();g.setLineDash(dash.map(d=>d*px));g.strokeStyle=col;g.lineWidth=w*px;g.moveTo(p[0],p[1]);g.lineTo(q[0],q[1]);g.stroke();g.setLineDash([])};
+ const frame=(a,b,col,w,dash)=>{for(let i=0;i<3;i++)for(const s of[0,1])for(const t of[0,1]){const j=(i+1)%3,k=(i+2)%3,p=[],q=[];p[i]=a[i]-.5;q[i]=b[i]+.5;p[j]=q[j]=s?b[j]+.5:a[j]-.5;p[k]=q[k]=t?b[k]+.5:a[k]-.5;line(p,q,col,w,dash)}};
+ if(o.truth){frame([0,0,0],G.shape.map(n=>n-1),"#000",1.5);if(m)frame(lo,hi,"#888",1,[4,3])}else frame(lo,hi,"#999",1);
+ const text=(s,p,size,col="#111",bold=true)=>{const q=P(p);g.font=`${bold?700:400} ${size*px}px "Roboto Mono",monospace`;{const hw=g.measureText(String(s)).width/2+4*px;q[0]=Math.max(hw,Math.min(cv.width-hw,q[0]))}g.lineWidth=3*px;g.strokeStyle="#fff";g.strokeText(s,q[0],q[1]);g.fillStyle=col;g.fillText(s,q[0],q[1])};
+ const box=(p,h,fill,edge,w=1,dash=[])=>{for(let f=0;f<6;f++){const[i,s]=FACES[f],j=(i+1)%3,k=(i+2)%3;
+   // a face points at the viewer when its outward normal has negative depth
+   const e=[0,0,0];e[i]=s;if(project(e,[0,0,0],1)[2]>=0)continue;
+   g.beginPath();g.setLineDash(dash.map(d=>d*px));[[-1,-1],[1,-1],[1,1],[-1,1]].forEach(([a,b],n)=>{const q=[...p];q[i]+=s*h;q[j]+=a*h;q[k]+=b*h;const r=P(q);n?g.lineTo(r[0],r[1]):g.moveTo(r[0],r[1])});g.closePath();
+   if(fill){const t=SHADE[f];g.fillStyle=`rgba(${fill.map(x=>Math.round(x*t)).join()},${fill.alpha||1})`;g.fill()}if(edge){g.strokeStyle=edge;g.lineWidth=w*px;g.stroke()}g.setLineDash([])}};
+ const tint=a=>{const t=.06+.94*Math.sqrt(Math.max(0,Math.min(1,a)));return [255+(52-255)*t,255+(152-255)*t,255+(219-255)*t]},items=[],seen=new Map;S.forEach(q=>{const c=q.at.join();seen.delete(c);seen.set(c,q)});
+ const put=(p,f)=>items.push([P(p)[2],f]);
+ if(o.truth){for(let z=0;z<G.shape[0];z++)for(let x=0;x<G.shape[1];x++)for(let y=0;y<G.shape[2];y++){const p=[z,x,y],a=G.sharp[z][x][y],lab=G.label.every((v,i)=>v==p[i]);if(lab)put(p,()=>box(p,.42,[40,167,69],"#000",2));else if(!seen.has(p.join()))put(p,()=>{const f=tint(a);f.alpha=.35+.65*a;box(p,.06+.3*a,f,a>.35?"#1d5f8a":null,.6)})}}
+ else{const d=Math.max(1,Math.ceil(o.reach/6));for(let z=lo[0];z<=hi[0];z+=d)for(let x=lo[1];x<=hi[1];x+=d)for(let y=lo[2];y<=hi[2];y+=d){const p=P([z,x,y]);g.fillStyle="#ccc";g.fillRect(p[0]-px/2,p[1]-px/2,px,px)}}
+ for(const q of seen.values()){if(o.truth&&G.label.every((v,i)=>v==q.at[i]))continue;put(q.at,()=>q.recorded?box(q.at,.36,tint(q.score/top),"#000",q===now?2.5:1.2):box(q.at,.36,null,"#000",1.6,[3,2]))}
+ items.sort((a,b)=>b[0]-a[0]).forEach(i=>i[1]());
+ for(let i=1;i<S.length;i++)line(S[i-1].at,S[i].at,i==S.length-1?"#dc3545":"#333",i==S.length-1?2.5:1.5);
+ if(o.hl)for(let t=0;t<=Math.min(o.hl.upto,G.shape[o.hl.axis]-1);t++){const p=[...o.start];p[o.hl.axis]=t;box(p,.4,null,o.hl.color,3)}
+ box(o.start,.46,null,"#000",2);
+ [...seen.values()].forEach(q=>text(q.n,q.at,q===now?15:11,q===now?"#dc3545":"#111"));
+ // axes: values at both ends and the middle, from the start (search side) or from the expert's setting (truth side).
+ // Each one runs along the box edge nearest the viewer (focus: the edge furthest left), so it stays readable as the box turns.
+ const ends=(i,j,k,pj,pk)=>t=>{const p=[0,0,0];p[i]=t;p[j]=pj;p[k]=pk;return p},out=(i,s,d)=>s?hi[i]+.5+d:lo[i]-.5-d;
+ for(let i=0;i<3;i++){const j=i==0?1:i==1?2:1,k=i==0?2:0,D=i==0?.9:1;let at=null,bestv=1e9;
+  for(const s of[0,1])for(const t of i==0?[0,1]:[0]){const f=ends(i,j,k,out(j,s,D),i==0?out(k,t,D):out(0,0,.6)),q=P(f((lo[i]+hi[i])/2)),v=i==0?q[0]:q[2];if(v<bestv){bestv=v;at=f}}
+  const a=o.truth?0:lo[i],b=o.truth?G.shape[i]-1:hi[i],mid=Math.round((a+b)/2),v=t=>o.truth?dac(i,t):rel(i,t,o.start);
+  for(const t of[a,mid,b])text(v(t),at(t),10,"#444",false);text(SHORT[i]+" (DAC)",at(i==0?hi[0]+1.6:(a+mid)/2+(i==0?0:.1)),11,o.axisCol?o.axisCol[i]:"#111")}}
+const redraw=()=>CUBES.forEach(([c,o])=>cube3(c,o));
+function turn(y,t=0,z=1){view.yaw+=y;view.tilt=Math.max(-1.5,Math.min(1.5,view.tilt+t));view.zoom=Math.max(.5,Math.min(4,view.zoom*z));redraw()}
+function grab(c){let p=null;c.onpointerdown=e=>{p=[e.clientX,e.clientY];c.setPointerCapture(e.pointerId)};c.onpointermove=e=>{if(p){turn((e.clientX-p[0])*.01,(e.clientY-p[1])*.01);p=[e.clientX,e.clientY]}};c.onpointerup=c.onpointercancel=()=>p=null;
+ c.onwheel=e=>{if(e.ctrlKey||e.shiftKey){e.preventDefault();turn(0,0,(e.deltaY||e.deltaX)<0?1.1:1/1.1)}};c.onkeydown=e=>{const k={ArrowLeft:[-.15],ArrowRight:[.15],ArrowUp:[0,-.15],ArrowDown:[0,.15],"+":[0,0,1.15],"-":[0,0,1/1.15]}[e.key];if(k){e.preventDefault();e.stopPropagation();turn(...k)}}}
+const clip=(v,a)=>Math.max(0,Math.min(G.shape[a]-1,v));
+let M={},VOLS=[],G=null,start=[0,0,0],method="v4",cur=0,RES=null;
+const RUNS={};          // cache: "vol/z/x/y/method" -> run
+async function get(u){const r=await fetch(u),d=await r.json();if(!r.ok)throw Error(d.error||r.statusText);return d}
+const runOf=m=>{const key=[G.vol,...start,m].join("/");return RUNS[key]||(RUNS[key]=get(`/api/run?vol=${G.vol}&z=${start[0]}&x=${start[1]}&y=${start[2]}&method=${m}`))};
+const S=i=>document.querySelectorAll(".slide")[i];
+const optsOf=q=>{const m=Math.min(2,Math.max(0,...q.steps.flatMap(t=>t.at.map((v,a)=>Math.max(-v,v-G.shape[a]+1))))),reach=Math.max(5,...q.steps.flatMap(t=>t.at.map((v,a)=>Math.abs(v-q.start[a]))));return{start:q.start,margin:m,reach,truth:true}};
+const verdict=q=>verdict0(q);
+const verdict0=q=>q.exact?`<span class="ok">✓ Expert setting reached · ${q.images} images</span>`:`<span class="bad">✗ ${q.outcome!="stopped"?q.outcome:`Missed by ${sum(q.offset)} step${sum(q.offset)==1?"":"s"}`} · ${q.images} images</span>`;
+const pic=s=>!s.recorded&&s.inside?`/sim/${G.vol}/${s.at.join("/")}.png`:s.img;
+
+// ---- building the slides from SLIDES
+const PH=t=>`<span data-placeholder>${esc(t)}</span>`;
+function item(x){if(typeof x=="string")return `<li>${esc(x)}</li>`;
+ const t=x.t?(x.b?`<b>${esc(x.t)}</b>`:esc(x.t)):"";return `<li>${t}${x.ph?PH(x.ph):""}${x.sub?`<ul>${x.sub.map(item).join("")}</ul>`:""}</li>`}
+function column(list){let h="",li=[];const flush=()=>{if(li.length)h+=`<ul class="b">${li.join("")}</ul>`;li=[]};
+ for(const x of list||[]){if(x.fig){flush();h+=FIG[x.fig](x)}else if(x.cap!=null){flush();h+=`<div class="cap" style="margin-top:14px;${x.center?"text-align:center":""}">${esc(x.cap)}${x.ph?PH(x.ph):""}</div>`}else if(x.ph&&!x.t){flush();h+=`<div data-placeholder style="font-size:28px">${esc(x.ph)}</div>`}else li.push(item(x))}
+ flush();return h}
+const footer=f=>f?`<div class="foot">${f.map(x=>x.fig?FIG[x.fig](x):`<p>${esc(x.t||x)}${x.ph?PH(x.ph):""}</p>`).join("")}</div>`:"";
+const FIG={
+ dials:()=>`<div class="dialfig"><div class="dials">${["Focus (dz)","Stigmator X (dx)","Stigmator Y (dy)"].map((n,i)=>`<div class="dial"><svg viewBox="0 0 200 200" aria-hidden="true">
+   <circle cx="100" cy="100" r="86" fill="#fff" stroke="#000" stroke-width="6"/>${[...Array(12)].map((_,k)=>{const a=k*30*Math.PI/180;return `<line x1="${100+70*Math.sin(a)}" y1="${100-70*Math.cos(a)}" x2="${100+82*Math.sin(a)}" y2="${100-82*Math.cos(a)}" stroke="#000" stroke-width="3"/>`}).join("")}
+   <g class="needle" id="needle${i}"><line x1="100" y1="100" x2="100" y2="30" stroke="#dc3545" stroke-width="9"/></g><circle cx="100" cy="100" r="12" fill="#000"/></svg><div>${n}</div><div class="cap" id="dialv${i}"></div></div>`).join("")}</div>
+   <div class="xfade"><img id="dialA" alt="Image at the initial settings"><img id="dialB" alt="Image at the expert-selected settings" style="opacity:0"></div>
+   <div class="ctl" style="margin-top:0"><button id="dialgo">↺ Replay</button><b id="dialstate"></b></div></div>`,
+ loop:()=>{const C=350,R=235,ang=[-90,30,150],txt=["Scan image","Evaluate blur","Select scan parameters"],pt=a=>[C+R*Math.cos(a*Math.PI/180),C+R*Math.sin(a*Math.PI/180)];
+  const arc=(a,b)=>{const[x0,y0]=pt(a),[x1,y1]=pt(b);return `<path d="M${x0} ${y0}A${R} ${R} 0 0 1 ${x1} ${y1}" fill="none" stroke="#000" stroke-width="7" marker-end="url(#ah)"/>`};
+  return `<div class="loopfig" role="img" aria-label="Loop: scan image, evaluate blur, select scan parameters, then scan again"><svg viewBox="0 0 700 700" width="700" height="700">
+   <defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z"/></marker></defs>
+   ${ang.map((a,i)=>arc(a+34,ang[(i+1)%3]+(i==2?360:0)-34)).join("")}
+   <circle r="15" fill="#000"><animateMotion dur="5s" repeatCount="indefinite" path="M${C} ${C-R}A${R} ${R} 0 1 1 ${C-.01} ${C-R}"/></circle></svg>
+   ${ang.map((a,i)=>{const[x,y]=pt(a);return `<div class="node" style="left:${x}px;top:${y}px">${txt[i]}</div>`}).join("")}
+   <div class="loopmid">Minimize number of scans</div></div>`},
+ methods:x=>`<div class="mcards">${PRESENT_METHODS.map(m=>`<div class="mcard"><i style="background:${m.color}"></i><div><b>${esc(m.name)}</b><span>${esc(x.what[m.key]||"")}</span></div></div>`).join("")}</div>`,
+ legend:x=>`<div class="legend4">${PRESENT_METHODS.map(m=>`<span><i style="background:${m.color}"></i><b>${esc(m.name)}</b>${x.what&&x.what[m.key]?" · "+esc(x.what[m.key]):""}</span>`).join("")}</div>`,
+};
+function build(){const stage=$("stage"),anchor=$("status"),used=new Set;
+ SLIDES.forEach((d,i)=>{let sec;const tpl=!used.has(d.kind)&&document.querySelector(`.slide-tpl[data-kind="${d.kind}"]`);
+  if(tpl){sec=tpl;used.add(d.kind);sec.className="slide"}else{sec=document.createElement("section");sec.className="slide";sec.dataset.kind=d.kind;
+   sec.innerHTML=d.kind=="title"?`<div class="title"><h2></h2><p>${esc(d.sub||"")}</p></div>`:
+    d.kind=="text"?`<h1></h1><div class="cols"><div>${column(d.left)}</div><div>${column(d.right)}</div></div>${footer(d.foot)}`:
+    d.kind=="placeholder"?`<h1></h1><div class="content"><div data-placeholder style="flex:1;display:flex;align-items:center;justify-content:center;text-align:center;font-size:40px">${esc(d.ph)}</div></div>${footer(d.foot)}`:
+    d.kind=="dataset"?`<h1></h1><div class="ds"><div class="side"><div style="font-size:30px;font-weight:700">Cubic space with three parameters:</div>
+      ${["Focus (dz)","Stigmator X (dx)","Stigmator Y (dy)"].map((n,i)=>`<button class="chip" data-axis="${i}" aria-pressed="false"><i style="background:${AXCOL[i]}"></i>${n}</button>`).join("")}
+      <div class="cap" style="font-size:22px">Three dials. 7³ to 11³ recorded settings per sample. Select a dial to sweep it.</div>
+      <button id="dnew" style="font-size:20px">New random sample</button><div class="cite">${esc(d.cite)}</div></div>
+     <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:10px"><canvas class="cube" id="dcube" style="width:760px;height:760px" tabindex="0" aria-label="3D view of the recorded settings"></canvas>
+      <div class="legend" style="margin-top:0"><span><i style="background:#28a745"></i>Expert-selected optimum</span><span><i></i>Random sample</span></div></div>
+     <div class="stack"><figure><img id="dopt" alt="Image at the expert-selected optimum"><figcaption id="doptc"></figcaption></figure><figure><img id="drand" alt="Image at the random sample"><figcaption id="drandc"></figcaption></figure></div></div>`:
+    d.kind=="refs"?`<h1></h1><ol class="refs">${d.refs.map(r=>`<li>${typeof r=="string"?esc(r):PH(r.ph)}</li>`).join("")}</ol>`:
+    `<h1></h1><div class="content" data-chart></div>${footer(d.foot)}`}
+  stage.insertBefore(sec,anchor);(sec.querySelector("h1")||sec.querySelector(".title h2")).textContent=d.title})}
+
+// slide 2: dials turn from the initial setting to the expert-selected one while the image cross-fades
+let DG=null,DT=0,DIDEAL=[0,0,0];
+const perDac=i=>270/(DG.dac[i][DG.dac[i].length-1]-DG.dac[i][0]),offDac=i=>DG.dac[i][DG.label[i]]-DG.dac[i][DIAL_SAMPLE.start[i]];
+function dialSet(end,txt){[0,1,2].forEach(i=>{const a=DIDEAL[i]-(end?0:offDac(i)*perDac(i)),d=end?offDac(i):0;$("needle"+i).style.transform=`rotate(${a}deg)`;$("dialv"+i).textContent=(d>0?"+":d<0?"−":"")+Math.abs(d)+" DAC"});$("dialstate").textContent=txt}
+async function dials(){clearTimeout(DT);if(!DG)DG=await get("/api/grid?vol="+DIAL_SAMPLE.vol);const s=DIAL_SAMPLE.start;DIDEAL=[0,1,2].map(()=>Math.round(Math.random()*300-150));
+ $("dialA").src=`/img/${DG.vol}/${s.join("/")}.png`;$("dialB").src=`/img/${DG.vol}/${DG.label.join("/")}.png`;
+ document.querySelectorAll(".needle").forEach(n=>n.style.transition="none");$("dialB").style.transition="none";$("dialB").style.opacity=0;dialSet(false,"Initial settings");
+ void $("dialB").offsetWidth;DT=setTimeout(()=>{document.querySelectorAll(".needle").forEach(n=>n.style.transition="");$("dialB").style.transition="";$("dialB").style.opacity=1;dialSet(true,"Expert-selected settings")},1600)}
+// slide 5: the recorded settings of the sample chosen on the setup slide, its optimum and one random setting
+let DR=null,DAX=null,DK=0,DTT=0;
+function dcube(){CUBES=[[$("dcube"),{start:DR.at,margin:0,reach:5,truth:true,steps:[],axisCol:AXCOL,hl:DAX==null?null:{axis:DAX,upto:DK,color:AXCOL[DAX]}}]];redraw()}
+function dataset(){if(!DR||DR.vol!=G.vol){const r=n=>Math.floor(Math.random()*n);do{DR={vol:G.vol,at:G.shape.map(r)}}while(DR.at.every((v,i)=>v==G.label[i]))}
+ dcube();$("dopt").src=`/img/${G.vol}/${G.label.join("/")}.png`;$("drand").src=`/img/${G.vol}/${DR.at.join("/")}.png`;
+ $("doptc").innerHTML="<b>Expert-selected optimum</b><br>"+["dz","dx","dy"].map((n,i)=>`${n} ${dac(i,G.label[i])}`).join(" · ")+" DAC";$("drandc").innerHTML="<b>Random sample</b><br>"+["dz","dx","dy"].map((n,i)=>`${n} ${dac(i,DR.at[i])}`).join(" · ")+" DAC"}
+function sweep(a){clearInterval(DTT);DAX=DAX===a?null:a;document.querySelectorAll(".chip").forEach(c=>c.setAttribute("aria-pressed",+c.dataset.axis===DAX));DK=0;dcube();
+ if(DAX!=null)DTT=setInterval(()=>{DK++;if(DK>=G.shape[DAX]){clearInterval(DTT)}dcube()},180)}
+
+// ---- navigation and scaling
+function fit(){const s=Math.min(innerWidth/1920,innerHeight/1080),st=$("stage");st.style.transform=`scale(${s})`;st.style.left=(innerWidth-1920*s)/2+"px";st.style.top=(innerHeight-1080*s)/2+"px";redraw()}
+function show(i){i=Math.max(0,Math.min(SLIDES.length-1,i));if(cur!=i){stopAll();status("")}cur=i;document.querySelectorAll(".slide").forEach((s,j)=>s.classList.toggle("on",j==i));
+ $("num").textContent=`${i+1} / ${SLIDES.length}`;[...$("dots").children].forEach((d,j)=>d.classList.toggle("on",j==i));if(location.hash!="#"+(i+1))history.replaceState(null,"","#"+(i+1));
+ const d=SLIDES[i],figs=JSON.stringify(d);if(figs.includes('"dials"'))dials().catch(e=>status(e.message));if(!G)return;if(d.kind=='dataset')dataset();
+ ({setup,run:()=>runSlide(false),compare:()=>compare(false),bofocus:boSlide,chart:()=>chart(i)})[d.kind]?.()}
+addEventListener("keydown",e=>{if(/INPUT|SELECT/.test(e.target.tagName))return;
+ if(["ArrowRight","PageDown"," "].includes(e.key)){e.preventDefault();show(cur+1)}else if(["ArrowLeft","PageUp"].includes(e.key)){e.preventDefault();show(cur-1)}
+ else if(e.key=="f"||e.key=="F"){document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.()}});
+addEventListener("hashchange",()=>show(+location.hash.slice(1)-1||0));addEventListener("resize",fit);
+$("prev").onclick=()=>show(cur-1);$("next").onclick=()=>show(cur+1);
+
+// ---- slide 1: initial settings
+function setup(){$("kz").max=G.shape[0]-1;$("kz").value=start[0];$("vz").textContent=dac(0,start[0])+" DAC";
+ $("slicelab").textContent=`dSx × dSy at focus ${dac(0,start[0])} DAC`;const svg=map(2,1,start,{start,truth:true}),vw=+svg.match(/viewBox="0 0 ([\d.]+)/)[1];$("pick").innerHTML=`<div style="--k:${(566/vw).toFixed(3)}">${svg}</div>`;$("simg").src=`/img/${G.vol}/${start.join("/")}.png`}
+$("pick").onclick=e=>{const c=e.target.closest("rect.cell");if(c){start=[start[0],+c.dataset.c,+c.dataset.r];setup()}};
+$("kz").oninput=e=>{start[0]=+e.target.value;setup()};
+function randomStart(){const p=[];for(let z=0;z<G.shape[0];z++)if(Math.abs(z-G.label[0])>=3)p.push(z);const r=n=>Math.floor(Math.random()*n);start=[p[r(p.length)],r(G.shape[1]),r(G.shape[2])]}
+async function load(v){G=await get("/api/grid?vol="+v);randomStart()}
+$("vol").onchange=async e=>{await load(e.target.value);setup()};
+$("start").onclick=()=>{const i=SLIDES.findIndex(s=>s.kind=="run");show(i)};
+
+// ---- slide 2: live run
+let RT=0,RK=1,RQ=null;
+let boRun=null, boTimer=0;
+function boPause(){
+ clearInterval(boTimer);boTimer=0;
+ $("boplay").textContent=boRun && +$("boseek").value<boRun.images?"▶ Play":"▶ Replay";
+}
+function boDraw(n){
+ const q=boRun,s=q.steps[n-1];
+ $("boseek").value=n;$("bocount").textContent=n+" / "+q.images;
+ $("boimg").src=pic(s);
+ $("bophase").textContent=({start:"Starting image",probe:"Focus probe",check:"Prediction before acquisition",return:"Final selection"})[s.kind];
+ $("bonote").textContent=s.note||"Measure the initial sharpness";
+ $("boread").innerHTML=AX.map((a,i)=>`<div><small>${a} · Δ DAC</small><b>${rel(i,s.at[i],q.start)}</b></div>`).join("");
+ $("boresult").innerHTML=n===q.images?verdict(q):"";
+ if(n===q.images)boPause();
+}
+function boPlay(){
+ if(!boRun)return;
+ boPause();
+ if(+$("boseek").value>=boRun.images)boDraw(1);
+ if(boRun.images===1)return;
+ $("boplay").textContent="⏸ Pause";
+ boTimer=setInterval(()=>boDraw(+$("boseek").value+1),850);
+}
+$("boplay").onclick=()=>boTimer?boPause():boPlay();
+$("boseek").oninput=e=>{if(boRun){boDraw(+e.target.value);boPause()}};
+async function boSlide(){
+ const i=cur;boPause();boRun=null;status("Running Hocus Focus…");
+ try{
+  const q=await runOf("bofocus");
+  if(cur!==i)return;
+  boRun=q;$("boseek").max=q.images;status("");boDraw(1);boPlay();
+ }catch(e){if(cur===i)status("Hocus Focus failed: "+e.message)}
+}
+function stopAll(){boPause();clearTimeout(DT);clearInterval(DTT);clearInterval(RT);clearInterval(CT);RT=CT=0;$("rplay").textContent=$("cplay").textContent="▶ Play"}
+function rdraw(){const q=RQ,n=Math.min(RK,q.images),s=q.steps[n-1],done=n==q.images;$("rimg").src=pic(s);
+ $("rread").innerHTML=AX.map((a,i)=>`<div><small>${a}</small><b>${rel(i,s.at[i],q.start)}</b></div>`).join("")+`<div><small>Images</small><b>${n}</b></div>`;
+ $("rverdict").innerHTML=done?verdict(q):"";CUBES=[[$("rcube"),{...optsOf(q),steps:q.steps.slice(0,n)}]];redraw()}
+function rplay(){clearInterval(RT);if(RK>=RQ.images)RK=1;$("rplay").textContent="⏸ Pause";RT=setInterval(()=>{if(RK<RQ.images){RK++;rdraw()}if(RK>=RQ.images){clearInterval(RT);RT=0;$("rplay").textContent="▶ Play"}},+$("rspeed").value);rdraw()}
+async function runSlide(){status("Running…");try{const q=await runOf(method);if(SLIDES[cur].kind!="run")return;RQ=q;status("");RK=1;rplay()}catch(e){status("Run failed: "+e.message)}}
+$("rplay").onclick=()=>RT?stopAll():rplay();$("rspeed").onchange=()=>{if(RT)rplay()};$("rrestart").onclick=()=>{RK=1;rplay()};grab($("rcube"));
+
+// ---- slide 3: four methods side by side, in step
+let CT=0,CK=1,CQ=[];
+function cdraw(){CUBES=[];[...$("four").children].forEach((e,i)=>{const q=CQ[i],n=Math.min(CK,q.images),s=q.steps[n-1];
+  e.querySelector("img").src=pic(s);e.querySelector(".line").innerHTML=n==q.images?verdict(q):`${n} images`;CUBES.push([e.querySelector("canvas"),{...optsOf(q),steps:q.steps.slice(0,n)}])});redraw()}
+const cend=()=>Math.max(...CQ.map(q=>q.images));
+function cplay(){clearInterval(CT);if(CK>=cend())CK=1;$("cplay").textContent="⏸ Pause";CT=setInterval(()=>{if(CK<cend()){CK++;cdraw()}if(CK>=cend()){clearInterval(CT);CT=0;$("cplay").textContent="▶ Play"}},500);cdraw()}
+async function compare(){const ms=SLIDES[cur].methods;status("Running…");try{const runs=await Promise.all(ms.map(runOf));if(SLIDES[cur].kind!="compare")return;CQ=runs;status("");
+ $("four").innerHTML=CQ.map(q=>`<div class="card"><h2 style="border-left:12px solid ${col(q.method)};padding-left:12px">${esc(SHORTNAME[q.method]||q.name)}</h2><canvas class="cube" style="width:100%;aspect-ratio:1" tabindex="0" aria-label="3D view: ${esc(q.name)}"></canvas><img class="fitimg" style="width:240px;align-self:center" alt=""><div class="line"></div></div>`).join("");
+ $("four").querySelectorAll("canvas").forEach(grab);CK=1;cplay()}catch(e){status("Run failed: "+e.message)}}
+$("cplay").onclick=()=>CT?stopAll():cplay();$("crestart").onclick=()=>{CK=1;cplay()};
+
+// ---- charts: drawn for a 1800x800 box, large type for video
+const W=1800,H=800,nice=(lo,hi,n)=>{const r=(hi-lo)/n||1,p=10**Math.floor(Math.log10(r)),s=[1,2,2.5,5,10].find(m=>m*p>=r)*p,o=[];for(let v=Math.ceil(lo/s)*s;v<=hi+1e-9;v+=s)o.push(+v.toPrecision(6));return o};
+const main=()=>PRESENT_METHODS.map(p=>RES.methods.find(m=>m.key==p.key)).filter(Boolean),nm=m=>SHORTNAME[m.key]||m.name;
+function hbars(rows,{max,unit="%",dec=1,category="Method"}){rows=rows.filter(r=>r.v!=null);const L=category==="Method"?460:620,R=185,T=20,B=110,bh=Math.min(90,(H-T-B)/rows.length-22),x=v=>L+v/max*(W-L-R);
+ let s=`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="font-size:26px">`;
+ for(const t of nice(0,max,5))s+=`<line x1="${x(t)}" x2="${x(t)}" y1="${T}" y2="${H-B}" stroke="#ddd" stroke-width="2"/><text x="${x(t)}" y="${H-B+38}" text-anchor="middle" style="fill:#555">${t}${unit}</text>`;
+ rows.forEach((r,i)=>{const y=T+i*((H-T-B)/rows.length)+((H-T-B)/rows.length-bh)/2;
+  s+=`<text x="${L-18}" y="${y+bh/2+9}" text-anchor="end" style="font-weight:700">${esc(r.label)}</text><rect x="${L}" y="${y}" width="${Math.max(2,x(r.v)-L)}" height="${bh}" fill="${r.fill||col(r.key)}" stroke="${col(r.key)}" stroke-width="4"/>`;
+  if(r.ci)s+=`<path d="M${x(r.ci[0])} ${y+bh/2}H${x(r.ci[1])}M${x(r.ci[0])} ${y+bh*.25}V${y+bh*.75}M${x(r.ci[1])} ${y+bh*.25}V${y+bh*.75}" stroke="#000" stroke-width="3" fill="none"/>`;
+  s+=`<text x="${Math.max(x(r.v),r.ci?x(r.ci[1]):0)+14}" y="${y+bh/2+10}" style="font-weight:700;font-size:30px">${r.v.toFixed(dec)}${unit}</text>`});
+ const metric=unit==="%"?"Exact success rate (%)":"Median CPU time per run (ms)";
+ s+=`<text x="${(L+W-R)/2}" y="${H-14}" text-anchor="middle" font-weight="700">${metric}</text>
+     <text transform="translate(32 ${(T+H-B)/2}) rotate(-90)" text-anchor="middle" font-weight="700">${category}</text>`;
+ return s+`<line x1="${L}" x2="${L}" y1="${T}" y2="${H-B}" stroke="#000" stroke-width="4"/></svg>`}
+function xy(){const P=main().filter(m=>m.exact!=null&&m.images!=null),L=130,R=60,T=30,B=100,xs=P.map(m=>m.images),ys=P.flatMap(m=>[m.exact,...(m.ci||[])]),
+ x0=Math.floor(Math.min(...xs)-1),x1=Math.ceil(Math.max(...xs)+1),y0=Math.floor(Math.min(...ys)-3),y1=Math.min(100,Math.ceil(Math.max(...ys)+3)),X=v=>L+(v-x0)/(x1-x0)*(W-L-R),Y=v=>H-B-(v-y0)/(y1-y0)*(H-T-B);
+ let s=`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="font-size:26px">`;
+ for(const t of nice(x0,x1,8))s+=`<line x1="${X(t)}" x2="${X(t)}" y1="${T}" y2="${H-B}" stroke="#ddd" stroke-width="2"/><text x="${X(t)}" y="${H-B+38}" text-anchor="middle" style="fill:#555">${t}</text>`;
+ for(const t of nice(y0,y1,6))s+=`<line x1="${L}" x2="${W-R}" y1="${Y(t)}" y2="${Y(t)}" stroke="#ddd" stroke-width="2"/><text x="${L-14}" y="${Y(t)+9}" text-anchor="end" style="fill:#555">${t}%</text>`;
+ s+=`<rect x="${L}" y="${T}" width="${W-L-R}" height="${H-T-B}" fill="none" stroke="#000" stroke-width="4"/><text x="${(L+W-R)/2}" y="${H-14}" text-anchor="middle" style="font-weight:700">Mean images per run (fewer is better)</text><text transform="translate(34 ${(T+H-B)/2}) rotate(-90)" text-anchor="middle" style="font-weight:700">Exact success rate (%)</text><text x="${L+20}" y="${T+40}" style="font-weight:700;fill:#444">↖ Better</text>`;
+ P.forEach(m=>{const px=X(m.images),py=Y(m.exact);if(m.ci)s+=`<line x1="${px}" x2="${px}" y1="${Y(m.ci[0])}" y2="${Y(m.ci[1])}" stroke="#555" stroke-width="3"/>`;
+  s+=`<circle cx="${px}" cy="${py}" r="16" fill="${col(m.key)}" stroke="#fff" stroke-width="4"/><text x="${px+26}" y="${py+9}" style="font-weight:700;paint-order:stroke;stroke:#fff;stroke-width:6px">${esc(nm(m))}</text>`});
+ return s+"</svg>"}
+// success vs images on the Testing samples: one point per method, 95% range on success
+const MARK=["circle","square","diamond","triangle"];
+function marker(k,x,y,r,fill){const st=`fill="${fill}" stroke="#000" stroke-width="4"`;
+ return k=="square"?`<rect x="${x-r*.85}" y="${y-r*.85}" width="${r*1.7}" height="${r*1.7}" ${st}/>`:k=="diamond"?`<path d="M${x} ${y-r*1.2}L${x+r*1.2} ${y}L${x} ${y+r*1.2}L${x-r*1.2} ${y}Z" ${st}/>`:
+  k=="triangle"?`<path d="M${x} ${y-r*1.15}L${x+r*1.1} ${y+r*.8}L${x-r*1.1} ${y+r*.8}Z" ${st}/>`:`<circle cx="${x}" cy="${y}" r="${r}" ${st}/>`}
+// success vs images: one point per method; d = {key,exact,images,lo,hi (success bar),xlo,xhi (images bar)}
+function xyplot(D,note,foot=""){const L=150,R=70,T=foot?92:60,B=110,
+ x0=Math.max(0,Math.floor(Math.min(...D.map(d=>d.xlo??d.images)))-1),x1=Math.ceil(Math.max(...D.map(d=>d.xhi??d.images)))+2,
+ y0=Math.max(0,Math.floor(Math.min(...D.map(d=>d.lo??d.exact))/10)*10-10),X=v=>L+(v-x0)/(x1-x0)*(W-L-R),Y=v=>H-B-(v-y0)/(100-y0)*(H-T-B);
+ let s=`<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="font-size:20px">`;
+ for(let t=x0;t<=x1;t+=(x1-x0>20?5:x1-x0>10?2:1))s+=`<line x1="${X(t)}" x2="${X(t)}" y1="${T}" y2="${H-B}" stroke="#e4e4e4" stroke-width="2"/><text x="${X(t)}" y="${H-B+34}" text-anchor="middle" style="fill:#555">${t}</text>`;
+ for(let t=y0;t<=100;t+=10)s+=`<line x1="${L}" x2="${W-R}" y1="${Y(t)}" y2="${Y(t)}" stroke="#e4e4e4" stroke-width="2"/><text x="${L-14}" y="${Y(t)+7}" text-anchor="end" style="fill:#555">${t}%</text>`;
+ s+=`<rect x="${L}" y="${T}" width="${W-L-R}" height="${H-T-B}" fill="none" stroke="#000" stroke-width="4"/>
+  <text x="${(L+W-R)/2}" y="${H-28}" text-anchor="middle" style="font-weight:700;font-size:22px">Average number of images needed</text>
+  <text transform="translate(44 ${(T+H-B)/2}) rotate(-90)" text-anchor="middle" style="font-weight:700;font-size:22px">Success (%)</text>
+  <text x="${L}" y="${T-18}" style="font-weight:700;fill:#444;font-size:22px">↖ Better: more successes, fewer images</text>
+  <text x="${W-R}" y="${foot?T-46:T-18}" text-anchor="end" style="fill:#555">${esc(note)}</text><text x="${W-R}" y="${T-18}" text-anchor="end" style="fill:#555">${esc(foot)}</text>`;
+ const pts=D.map(d=>({...d,px:X(d.images),py:Y(d.exact)}));
+ // keep-out boxes: markers and bars; each label takes the first free spot around its point
+ const busy=[];pts.forEach(p=>{busy.push([p.px-22,p.py-22,p.px+22,p.py+22]);if(p.lo!=null)busy.push([p.px-14,Y(p.hi),p.px+14,Y(p.lo)]);if(p.xlo!=null)busy.push([X(p.xlo),p.py-14,X(p.xhi),p.py+14])});
+ const hit=(a,b)=>a[0]<b[2]&&b[0]<a[2]&&a[1]<b[3]&&b[1]<a[3],CW=14.4,LH=30;
+ const lab=[...pts].sort((a,b)=>a.px-b.px).map(p=>{const name=PRESENT_METHODS.find(q=>q.key==p.key)?.name||p.key,t2=`${p.exact.toFixed(1)}% · ${p.images.toFixed(1)} images`,w=Math.max(name.length,t2.length)*CW,h=2*LH;
+  const cand=[...(p.lo!=null?[[p.px-w/2,Y(p.lo)+14]]:[]),[p.px+34,p.py-h/2],[p.px+64,p.py-h/2],[p.px-34-w,p.py-h/2],[p.px+34,p.py-h-10],[p.px+34,p.py+10],[p.px-34-w,p.py-h-10],[p.px-34-w,p.py+10],[p.px-w/2,p.py-34-h],[p.px-w/2,p.py+34],[p.px+64,p.py-h-20],[p.px+64,p.py+20],[p.px+34,p.py+60],[p.px-34-w,p.py+60],[p.px+34,p.py+110],[p.px-34-w,p.py+110]];
+  let at=cand.find(([x,y])=>{const r=[x-6,y-4,x+w+6,y+h+4];return x>L+4&&x+w<W-R-4&&y>T+4&&y+h<H-B-4&&!busy.some(b=>hit(r,b))})||cand[0];
+  busy.push([at[0]-6,at[1]-4,at[0]+w+6,at[1]+h+4]);return {p,name,x:at[0],y:at[1],t2}});
+ pts.forEach(p=>{if(p.lo!=null)s+=`<path d="M${p.px} ${Y(p.lo)}V${Y(p.hi)}M${p.px-12} ${Y(p.lo)}h24M${p.px-12} ${Y(p.hi)}h24" stroke="#000" stroke-width="3" fill="none"/>`;
+  if(p.xlo!=null)s+=`<path d="M${X(p.xlo)} ${p.py}H${X(p.xhi)}M${X(p.xlo)} ${p.py-12}v24M${X(p.xhi)} ${p.py-12}v24" stroke="#000" stroke-width="3" fill="none"/>`});
+ pts.forEach(p=>s+=marker(MARK[PRESENT_METHODS.findIndex(q=>q.key==p.key)]||"circle",p.px,p.py,17,col(p.key)));
+ lab.forEach(({name,x,y,t2})=>s+=`<text x="${x}" y="${y+24}" style="font-weight:700;font-size:24px">${esc(name)}</text><text x="${x}" y="${y+24+LH}" style="font-size:22px;fill:#333">${t2}</text>`);
+ return s+"</svg>"}
+const xytest=()=>xyplot(main().filter(m=>m.scoring&&m.scoring.exact!=null).map(m=>({key:m.key,exact:m.scoring.exact,images:m.scoring.images,...(m.ci_scoring?{lo:m.ci_scoring[0],hi:m.ci_scoring[1]}:{})})),"Testing data · 15 samples · bars show the 95% range");
+// the paper's protocols (reports/paper_protocol.json). Hocus Focus and RL match the paper's Tables 1-2; Probe Jump and Fourier Focus are not in the paper: Probe Jump is our run on the same starts and rules; Fourier Focus is our saved run on every recorded setting as a start (a separate start set), and has no fair-rules point: bars are ± one SD between samples, clipped to 0-100%
+let PAPER=null;
+const xypaper=t=>{const T=PAPER[t];return xyplot(PRESENT_METHODS.map(p=>T.methods[p.key]&&{key:p.key,...T.methods[p.key]}).filter(Boolean).map(d=>({key:d.key,exact:d.exact,images:d.images,lo:Math.max(0,d.exact-d.exact_sd),hi:Math.min(100,d.exact+d.exact_sd),sd:d.images_sd})),
+ t=="table1"?"Benchmark rules · 2,000 starts · 25-image limit · bars: success ± SD over 40 samples":"Recorded images only · 1,794 starts · 30 test samples · bars: ± SD",t=="table1"?"Fourier Focus: separate start set, not the paper's":"Probe Jump: our run, same starts and rules")};
+// two other microscopes (paper Table 3): success bars per dataset, images written beside each bar
+function other(){const T=PAPER.table3.datasets,keys=["deepfocus","mos2"],PW=W/2-40;let s=`<svg width="${W}" height="${H-60}" viewBox="0 0 ${W} ${H-60}" style="font-size:22px">`;
+ keys.forEach((k,j)=>{const D=T[k],ox=j*(W/2+40),L=ox+310,Rr=ox+PW-30,X=v=>L+v/100*(Rr-L),rows=Object.entries(D.methods),bh=74,gap=40,top=96;
+  s+=`<text x="${ox}" y="40" style="font-weight:700;font-size:34px">${esc(D.label)}</text><text x="${ox}" y="74" style="fill:#555">${D.starts} starts · 25-image limit · no retraining</text>`;
+  for(let t=0;t<=100;t+=25)s+=`<line x1="${X(t)}" x2="${X(t)}" y1="${top}" y2="${top+3*(bh+gap)}" stroke="#e4e4e4" stroke-width="2"/><text x="${X(t)}" y="${top+3*(bh+gap)+30}" text-anchor="middle" style="fill:#555">${t}%</text>`;
+  rows.forEach(([m,v],i)=>{const y=top+i*(bh+gap)+gap/2,nm2=m=="random"?"Random search":(PRESENT_METHODS.find(q=>q.key==m)||{}).name||m,c=m=="random"?"#bbb":col(m),
+    im=v.images_note||v.images.toFixed(1),sd=v.exact_sd!=null?` ± ${v.exact_sd.toFixed(1)}`:"";
+   s+=`<text x="${L-16}" y="${y+bh/2+8}" text-anchor="end" style="font-weight:700;font-size:24px">${esc(nm2)}</text><rect x="${L}" y="${y}" width="${Math.max(3,X(v.exact)-L)}" height="${bh}" fill="${c}" stroke="#000" stroke-width="3"/>`;
+   const inside=v.exact>55,tx=inside?X(v.exact)-14:X(v.exact)+14;
+   s+=`<text x="${tx}" y="${y+bh/2-4}" text-anchor="${inside?"end":"start"}" style="font-weight:700;font-size:26px">${v.exact.toFixed(1)}%${sd}</text><text x="${tx}" y="${y+bh/2+24}" text-anchor="${inside?"end":"start"}" style="font-size:20px">${im} images</text>`});
+  s+=`<line x1="${L}" x2="${L}" y1="${top}" y2="${top+3*(bh+gap)}" stroke="#000" stroke-width="4"/><text x="${(L+Rr)/2}" y="${top+3*(bh+gap)+66}" text-anchor="middle" style="font-weight:700">Success (exact expert setting)</text>`});
+ return s+"</svg>"}
+function chart(i){const c=SLIDES[i].chart,box=S(i).querySelector("[data-chart]");if(!RES){box.innerHTML='<div class="pending">Loading results…</div>';return}
+ if(c=="scoring")box.innerHTML=hbars(main().map(m=>({key:m.key,label:nm(m),v:m.scoring&&m.scoring.exact,ci:m.ci_scoring})).sort((a,b)=>b.v-a.v),{max:100});
+ else if(c=="scatter")box.innerHTML=xy();
+ else if(c=="xytest")box.innerHTML=xytest();
+ else if(c=="paper1"||c=="paper2"||c=="paper3"){if(!PAPER){box.innerHTML='<div class="pending">Loading…</div>';get("/api/paper").then(d=>{PAPER=d;if(cur===i)chart(i)}).catch(e=>status(e.message));return}box.innerHTML=c=="paper3"?other():xypaper(c=="paper1"?"table1":"table2")}
+ else if(c=="ms")box.innerHTML=hbars(main().filter(m=>m.cpu_ms).map(m=>({key:m.key,label:nm(m),v:m.cpu_ms.median})).sort((a,b)=>a.v-b.v),{max:Math.max(...main().filter(m=>m.cpu_ms).map(m=>m.cpu_ms.median))*1.15,unit:" ms",dec:0});
+}
+
+function status(t){$("status").textContent=t}
+build();
+$("dots").innerHTML=SLIDES.map(()=>"<i></i>").join("");
+if($("dialgo"))$("dialgo").onclick=()=>dials();
+if($("dnew"))$("dnew").onclick=()=>{DR=null;dataset()};document.querySelectorAll(".chip").forEach(c=>c.onclick=()=>sweep(+c.dataset.axis));if($("dcube"))grab($("dcube"));
+(async()=>{fit();try{const d=await get("/api/methods");M=d.methods;VOLS=d.volumes;
+ $("vol").innerHTML=VOLS.map(v=>`<option value="${v.vol}">${v.vol} · ${v.shape.join("×")}</option>`).join("");
+ RUN_METHODS.filter(k=>M[k]).forEach(k=>{const b=document.createElement("button");b.textContent=SHORTNAME[k]||M[k].name;b.style.borderLeft=`12px solid ${col(k)}`;b.setAttribute("aria-pressed",k==method);b.onclick=()=>{method=k;[...$("methods").children].forEach(c=>c.setAttribute("aria-pressed",c==b))};$("methods").append(b)});
+ await load(VOLS[0].vol);get("/api/results").then(r=>{RES=r;if(SLIDES[cur].kind=="chart")chart(cur)}).catch(()=>{});show(+location.hash.slice(1)-1||0)}catch(e){status("Could not load: "+e.message)}})();
+</script></html>

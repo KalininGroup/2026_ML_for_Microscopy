@@ -1,0 +1,34 @@
+"""The example notebook's focus stack (baseline) on the harness, for every S2 task."""
+import sys, time, numpy as np
+from envsem import *
+from mlm3.sem import open_session, grab, last_truth
+from mlm3.sem.score import score_s2, S2_TASKS
+from scipy.ndimage import uniform_filter, laplace, median_filter
+def run(task, seed):
+    s = open_session(task, seed, prefer="harness"); twin = s.twin; T = S2_TASKS[task]
+    H = {"tin_balls": (-2.0, 12.0), "paper": (-12.0, 72.0)}[T["specimen"]]
+    twin.Set("DP_IMAGE_STORE", "2048 * 1536"); twin.Set("AP_MAG", T["mag"]); twin.Execute("CMD_SCANRATE5")
+    WD0 = twin.Get("AP_WD", 0)[1]
+    def dof_um(ap, target_nm, zmax=1e-3):
+        total = 0.0
+        for sgn in (1, -1):
+            lo, hi = 0.0, zmax
+            d = lambda z: twin.TwinColumn({"aperture": ap, "defocus_nm": sgn * z * 1e9})["d50_nm"]
+            if d(hi) <= target_nm: total += hi; continue
+            for _ in range(18):
+                mid = 0.5 * (lo + hi); lo, hi = (mid, hi) if d(mid) <= target_nm else (lo, mid)
+            total += lo
+        return total * 1e6
+    dof = dof_um(0, T["target_nm"])
+    step = max(1.0, dof / 2); heights = np.arange(H[1], H[0] - 1e-9, -step); wds = WD0 - heights * 1e-6
+    stack = []
+    for wd in wds: twin.Set("AP_WD", wd); stack.append(grab(twin).astype(float))
+    stack = np.array(stack)
+    sharp = np.array([uniform_filter(laplace(uniform_filter(f, 2)) ** 2, 25) / (uniform_filter(f, 25) + 1) for f in stack])
+    k = median_filter(np.argmax(sharp, axis=0), 15); wd_px = wds[k]; height = (WD0 - wd_px) * 1e6
+    twin.Set("AP_WD", float(np.median(wd_px))); grab(twin)
+    r = score_s2(s, height, wd_px * 1e3); r["dof_um"] = dof; r["frames"] = len(wds); return r
+if __name__ == "__main__":
+    for task in sys.argv[1].split(","):
+        t0 = time.time(); r = run(task, int(sys.argv[2]) if len(sys.argv) > 2 else 1)
+        print(task, {k: (round(v, 3) if isinstance(v, float) else v) for k, v in r.items()}, "wall %.0fs" % (time.time() - t0), flush=True)

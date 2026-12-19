@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>HoloTrust: project summary</title>
+<style>
+@page{size:Letter;margin:0.5in 0.55in}
+*{box-sizing:border-box}
+body{font:8.6pt/1.33 "Helvetica Neue",Helvetica,Arial,sans-serif;color:#15171a;margin:0}
+h1{font-size:18pt;margin:0;line-height:1.12;letter-spacing:-.01em}
+.sub{color:#5a6068;font-size:9.2pt;margin:3px 0 7px}
+.bar{height:4px;background:#1f5fae;margin:0 0 8px}
+h2{font-size:9.8pt;margin:7px 0 2px;color:#1f5fae;break-after:avoid}
+p{margin:0 0 5px}
+ul{margin:0 0 4px;padding-left:13px}li{margin-bottom:1.5px}
+table{border-collapse:collapse;width:100%;font-size:7.9pt;margin:3px 0 5px}
+th,td{border-bottom:1px solid #e3e5e8;padding:2px 4px;text-align:left;vertical-align:top}
+th{color:#5a6068;font-weight:600}
+td.n,th.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.answer{background:#f3f6fa;border-left:4px solid #1f5fae;padding:6px 10px;margin:4px 0 6px}
+.answer p{margin:0 0 3px}
+figure{margin:3px 0 6px;break-inside:avoid}figure img{width:100%;display:block}
+figcaption{font-size:7.9pt;color:#5a6068;margin-top:2px}
+.cols{column-count:2;column-gap:18px}
+.cols h2:first-child{margin-top:0}
+.cols figure,.cols table,.cols li{break-inside:avoid}
+.tag{font-size:7pt;font-weight:700;color:#fff;background:#5a6068;border-radius:2px;padding:0 3px;letter-spacing:.03em;vertical-align:1px}
+.neg{background:#b0413e}
+.refs{font-size:7.6pt;color:#5a6068}
+.pb{break-before:page}
+.wide{column-span:all}
+.cols table{font-size:7.6pt}
+b.k{color:#1f5fae}
+</style></head><body>
+<h1>HoloTrust — should we acquire another hologram, or a better reference?</h1>
+<div class="sub">Microscopy Hackathon 3 · Challenge 3.20 “Trust the field” (FZ Jülich) · Team: <b>Phase Auditors</b> (solo: Alif) · Code: github.com/Alif1831/HoloTrust · Video: linked in the repository README</div>
+<div class="bar"></div>
+
+<div class="answer">
+<p><b>Question.</b> When is a reconstructed holographic phase measurement trustworthy, and when would more frames help?</p>
+<p><b>Answer.</b> More frames help only with random error, and a smooth, precise map can still be biased. HoloTrust estimates <b>precision</b> from the data itself. It reads the random detector noise from each hologram’s own Fourier spectrum, with no separately supplied gain, and propagates it through the exact reconstruction. The result is a phase and gradient noise map and a <b>frames forecast</b> from the first pair. As repeats arrive it tests whether they scatter as predicted. Because repeats cannot reveal a consistently wrong reference, it checks <b>accuracy</b> against an independent reference before accepting. On 350 held-out stress-test scenes it uses <b>3.8× fewer frames per correct accept than the starter gate</b> (1.4× against a gate strengthened with a futility stop), with similar wrong accepts. The reference check, which helps any policy, then cuts wrong accepts from <b>14 to 5</b> without losing a correct one. With every policy checked, HoloTrust keeps a 1.37× frame advantage over the strengthened gate. On 38 real vacuum holograms (counting and linear detectors, 100× exposure) predicted noise matches observed noise (median ratio 0.92 / 0.90), while a unit-gain Poisson model is 4× off for the linear detector.</p>
+</div>
+
+<div class="cols">
+<h2>Method (truth-free; same reconstruction, aperture and resolution as the starter)</h2>
+<ul>
+<li><b>Spectral noise floor.</b> The median of |FFT|²/N over noise-only bins near the carrier frequency, divided by ln 2, gives an effective noise gain (variance/intensity). It is 1.0 for simulated Poisson counts, 0.88 for the real counting camera and ≈23 for linear mode. It assumes approximately white local spectral noise.</li>
+<li><b>Noise budget.</b> A band-limited model hologram plus noise at that gain, run through the starter’s own sideband filter and unwrap (parametric bootstrap). It gives the measurement sd, a per-pixel phase sd, a gradient RMS map and a wrap check, all from <b>one</b> pair. Fringe SNR is the minimum over object and reference.</li>
+<li><b>Decision</b> at 2/4/8/16 pairs. Invalid if SNR &lt; 2, if replicas wrap, or if the input is invalid (null fields, never a non-finite accept). The estimate is an inverse-variance weighted mean. Interval = 1.96 × budget sd × max(1, Birge). <b>“Averaging won’t help”</b> if a trend or step test gives p &lt; 0.01. Accept at ≤ 0.03 rad with ≥ 4 pairs. <b>Stop early</b> if the forecast exceeds 16 pairs: unlikely to reach certified precision under the noise model, not impossible.</li>
+<li><b>Reference check</b> (added after external review, rule declared in advance). Reconstruct 4 original references against 4 fresh ones; the object cancels exactly. Flag <code>reference_inconsistent</code> if |z| &gt; 3, and charge the frames.</li>
+<li><b>Stress-test twin.</b> The starter’s image model plus seven failure families: noise only, harmless fringe drift, bad frames, reference jitter, specimen drift, specimen change and persistent reference bias. Development used 140 validation scenes; the 350 test scenes were first run after freezing. Every object <b>and</b> reference frame is charged.</li>
+</ul>
+
+<h2>Result 1 — one pair predicts the random noise <span class="tag">SYNTHETIC + REAL</span></h2>
+<figure><img src="../outputs/figures/fig1_noise_budget_calibration.png" alt="">
+<figcaption>Left: measurement sd predicted from a single pair vs the sd over 48 repeats (median ratio 1.03). Right: real vacuum pairs (no truth). Plane-detrended block scatter vs the budget from the pair itself; ranges 0.44–1.35 (counting) and 0.53–1.45 (linear). Open squares: unit-gain Poisson. The plane fit can hide reference gradients, so this checks noise, not bias.</figcaption></figure>
+<p>At a fixed number of pairs, budget intervals cover 94–95% of stationary scenes and are half as wide as the starter’s look-corrected t-interval at 4 pairs. <b>At the stopped look the picture is weaker:</b> accepted intervals cover 91.5% of fixable scenes (89.6% excluding reference bias) for a nominal 95%, because stopping on scatter couples to the interval. The look-corrected variant reaches 94.1% but accepts 21 fewer scenes correctly. Overlays are pointwise detector-noise maps (92.7% accepted-case pixel coverage), not simultaneous bands.</p>
+
+<h2>Result 2 — fewer frames, then fewer wrong accepts <span class="tag">HELD-OUT</span></h2>
+<table class="wide">
+<tr><th>Policy (350 scenes)</th><th class="n">Correct</th><th class="n">Wrong</th><th class="n">Accepts wrong</th><th class="n">Frames/scene</th><th class="n">Frames/correct</th></tr>
+<tr><td>Fixed 4 / fixed 16 pairs</td><td class="n">150 / 134</td><td class="n">200 / 216</td><td class="n">57% / 62%</td><td class="n">8.0 / 32.0</td><td class="n">18.7 / 83.6</td></tr>
+<tr><td>Starter quality gate (official)</td><td class="n">54</td><td class="n">13</td><td class="n">19.4%</td><td class="n">24.8</td><td class="n">161.0</td></tr>
+<tr><td>Gate, unadjusted looks + futility stop (reviewer baseline)</td><td class="n">71</td><td class="n">15</td><td class="n">17.4%</td><td class="n">12.2</td><td class="n">60.2</td></tr>
+<tr><td><b>HoloTrust</b> (frozen)</td><td class="n"><b>67</b></td><td class="n">14</td><td class="n">17.3%</td><td class="n"><b>8.1</b></td><td class="n"><b>42.5</b></td></tr>
+<tr><td>Strengthened gate + reference check</td><td class="n">71</td><td class="n">7</td><td class="n">9.0%</td><td class="n">13.2</td><td class="n">65.0</td></tr>
+<tr><td><b>HoloTrust + reference check</b></td><td class="n"><b>67</b></td><td class="n"><b>5</b></td><td class="n"><b>6.9%</b></td><td class="n"><b>9.1</b></td><td class="n"><b>47.3</b></td></tr>
+</table>
+<p>Paired scene-bootstrap 95% CIs:</p>
+<ul>
+<li><b>vs the official gate:</b> 3.8× fewer frames per correct accept (CI 3.2–4.6), +13 correct accepts (CI +4 to +22), +1 wrong accept (CI −3 to +5). The wrong-accept rates are similar, which is not proof of equivalence.</li>
+<li><b>vs the strengthened gate:</b> 1.4× fewer frames per correct accept (CI 1.25–1.61), −4 correct and −1 wrong. Much of the official speed-up comes from having any early stop; the single-pair forecast adds the rest.</li>
+<li><b>The reference check</b> removes 9 wrong accepts (CI 4–15) and loses no correct one, for 0.9 extra frames per scene. It works with any policy (starter gate: 13 → 5 wrong). With every policy checked, HoloTrust still needs <b>1.37× fewer frames per correct accept</b> than the strengthened gate (CI 1.22–1.55). On 140 fresh-seed scenes from an independent reviewer probe, its wrong accepts fell 9 → 5 with all 37 correct accepts kept.</li>
+</ul>
+<figure class="wide"><img src="../outputs/figures/fig5_replay.png" alt="">
+<figcaption>Replay. Noise-limited: accepted at 4 pairs. Low dose: the forecast is 21 pairs, so it stops after 4 frames. Specimen drift: the repeats disagree with the budget in a consistent direction, so it is flagged at 8 pairs. Faded: what a longer run would have reported.</figcaption></figure>
+
+<h2>Result 3 — it says <i>why</i>, and what to do next <span class="tag">DIAGNOSTIC</span></h2>
+<figure><img src="../outputs/figures/fig3_failure_diagnostics.png" alt="">
+<figcaption>Good-signal scenes, all 16 pairs, 24 per family. Drift and specimen change: trend/step flagged in 96–100% of scenes (re-acquire or register; don’t average). Jitter: excess scatter without direction, so the interval is widened. Reference bias: repeats see nothing, and the independent-reference check flags 88%.</figcaption></figure>
+
+<h2>Limits <span class="tag neg">HONEST</span></h2>
+<ul>
+<li>A bias shared by all available references is unidentifiable. The check missed 5 of 14 biased test scenes at low counts and cannot say which reference is right. A vacuum region near a magnetic specimen is not automatically zero phase. Detector gain variation and distortion can defeat reference correction (Hÿtch &amp; Gatel 2021).</li>
+<li>The model is white-noise only: no fixed-pattern noise or within-frame drift. Decisions and the reference check were tested on synthetic replays only. The public vacuum pairs are not repeats, and the magnetite repeat stacks could not be downloaded in time.</li>
+<li>Twin failure magnitudes are our choices. Gradients are in rad/px, not fields.</li>
+</ul>
+
+<h2>Novelty, and use</h2>
+<p>Noise transfer through holographic reconstruction is established (Röder et al. 2014; Wang et al. 2026), and so is live drift-corrected acquisition (Denneulin et al. 2025). HoloTrust adds a decision-support layer: a per-acquisition noise budget with no supplied gain, a frames forecast, truth-free consistency diagnostics and an independent-reference check, all evaluated against fixed-frame and strengthened baselines. <code>python -m holotrust.assess OBJ.tif REF.tif</code> assesses any pair. <code>python -m holotrust.pipeline</code> reproduces every number (~10 min, 4 cores). It has 31 tests and a Colab notebook.</p>
+<p class="refs">Starter: DL4EM/michack3-trustworthy-holography (MIT). Data: HoloDenoiser vacuum holograms, Zenodo 22226804, CC BY 4.0 (Luo et al., Adv. Sci. 2026). Röder et al., Ultramicroscopy 144, 32 (2014); Wang et al., Ultramicroscopy 287, 114444 (2026); Hÿtch &amp; Gatel, Microscopy 70, 47 (2021); Denneulin et al., Ultramicroscopy 271, 114119 (2025); Lichte &amp; Lehmann, Rep. Prog. Phys. 71, 016102 (2008); Birge, Phys. Rev. 40, 207 (1932).</p>
+</div>
+</body></html>

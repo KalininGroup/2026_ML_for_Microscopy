@@ -1,0 +1,31 @@
+# What the uncertainty statements cover
+
+The independent unit is a whole simulated parent, including its common reference and all methods applied to it. Pixels and repeated algorithm outputs never count as independent parents. All intervals below condition on the fitted models, calibration decisions and stipulated simulation laws. They cannot establish calibration in an unfamiliar laboratory.
+
+## Original paired comparisons
+
+The [first full-map test](data/phase/decision.json) and [subsequent switch test](data/repeat/paired.csv) each used 5,000 paired within-population resamples, preserving each candidate's result on a shared parent. The best-comparator contrasts reselect the best rival for the metric on each draw. The best rival for valid maps can differ from the best rival for mean error. The [variable-condition scalar comparison](data/matched/bootstrap.csv) used 10,000 within-condition draws. Bracketed ranges for these studies are descriptive 2.5th and 97.5th percentiles. Calibration and model fitting were held fixed. A range for the fraction of issued readings does not establish agreement about which fields to issue.
+
+## How much did motion correction improve on linear correction?
+
+**Secondary, repeat panel.** The [aggregate record](data/repeat/summary.csv) retained each method's disagreements with the switched primary. It did not retain all pairwise intersections in the released tables. To compare unswitched adaptive A and control C, divide the fields according to whether the switched estimator S was valid. S succeeded k times among n attempts. Among these k, A failed a times and C failed b times. On the other n−k, A succeeded x times and C succeeded y times. For any unknown assignment of paired cases, the combined overlap i of those two failure sets and two success sets obeys
+
+    max(0,a+b−k) + max(0,x+y−(n−k)) ≤ i ≤ min(a,b) + min(x,y).
+
+Hence A alone succeeds w = b+x−i times and C alone succeeds l = a+y−i times. If L(v) is the exact one-sided binomial lower bound on v successes among n at tail probability .05/(2 × 4 × 21 × 20), the gain is bounded below by the smallest L(w)+L(n−l)−1 over those feasible overlaps. The union bound covers two tails, four conditions and every ordered method pair. It does not require independent estimates on the same field.
+
+The [released bounds](data/repeat/bounds.csv) give at least +2.19 and +6.24 percentage points on the two changing conditions against the 19 controls excluding both variants of A. Their equal-weight mean lower limit is +4.21 points. The raw count comparison against the best of those 19, linear, is 780 versus 566. Against the switched version of A, the net gain was 51 maps, but [the corresponding individual lower bounds](data/repeat/ablation_bound.csv) include zero. This post hoc calculation leaves the original failed gates unchanged.
+
+**Secondary, later four-population panel.** The [table with 225 two-sided comparisons](data/display/mix_bounds.csv) covers six equal-resolution estimators and all 15 nonempty equal-weight subsets of the four laws. For each independent scene write X = success of one method minus success of the other, and Y = (1+X)/2. The sum t of Y is known from the difference in aggregate counts. For an upper bound p on the mean expected Y, every nonnegative integer k below t gives a bound on the same tail,
+
+    P(sum Y ≥ t) ≤ E[max(B−k,0)] / (t−k),   B distributed as Binomial(n,p).
+
+Convexity permits replacing each bounded Y with a Bernoulli variable of the same mean for this upper bound. Equalizing two Bernoulli probabilities while preserving their sum increases the expected positive part because the second difference of a convex function is nonnegative. Repetition gives the equal-mean binomial comparison. Minimize over k, cap at one and invert at .05/(30 ordered contrasts × 15 subsets). Transform back by 2p−1. This protects against the unknown overlap within a field. The table gives linear minus adaptive, so reverse both signs and endpoints to quote adaptive minus linear.
+
+## Why the displayed-area criterion is hard
+
+**Prospective qualification.** For each fixed recipe, first test four tiles, then test larger prefixes only while each earlier size passes. If the recipe has a first truly unsafe size, approving any unsafe extension requires passing that first true null in a failing population. The four-law requirement is an intersection. Testing each law at .05/24 and requiring all to pass controls erroneous approval across 24 fixed recipes by a union bound. This is conditional on training, the laws and the independent calibration sample. At a fixed size with 640 eligible calibration parents, only 16 failures are allowed. With a hypothetical true 3% failure rate, passing the calibration step in one population has probability 27.32%. If four independent populations all had that rate, all passing has probability 0.56%. These are conditional calculations, without a guarantee of future volume. [Power table](data/display/power.csv)
+
+**Post hoc, fixed four-tile diagnostic.** For one fixed setting the maximum of four individual one-sided 95% exact upper limits bounds the worst population because it is at least the upper limit on a true worst population. This does not simultaneously cover all four individual rates. At 12/480 the worst upper limit is 4.019%. The bound covers this single diagnostic, without selection among all recipes.
+
+**Post hoc, all forced comparisons.** Allocate .05/(24 × 2 × 2 × 4 × 3) to each bound on a fixed method, tile count, floor and population. Bound the conditional failure rate from both sides among issued fields and the valid-issue probability from below on *every* paid attempt. Multiply this last lower bound by k/49 to obtain useful area. The [simultaneous table](data/display/forced-bounds.csv) includes 384 cells. For the primary 13-tile display at information 48, the two stationary models have at most 2.61% failure and at least 25.83% useful area under these conservative bounds. Every tested method exceeds 6.05% on abrupt changes. The single-diagnostic and simultaneous calculations describe different inference families. Neither constitutes approval of any display or a new rule for selecting one.

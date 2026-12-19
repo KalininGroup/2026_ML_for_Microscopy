@@ -1,0 +1,89 @@
+\documentclass[10pt]{article}
+\usepackage[a4paper,margin=1.7cm,top=1.5cm,bottom=1.6cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,microtype,graphicx,booktabs,xcolor,enumitem,caption}
+\usepackage[hidelinks]{hyperref}
+\definecolor{accent}{HTML}{A31515}
+\setlength{\parindent}{0pt}\setlength{\parskip}{4pt}
+\setlist{nosep,leftmargin=1.2em}
+\captionsetup{font=small,labelfont=bf}
+\renewcommand{\section}[1]{\par\medskip{\large\bfseries\color{accent}#1}\par\smallskip}
+\newcommand{\todo}[1]{\colorbox{yellow}{\textbf{#1}}}
+\pagestyle{plain}
+\begin{document}
+{\LARGE\bfseries Finding focus and astigmatism on an SEM with few images}\par\smallskip
+{\small Challenge 3.25 (K.\ Zhang, University of Toronto) \quad Team: UCMerced-Team \quad Code: \href{https://github.com/teolima99/UCMerced-Team-microscopy-hackathon-3/tree/main/challenges/c3_25_sem_autofocus}{GitHub folder}}\par
+\medskip
+\textbf{In one sentence:} can a program find the focus and stigmator setting an expert chose, with as few images as possible? On fields of view never seen, if one step of error is accepted, all three methods we ran reach about 90\,\% (ours about 91\,\%, a simple line search that needs no training 89.9\,\%, the authors' trained agent 88.4\,\%); \textbf{our gain is fewer images: 14.9 against 28.4 and 23.4}. On the exact setting, as the organisers' rule asks, ours succeeds in 90.7\,\% of the attempts, the line search in 78.6\,\%, the agent in 76.2\,\%.
+\textbf{Partly solved:} good on most fields, unreliable on about six of 40. The published methods MAPFoSt and DeepFocus were not run. Real images of one microscope, replayed: nothing was tried on an instrument.
+
+\section{The problem}
+Focus and the two stigmators (which make the beam round) must be set again after each change of sample, place or magnification. Each test image costs time and dose (electrons sent into the sample). The dataset SEM-FASTGym holds 25\,346 real images: 40 fields of view on 10 specimens, from one Hitachi SU7000. Each field is imaged at every combination of the three settings, on a grid of 7, 9 or 11 steps per axis. A controller starts anywhere on the grid, asks for images one by one (50 at most) and must stop on the expert's setting. One step away counts as wrong. Going more than two steps outside the recorded range ends the attempt. The images just outside each recorded range are synthetic.
+
+\section{What we did}
+\begin{enumerate}[leftmargin=1.5em]
+\item \textbf{Reduce each image to its power spectrum} (how much contrast the image has at each size of detail), in rings (fine to coarse detail) and directions. Blur removes fine detail; astigmatism removes it in one direction. A sideways drift of the sample changes almost nothing.
+\item \textbf{Look only at changes} between images of the same field, in two coarse rings and six directions. The specimen's own spectrum is never shown, so the network cannot easily recognise training specimens.
+\item \textbf{Update a probability map.} A small neural network reads all images taken so far and gives each setting a probability of being the best.
+\item \textbf{Move to the most probable setting. Before stopping, look at its six direct neighbours.}
+\end{enumerate}
+The usual route estimates the correction from two images and jumps (MAPFoSt, DeepFocus). We search, because the task asks for the exact grid point.
+
+\section{Results}
+Within one step of the expert's setting all three reach about 90\,\%; our gain is fewer images (14.9 against 23.4 and 28.4). On the exact setting ours leads with 90.7\,\%. Official evaluation function of the kit, all 25\,346 starts. Each field is tested with a network that did not train on it (the kit's five groups).
+
+\begin{center}\small
+\begin{tabular}{lcccc}
+\toprule
+Controller & Exactly right ($\uparrow$) & Images used ($\downarrow$) & Wrong stop & Left the range \\
+\midrule
+\textbf{Ours} & \textbf{90.7\,\%} & \textbf{14.9} & 3.5\,\% & 5.8\,\% \\
+Ours, without synthetic images around the range & 93.6\,\% & 16.7 & 6.3\,\% & cannot leave \\
+Authors' agent (reinforcement learning$^a$) & 76.2\,\% & 23.4 & 12.7\,\% & 0.7\,\% \\
+Kit's line search, not trained$^b$ & 78.6\,\% & 28.4 & 17.4\,\% & 2.3\,\% \\
+\bottomrule
+\end{tabular}\\[2pt]
+{\footnotesize $^a$ a program trained by trial and error; 10.4\,\% of its attempts ran out of images. $^b$ on each axis two probes, then a jump to the top of a parabola; 1.7\,\% ran out of images.}
+\end{center}
+
+\textbf{How sure is the lead?} The starts of one field are not independent, so we drew the 40 fields again 10\,000 times. Ours: 83 to 96\,\%. Line search: 67 to 88\,\%. Authors' agent: 67 to 85\,\%. Our lead is 12 points over the line search (5 to 19) and 14 over the agent (8 to 22). Ours is not better everywhere: it is higher than the line search on 19 fields and lower on 20, by little, except on fields 10 and 17. The gain comes from the hard fields.
+
+\textbf{Much of our lead is the last step.} If one step of error is accepted, the line search reaches 89.9\,\% and the authors' agent 88.4\,\%; ours stays at about 91\,\%. Then our gain is mainly half the images.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{result.png}
+\caption{Success per field of view. Each column is one field. Low points: 14 and 21 fail for everybody; 12, 13, 16 and 17 drop when their acquisition day is new. The authors' agent is clearly better on 8, 9 and 12, the line search on 10, 16 and 17. Images: SEM-FASTGym (Zhang et al.\ 2026), Zenodo, CC BY 4.0.}
+\end{figure}
+
+\textbf{Where do the failed attempts end?} We ran the controller again from every start of our four \emph{worst} fields (14, 21, 17, 13; not typical of the 40). Of their 818 wrong stops, 799 fall on only four settings. The usual wrong stops are local maxima of the sharpness: a setting sharper than its direct neighbours, but not the sharpest.
+\begin{itemize}
+\item \textbf{Field 17:} the stop is one step away on both stigmators, with 0.99 of the expert's power in the fine detail.
+\item \textbf{Field 21:} only 0.53 to 0.58 of the expert's fine detail.
+\item \textbf{Field 14, the real failure:} 44\,\% of the attempts leave the allowed range; most of these starts lie near the edge, where the images are blurred. In field 13 every failure leaves the range.
+\end{itemize}
+All of these stops count as wrong in the 90.7\,\%, which follows the organisers' rule. Six direct neighbours cannot reveal a maximum on the diagonal. With 18 neighbours, success on fields 16--17 (their day kept out) rises from 58\,\% to 86--88\,\%, for 31 images instead of 17 (our faster evaluation, not the kit's function). The line search, with another sharpness measure, stops on the expert's setting in 95 and 100\,\% of the attempts on fields 16 and 17. So our method is part of the problem.
+
+\section{Why we believe it}
+\begin{itemize}
+\item \textbf{New fields:} 90.7\,\% by group: 95.5, 89.7, 97.6, 94.3, 77.5\,\%.
+\item \textbf{A whole acquisition day kept out} (7 days, two trainings, our own faster evaluation): 87.5 and 88.5\,\%, 16.6 images. This is the closest we have to a new material.
+\item \textbf{No help from the synthetic images:} the kit warns that a program may learn to recognise them; ours does better without.
+\item \textbf{The direction of the blur matters.} With one sharpness number in place of the spectrum: 82--85\,\%, with 3--4 more images. \textbf{The neighbour check matters:} without it 60\,\%, with it 91\,\%, for 7 more images.
+\item \textbf{The target is physical.} In all 40 fields the expert's setting has the most power between 0.044 and 0.128 cycles per pixel (a band of fine detail). We chose that band after seeing all fields; most neighbouring bands agree in 38--39.
+\end{itemize}
+
+\section{Limits and open questions}
+\begin{itemize}
+\item \textbf{We cannot call it the best.} MAPFoSt and DeepFocus are in the kit and were not run; they may need fewer images.
+\item \textbf{The average hides bad days.} With the day kept out, four days give 91--99\,\%, three give 58--73\,\%. The program cannot tell in advance that it will fail.
+\item \textbf{Fields are not specimens.} In the 90.7\,\% test, other fields of the same specimen are usually in training.
+\item \textbf{Some choices saw the results.} The design was changed after seeing earlier results on all groups; only the stopping threshold was chosen on the other groups. One training for the main result.
+\item \textbf{The move rule knows the size of the test range:} it avoids jumps of more than 5 steps from the likely optimum. A real microscope has no such border.
+\item \textbf{One microscope, replayed.} No charging, contamination or real drift during the search, no test on an instrument. DeepFocus needed retraining on a second microscope; we expect the same.
+\end{itemize}
+
+\section{Sources and credits}
+{\small Kit, data and authors' agent: Zhang et al.\ 2026, SEM-FASTGym, \url{https://github.com/zzy-kevin/SEM-FASTGym} (MIT); data \href{https://doi.org/10.5281/zenodo.25042491}{10.5281/zenodo.25042491} (CC BY 4.0). DeepFocus: Schubert, Saxena, Kornfeld 2024, \href{https://doi.org/10.1038/s41467-024-45042-3}{10.1038/s41467-024-45042-3}. MAPFoSt: Binding, Mikula, Denk 2013, \href{https://doi.org/10.1017/S1431927612013852}{10.1017/S1431927612013852} (abstract read only).}
+ {\scriptsize\textit{Use of AI:} the code, the analyses and this text were written with an AI coding assistant (Claude Opus 5.5, Anthropic), directed by the team; the team set the goals, reviewed the results and approved this write-up.}
+\end{document}

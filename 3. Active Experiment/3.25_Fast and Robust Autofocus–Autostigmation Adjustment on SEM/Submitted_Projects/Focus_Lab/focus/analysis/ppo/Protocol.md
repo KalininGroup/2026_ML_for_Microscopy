@@ -1,0 +1,9 @@
+# Supplementary checkpoint replication
+
+This author-provided evaluation follows the frozen volume-split experiment. No predictor, baseline, feature or threshold changes. Retain the completed archive. Do not distribute any weights or private manuscript.
+
+Verify the supplied archive and all sixteen model folders. The all-40 model is ineligible. Require 32 training and eight disjoint validation volumes for each of five folds and seeds 0, 1 and 2, matching the public splits. Use the supplied normalizers, plain 47-component observations and 13 actions. Score deterministic greedy PPO inference with the official environment and evaluator on all validation coordinates. No new training. Keep all results. Use the data and feature tables built for this study.
+
+Primary check is reproduction of the published 25-step macro exact-stop mean within 0.1 percentage point and secondary the 50-step mean within the same tolerance. The external targets are 66.1% and 80.5%. Average starts within volume and volumes equally per seed, then average the three seeds. Report sample standard deviation across seeds and failure counts. The same 40 volumes recur. Folds and seeds are not independent specimen tests.
+
+Only compare the prior frozen learned_axis to PPO as a movement-matched contextual comparison. Both allow STOP or ±1/2 index changes on a single axis, and at most cap minus one changes before STOP. Verify STOP and timeout handling. For extra assurance replay the first two starts per volume and seed under the raw Gym interface. Compare outcomes, not naive action or distance costs across evaluators. Never infer PPO performance on unseen dates from the five volume folds. Joint and single-axis performance cannot establish an apples-to-apples win. This is a reproduction of saved policies, not an independent training replication.

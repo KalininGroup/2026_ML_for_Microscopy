@@ -1,0 +1,9 @@
+# WP1 execution record
+
+**Post-submission, unpublished.** All scores are simulated. The submission is unchanged.
+
+- Start with the Python environment specified in inventory.md and environment.txt. From the repository root use Python with -B and the scripts in followup/. The existing pilot.csv is a required input to run_wp1.py. The new validation jobs omit the 3 pilot layouts. The stored pilot includes every combination for them. Do not run these again on top of existing results.
+- The validation objective is mean IoU over all 36 masks. Each of five exposures is tested with 35 and 200 iterations. Ties favor fewer iterations, then lower target exposure. The linear penalty is constant under the exact budget, so it is zero for all matched runs. The optional soft-Dice variant was omitted. The projected solver starts from the original clipped initial guess and applies 24 bisections after each step.
+- Scores include the complete grid, not a separate duplicate row for the selected U-Net. The U-Net labels use G for gain and C for cutoff. Selected U-Net is G1.04 C0.25. For the public cases the selected plan is taken directly from plans.npz. The base prediction for the other variants comes from the fixed checkpoint. Layouts are nominal only. The fresh masks were also studied during the earlier submission process and are not an undisclosed independent test.
+- The two-sided paired Wilcoxon calculation uses the default automatic method in the pinned SciPy release and discards zero differences. Strict wins and the mean include all paired layouts. Outcome thresholds and WP2 conditions are those in the supplied unmodified plan.
+- The 35-step and 200-step sweeps share a trajectory. The saved nominal.npz holds the Selected U-Net, Physics 35 and validation-selected matched plans for reuse in WP2. The decision table is in wp1/decisions.csv. The notebook reads saved tables and source by default.

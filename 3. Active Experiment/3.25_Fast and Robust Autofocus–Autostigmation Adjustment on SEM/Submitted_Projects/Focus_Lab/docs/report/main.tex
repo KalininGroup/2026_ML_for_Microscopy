@@ -1,0 +1,126 @@
+\documentclass[10pt,twocolumn,a4paper]{article}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+  \usepackage[utf8]{inputenc}
+\else
+  \usepackage{fontspec}
+  \setmainfont{Latin Modern Roman}
+\fi
+\usepackage[a4paper,top=1.2cm,bottom=1.3cm,left=1.5cm,right=1.5cm,columnsep=0.55cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[font=small,labelfont=bf]{caption}
+\captionsetup{hypcap=false}
+\usepackage[hidelinks,unicode]{hyperref}
+\hypersetup{pdftitle={Stopping errors in SEM autofocus and astigmatism correction},pdfauthor={Rohitdutt Pujari},pdfsubject={ML for Microscopy Hackathon 3, Challenge 3.25}}
+\setlength{\parskip}{0pt}
+\setlength{\parindent}{1em}
+\setlength{\textfloatsep}{6pt}
+\setlength{\dbltextfloatsep}{6pt}
+\setlength{\abovecaptionskip}{3pt}
+\renewcommand{\section}[1]{\par\vspace{6pt}\noindent\textbf{#1}\par\nobreak\vspace{2pt}\noindent\ignorespaces}
+\newcommand{\link}[2]{\href{#1}{#2}}
+\pagestyle{empty}
+\raggedbottom
+\begin{document}
+\twocolumn[{%
+\begin{center}
+{\Large\bfseries Stopping errors in SEM autofocus and astigmatism correction\par}
+\vspace{4pt}
+{\normalsize Rohitdutt Pujari\par}
+{\footnotesize Friedrich-Alexander-Universität Erlangen-Nürnberg, Germany\par}
+\end{center}
+\vspace{2pt}
+\noindent\textbf{Abstract.} A scanning electron microscope (SEM) can reach the operator's focus and stigmator settings and then move away. To distinguish search errors from stopping errors, I tracked both the first visit and the final position from 25,346 starts in 40 recorded SEM volumes. With a limit of 20 image requests, my hybrid controller (Agreement) and the supplied reinforcement learning agent, trained with proximal policy optimization (PPO), each reached the expert setting in about 75\% of runs. Agreement stopped there in 74.72\% of runs and PPO in 48.49\%. Reserving four requests for PPO to return to the sharpest setting seen so far raised its exact stop rate to 62.95\% without retraining. The rate improved in 39 of 40 volumes. Mean use fell from 17.69 to 15.89 requests. Most of Agreement's remaining failures occurred during search.\par
+\vspace{2pt}
+\begin{center}
+\includegraphics[width=1\textwidth]{trajectory.pdf}
+\captionof{figure}{\textbf{PPO reaches the expert setting, leaves it, and a return rule brings it back (volume 32, 30,000×).} (a) Recorded micrographs at the start, the first visit to the expert setting and the final PPO setting. The coordinates give focus and two stigmator offsets in grid steps. (b) The evaluator measures distance as the sum of absolute offsets. Both paths reach zero at request 13. After request 16, the modified policy returns in one move and stops. PPO revisits zero at request 18 and finishes one step away. Despite this recovery, volume 32 was the only one where the rule lowered the mean exact stop rate, by 1.42 percentage points (pp).}
+\end{center}
+\vspace{1pt}
+}]
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=1\textwidth]{outcomes.pdf}
+\caption{\textbf{Exact stops by budget and volume.} (a) Means over 40 equally weighted volumes in the five folds supplied by the authors. Each policy ran separately at 20 and 25 requests. The earlier hybrid applies a neural correction before adjusting focus. PPO with return reserves four requests. (b) Each bar gives the change in PPO exact stop rate for one volume at a budget of 20. The mean gain was 14.46 pp (95\% bootstrap interval over volumes, 10.98 to 18.33). Only volume 32 showed a decrease.}
+\end{figure*}
+
+
+\section{1 Search and stopping errors}
+Image gradients provide a measure of sharpness for closed-loop SEM autofocus~[1]. The choice of sharpness measure matters because specimen texture and noise affect the response~[2]. With astigmatism, an edge can appear sharp in one direction while detail in the perpendicular direction remains blurred.
+
+The final micrograph alone cannot distinguish a search that missed the expert setting from one that reached it and moved away. I therefore recorded both the first visit and the final position along each trajectory (Fig.~1).
+
+\section{2 Dataset and evaluation protocol}
+SEM-FASTGym V1.0~[3] contains 40 grids of focus and stigmator settings from ten specimens imaged on a Hitachi SU7000 over seven dates. Each of the 25,346 micrographs (388×388 pixels) served as a starting image. Controllers had access to image features and their own relative moves. Neither the expert setting nor the grid boundaries were available to the controllers.
+
+Each move changed one axis by one or two steps. Each image request counted, including the first image, repeats, return moves and attempted exits. A visit required matching all three expert coordinates simultaneously. An exact stop required finishing there. PPO had to issue a stop command. A strict stop also required every image to come from the recorded grid, excluding paths that used the simulator’s synthetic margin. I ran each budget separately.
+
+\textit{Replay.} Focus Lab stores 50,692 Agreement paths at the two budgets and all 343 images of volume 10.
+
+\newpage
+\section{3 Controller design}
+\textit{Checking the score.} Valency MCP query V5 on false peaks led me to test sharpness measures~[2]. The expert setting ranked first on 34 of 40 grids with the original score and on all 40 with mean log gradient energy at four scales. On volume 13 it rose from rank 340 to 1. I selected the score on these same grids.
+
+\textit{Agreement.} The hybrid controller first adjusts focus to maximize the logarithm of the smaller eigenvalue of the image gradient structure tensor after smoothing. This score discounts features that are sharp in only one direction.
+
+Following the paired defocus measurements in DeepFocus~[4], I compared images one focus step above and below the peak when both were available. Differences in horizontal, vertical and diagonal gradient energy at four scales indicated which way to adjust each stigmator. I fitted this directional mapping on the training volumes.
+
+A neural network with hidden layers of 64 and 32 units estimated offsets from 36 feature differences. The controller applied an initial stigmator correction only when both estimates agreed on its sign. It then refined each axis, rechecked focus and could return to the setting with the highest mean log gradient energy across the four scales.
+
+\textit{PPO with a return.} With four requests left, a return rule took over from PPO unless it had stopped or exited. The rule used the same four-scale score as Agreement. If the remaining budget covered the trip, the controller returned to the highest-scoring setting it had visited. Otherwise it stopped in place.
+
+\newpage
+\section{4 Stopping losses and the return rule}
+I averaged outcomes over starts and training seeds within each volume, then gave all 40 volumes equal weight. Starts within a volume share images and cannot be treated as independent specimens. Figure~2 shows results on the authors’ five folds. I tested generalization across acquisition dates separately.
+
+At 20 requests, Agreement and PPO reached the expert setting in 75.21\% and 75.22\% of runs. They reached it from partly different starts. Each start gave nine seed pairs (three per controller). Both reached the expert setting in 62.21\% of pairs. Within this subset, Agreement stopped there in 99.30\% of cases and PPO in 67.84\%. These pairs accounted for 19.57 of the 26.23 pp difference in overall exact stop rates.
+
+In 18.60\% of all runs, PPO visited the expert setting but finished elsewhere. In a further 8.13\%, the budget expired at the expert setting without a stop command. Crediting these timeouts raised the PPO rate to 56.62\%.
+
+Stopping PPO at request 16 yielded 38.86\% exact stops. Choosing uniformly among previously visited settings with the same return cost yielded 51.38\%. Choosing by the four-scale gradient score yielded 62.95\%. Omitting one fold at a time left a gain of 13.23 to 16.05 pp over unmodified PPO.
+
+Even after crediting timeouts, the return rule gained 6.34 pp (from unrounded rates). It changes both the image score and the final moves, so the gain cannot be attributed to the stop command alone.
+
+\section{5 Accuracy and acquisition cost}
+With a cap of 20, the four-request reserve cut mean use from 17.69 to 15.89. PPO ended its search earlier and often needed fewer than four moves to return.
+
+I fixed four requests as the primary reserve. In the planned sensitivity tests, a reserve of two left more moves for search and yielded 69.33\% exact stops at 17.05 requests. Reserving six cut use to 14.37 requests but reduced exact stops to 53.78\%.
+
+At a cap of 25, Agreement exceeded PPO by 18.88 pp and used 1.41 more requests (Table~1). Against the earlier hybrid, Agreement gained 1.98 pp in exact stops and 10.63 pp in strict stops.
+
+Even with a cap of 20, Agreement used 18.65 requests and exceeded PPO at 25 by 8.60 pp with 0.86 fewer requests (unrounded means). Scan and settling times remain unmeasured.
+\newpage
+\par\vspace{1pt}\noindent\begin{minipage}{\columnwidth}
+\captionof{table}{All starts, five supplied folds, cap of 25. Strict stops exclude paths using synthetic images. Requests are means.}
+\small\setlength{\tabcolsep}{3.3pt}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrr@{}}
+\toprule
+\textbf{Controller}&\textbf{Exact}&\textbf{Strict}&\textbf{Requests}\\
+\midrule
+\textbf{Agreement}&\textbf{85.00\%}&\textbf{74.86\%}&20.93\\
+Earlier hybrid&83.02\%&64.23\%&21.90\\
+Classical search&77.53\%&55.55\%&21.63\\
+PPO with return&75.81\%&53.88\%&18.55\\
+PPO&66.12\%&47.87\%&19.52\\
+\bottomrule
+\end{tabular*}
+\end{minipage}\par\vspace{6pt}
+
+\section{6 Robustness across sessions}
+I trained on six dates and tested on the seventh, rotating through all dates. At 25 requests, Agreement averaged 84.24\% exact stops, 72.45\% strict stops and 21.26 requests. It beat the earlier hybrid (80.50\% exact) on six dates. Omitting any one date left a gain of 2.19 to 5.12 pp.
+
+Removing the sign check alone cost 0.45 pp exact and 2.07 pp strict. On volume 24, Agreement fell to 52.86\% exact from the earlier hybrid's 79.20\%. On volume 14 it managed only 20.76\%. Holding out both date and magnification gave 81.06\% exact on 33 eligible volumes with one training seed.
+
+The primary optics-only variant failed ($-0.38$ pp). Agreement was a planned secondary comparison. Development and testing used the same recordings. Specimens may recur across dates. Without a specimen map or hardware trials, transfer to new specimens and live instruments remains untested.
+
+\section{7 Conclusion}
+PPO often left the right setting. Agreement rarely did. On held-out dates, Agreement reached it in 84.56\% of runs and stopped there in 84.24\%. Perfect stopping could recover at most 0.32 pp on those paths. The next improvement must come mainly from search.
+
+{\footnotesize\raggedright\par\vspace{5pt}\noindent\textbf{Resources.} \link{https://rdpujari.github.io/travel-limits/app/Focus-Lab.html}{Focus Lab} · \link{https://rdpujari.github.io/travel-limits/watch/}{Video} · \link{https://github.com/rdpujari/travel-limits/blob/main/docs/Valency.md}{Valency search record} · \link{https://github.com/rdpujari/travel-limits}{github.com/rdpujari/travel-limits} · \link{https://github.com/rdpujari/travel-limits/tree/2a848f8ded38953eb2a179ce655e86c3bc652132}{Code snapshot 2a848f8}. \textbf{Data and figures.} SEM-FASTGym V1.0 [3], CC BY 4.0. \textbf{Acknowledgement.} Kevin Zhang, for the PPO checkpoints.\par\noindent
+\textbf{Prior work and assistance.} Before kickoff I reviewed literature, set up the software, tested controllers, varied the search range and ran an eight-field pilot. Codex assisted with analysis, code and writing. Claude reviewed selected results.\par\noindent
+\textbf{References} \textbf{[1]} L. Cui et al., \link{https://doi.org/10.1051/matecconf/20153205003}{MATEC Web Conf. 32, 05003 (2015).} \textbf{[2]} M. E. Rudnaya et al., \link{https://doi.org/10.1111/j.1365-2818.2010.03383.x}{J. Microsc. 240, 38–49 (2010).} \textbf{[3]} K. Zhang et al., \link{https://doi.org/10.5281/zenodo.25042491}{SEM-FASTGym V1.0 (2026).} \textbf{[4]} P. J. Schubert et al., \link{https://doi.org/10.1038/s41467-024-45042-3}{Nat. Commun. 15, 948 (2024).}\par}
+\end{document}
