@@ -8,7 +8,7 @@ The original repositories, videos, and write-ups may include later changes.
 
 | Project | Team | Original repository | Presentation | Write-up |
 | :--- | :--- | :--- | :--- | :--- |
-| [**Grain Segmentation in HfO₂-Based Thin Films Using Scanning Dielectric Microscopy**](./Grain_Segmentation/)<br>📁 [`Grain_Segmentation`](./Grain_Segmentation/) | Umar Farooq, Artem, Adewunmi Olaniyi | [GitHub](https://github.com/imumarfarooq/Machine-Learning-for-Microscopy-Hackathon-3) | [Video](https://youtu.be/hMlSGTvO_oo) | [Document](https://drive.google.com/drive/folders/1JVyMwkJAvX6_2q6m2Gr_SoO-I0fEDiML?usp=sharing) |
+| [**Grain Segmentation in HfO₂-Based Thin Films Using Scanning Dielectric Microscopy**](./Grain_Segmentation/)<br>📁 [`Grain_Segmentation`](./Grain_Segmentation/) | Umar Farooq, Artem Didenko, Adewunmi Olaniyi | [GitHub](https://github.com/imumarfarooq/Machine-Learning-for-Microscopy-Hackathon-3) | [Video](https://youtu.be/hMlSGTvO_oo) | [Document](https://drive.google.com/drive/folders/1JVyMwkJAvX6_2q6m2Gr_SoO-I0fEDiML?usp=sharing) |
 | [**Oxide grains**](./Oxide_Grains/)<br>📁 [`Oxide_Grains`](./Oxide_Grains/) | Frane Andrić, Fabijan Pitlović, Lovro Blagić | [GitHub](https://github.com/pitfa19/mic-hackathon-3/tree/812266885083d4838e9f3ba4ec76b5a7655f4aca/tasks/1.17/reproduction) | [Video](https://drive.google.com/file/d/1oL_YCT9nEwHQDwmp-aDGjRkwd76CaV3A/view) | [Document](https://drive.google.com/file/d/1TSroEAuzwToD19iNFfcE5uB7HKYiz_GN/view) |
 
 <details>
