@@ -17,6 +17,7 @@ The original repositories, videos, and write-ups may include later changes.
 | [**Graphene interaction model**](./Graphene_Interaction_Model/)<br>📁 [`Graphene_Interaction_Model`](./Graphene_Interaction_Model/) | Fabijan Pitlović, Lovro Blagić, Frane Andrić | [GitHub](https://github.com/pitfa19/mic-hackathon-3/tree/main/tasks/2.2) | [Video](https://drive.google.com/file/d/1YCkLP940KlOwsjLPBR_7Bt3hhlWDaMW1/view) | [Document](https://drive.google.com/file/d/196inDTxNB8w-p99L6CP0I41rNLjFGH4l/view) |
 | [**Graphene Force field discovery**](./Graphene_Force_Fields_Kumar/)<br>📁 [`Graphene_Force_Fields_Kumar`](./Graphene_Force_Fields_Kumar/) | Shashikant Kumar, Nikhil Komalla | [GitHub](https://github.com/shashikant193/graphene-force-field-discovery-microscopy-hackathon-2.2) | [Video](https://youtu.be/kUhWYKSJT0g) | [Document](https://docs.google.com/document/d/12Xjc6EyLNmCt02BYuCGI-u2YJXQdKQk6/edit?usp=share_link&ouid=112206570348546814401&rtpof=true&sd=true) |
 | [**Graphene Force-field discovery from atomic-resolution electron microscopy**](./Graphene_Force_Fields_Meghwal/)<br>📁 [`Graphene_Force_Fields_Meghwal`](./Graphene_Force_Fields_Meghwal/) | Vikash Meghwal, Jed McPike, Jared Galindo Hernandez | [GitHub Pages](https://mevikash.github.io/GrapheneFFM/) | [Video](https://youtu.be/mOVodvIkw8k) | [Document](https://drive.google.com/file/d/1VBK9CfgtpUlYhiju88vT21ya95MUnSAB/view?usp=sharing) |
+| [**Graphene Force-Field Discovery from Atomic-Resolution HAADF-STEM Video**](./Graphene_Force_Fields_Smith/)<br>📁 [`Graphene_Force_Fields_Smith`](./Graphene_Force_Fields_Smith/) | Joe Smith | [GitHub](https://github.com/jalchemy/graphene_force_field_disco) | [Video](https://youtu.be/oW-q3SsATQU) | [Document](https://github.com/jalchemy/graphene_force_field_disco/blob/main/docs/final_report.pdf) |
 
 <details>
 <summary>Source commits and timestamps</summary>
@@ -32,5 +33,6 @@ The original repositories, videos, and write-ups may include later changes.
 | [`Graphene_Interaction_Model`](./Graphene_Interaction_Model/) | [`b0a3f99`](https://github.com/pitfa19/mic-hackathon-3/commit/b0a3f995b576a373c136e5145ffc255071352433) | 2026-12-17 23:58:48 |
 | [`Graphene_Force_Fields_Kumar`](./Graphene_Force_Fields_Kumar/) | [`2e1ad6a`](https://github.com/shashikant193/graphene-force-field-discovery-microscopy-hackathon-2.2/commit/2e1ad6a5bdf16fc6332110134068735502a373d7) | 2026-12-17 23:58:08 |
 | [`Graphene_Force_Fields_Meghwal`](./Graphene_Force_Fields_Meghwal/) | [`940f413`](https://github.com/mevikash/grapheneffm/commit/940f413c761d9ba08be3a5a9c79c8b25600343db) | 2026-12-17 19:56:53 |
+| [`Graphene_Force_Fields_Smith`](./Graphene_Force_Fields_Smith/) | [`4bb1279`](https://github.com/jalchemy/graphene_force_field_disco/commit/4bb127983ad93a1626607ab2b0296500f2980cd5) | 2026-12-17 23:29:04 |
 
 </details>
